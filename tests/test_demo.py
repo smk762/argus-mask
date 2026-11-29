@@ -263,7 +263,7 @@ def test_the_docs_are_the_commits_whatever_the_working_tree_says(
     (root / "a.png").write_bytes(b"edited")
     monkeypatch.setattr(docs, "ROOT", root)
     monkeypatch.setattr(docs, "DOCS", ("README.md",))
-    record = docs.build(out, lambda title, body: body, [], env={})
+    record = docs.build(out, lambda title, body, **_: body, [], env={})
     page = (out / "docs" / "index.html").read_text()
     assert "Committed" in page and "Edited" not in page
     assert (out / "docs" / "files" / "a.png").read_bytes() == b"committed"
@@ -271,4 +271,20 @@ def test_the_docs_are_the_commits_whatever_the_working_tree_says(
     monkeypatch.setattr(docs, "DOCS", ("README.md", "new.md"))
     (root / "new.md").write_text("# New\n")
     with pytest.raises(docs.Refused, match="commit it"):
-        docs.build(out, lambda title, body: body, [], env={})
+        docs.build(out, lambda title, body, **_: body, [], env={})
+
+
+def test_every_page_but_the_404_carries_a_share_card(docs_site: tuple[Path, dict]) -> None:
+    """Crawlers don't run JS: the Open Graph and Twitter tags are in the served HTML, each page with its own URL."""
+    build = _build()
+    out, _ = docs_site
+    for page in out.glob("docs/**/index.html"):
+        html = page.read_text(encoding="utf-8")
+        path = "/" + page.parent.relative_to(out).as_posix() + "/"
+        assert f'<meta property="og:url" content="{build.SITE}{path}">' in html
+        assert '<meta name="twitter:card" content="summary_large_image">' in html
+        assert f'<meta property="og:image" content="{build.SITE}/og.png">' in html
+    demo = (DEMO / "index.html").read_text(encoding="utf-8")
+    assert f'<meta property="og:image:alt" content="{build.attr(build.OG_ALT)}">' in demo
+    assert '<meta name="twitter:card" content="summary_large_image">' in demo and (DEMO / "og.png").is_file()
+    assert "og:" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
