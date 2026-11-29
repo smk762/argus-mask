@@ -8,6 +8,8 @@ checked against its lock (scripts/fetch_stock_head.py), or copied from --faces-f
 Only stock heads: a clip names a face by id and only scripts/stock_heads/ is looked in. Writes _headers with a CSP
 that allows the import map by its hash. /docs/ is the README and docs/*.md rendered at this commit (docs_page.py,
 which needs markdown-it-py), and 404.html makes Pages answer unknown paths with a real 404, not the demo page.
+Every page but the 404 carries Open Graph and Twitter card tags pointing at og.png (1200x630): the demo page has them
+in index.html, the docs pages get them from shell().
 """
 
 from __future__ import annotations
@@ -28,6 +30,13 @@ VIEWER = ROOT / "src" / "argus_mask" / "viewer"
 LOCKS = ROOT / "scripts" / "stock_heads"
 MARKER = "<!-- dh-strip: pasted from vendor/dh/dh-strip.html by build.py -->"
 DH_FILES = ("dh-tokens.css", "dh-strip.css", "dh-badge.css", "dh-theme.js")
+SITE = "https://mask.dragonhound.dev"
+# The share card, demo/og.png. index.html carries the same image and alt text.
+OG_ALT = (
+    "Argus Mask in dark mode: a Gaussian-splat head of a generated woman, head and shoulders against a misty lake, "
+    "a caption under her and the clip's transcript beside her"
+)
+DOCS_DESCRIPTION = "The argus-mask docs: the README and docs/*.md at the commit this demo was deployed from."
 
 sys.path.insert(0, str(HERE))
 import docs_page  # noqa: E402 - beside this script, found once HERE is on the path
@@ -40,10 +49,37 @@ def strip_html() -> str:
     return text[start:].strip()
 
 
-def shell(title: str, body: str) -> str:
+def attr(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+
+
+def share_tags(title: str, path: str, description: str) -> str:
+    """The page's description, Open Graph and Twitter card tags: its own title and canonical URL, the shared card."""
+    t, d, alt, image = attr(title), attr(description), attr(OG_ALT), f"{SITE}/og.png"
+    return f"""<meta name="description" content="{d}">
+<meta property="og:title" content="{t}">
+<meta property="og:description" content="{d}">
+<meta property="og:url" content="{SITE}{path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dragonhound Labs">
+<meta property="og:image" content="{image}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{alt}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{t}">
+<meta name="twitter:description" content="{d}">
+<meta name="twitter:image" content="{image}">
+<meta name="twitter:image:alt" content="{alt}">
+"""
+
+
+def shell(title: str, body: str, path: str | None = None) -> str:
     """A page of the site other than the demo (/docs/, 404.html): the strip, the header and the footer, with
-    root-relative paths so it works at any depth. No inline script or style."""
+    root-relative paths so it works at any depth. No inline script or style. A page with a *path* (its site path,
+    e.g. /docs/) gets share tags; the 404 has none."""
     esc = title.replace("&", "&amp;").replace("<", "&lt;")
+    share = share_tags(title, path, DOCS_DESCRIPTION) if path else ""
     return f"""<!doctype html>
 <html lang="en" data-dh-site="mask">
 <head>
@@ -51,7 +87,7 @@ def shell(title: str, body: str) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{esc}</title>
-<script src="/vendor/dh/dh-theme.js"></script>
+{share}<script src="/vendor/dh/dh-theme.js"></script>
 <link rel="stylesheet" href="/vendor/dh/dh-tokens.css">
 <link rel="stylesheet" href="/vendor/dh/dh-strip.css">
 <link rel="stylesheet" href="/vendor/dh/dh-badge.css">
@@ -182,7 +218,7 @@ def main() -> None:
         sys.exit("index.html has lost the strip marker")
     page = page.replace(MARKER, strip_html())
     (out / "index.html").write_text(page, encoding="utf-8")
-    for name in ("demo.css", "docs.css", "player.js"):
+    for name in ("demo.css", "docs.css", "player.js", "og.png"):
         shutil.copyfile(HERE / name, out / name)
     (out / "vendor" / "dh").mkdir(parents=True)
     for name in DH_FILES:

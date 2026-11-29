@@ -311,7 +311,7 @@ class Doc:
 
 
 def build(out: Path, frame, clips: list[dict], env: dict[str, str] | None = None) -> dict:
-    """Write /docs/ into *out*. ``frame(title, body_html)`` wraps a page's body in the site's shell.
+    """Write /docs/ into *out*. ``frame(title, body_html, path=site_path)`` wraps a page's body in the site's shell.
 
     Gates everything first, so a refusal writes nothing. Returns the sync record (also written as
     ``docs/sources.json``)."""
@@ -364,7 +364,7 @@ def build(out: Path, frame, clips: list[dict], env: dict[str, str] | None = None
         target = out / page_path(doc.path).strip("/") / "index.html"
         target.parent.mkdir(parents=True, exist_ok=True)
         title = "argus-mask docs" if doc.path == "README.md" else f"{doc.title} · argus-mask docs"
-        target.write_text(frame(title, body), encoding="utf-8")
+        target.write_text(frame(title, body, path=page_path(doc.path)), encoding="utf-8")
         images.update(doc.images)
     for site, path in images.items():
         dest = out / site.strip("/")

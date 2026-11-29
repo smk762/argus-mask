@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Share cards for the hosted demo.** The demo page and every /docs/ page carry Open Graph and Twitter card tags (each with its own title and URL, a shared 1200x630 `og.png`), so a link to them shows a preview card.
+
 - **The Audio2Face server is a suite peer.** `compose.yaml`'s `a2f` service carries the suite directory labels
   (`argus.peer: a2f`, `argus.service: argus-mask`, `argus.health`, `argus.port`) and `ARGUS_PEER`, and its
   `GET /health` is argus-cortex's `ServiceHealth`: `status` `ok` once the model is loaded, `starting` until then,
