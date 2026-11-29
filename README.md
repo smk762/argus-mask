@@ -9,9 +9,13 @@
 
 A talking face for the Argus suite. Audio goes in; a stream of facial animation frames comes out; a browser page renders a rigged head from those frames, in step with the audio, on any screen on the LAN.
 
+[![dragonhound.dev](https://img.shields.io/badge/dragonhound.dev-argus--mask-1d5f74)](https://dragonhound.dev/packages/mask/)
+[![Docs](https://img.shields.io/badge/docs-docs.dragonhound.dev-2a4a7a)](https://docs.dragonhound.dev/packages/mask/)
+[![Live demo](https://img.shields.io/badge/live_demo-mask.dragonhound.dev-8f6210)](https://mask.dragonhound.dev/)
+
 **Demo:** [mask.dragonhound.dev](https://mask.dragonhound.dev), a face you can watch talk (see [Hosted demo](#hosted-demo)).
 
-Part of the [Argus suite](https://github.com/smk762?tab=repositories&q=argus). Mask sits off the main line, like argus-darkroom and argus-atlas. The design and build plan are in [spec.md](https://github.com/smk762/argus-mask/blob/main/spec.md).
+Part of the [Argus suite](https://dragonhound.dev/#suite). Mask sits off the main line, like argus-darkroom and argus-atlas. The design and build plan are in [spec.md](https://github.com/smk762/argus-mask/blob/main/spec.md).
 
 ```
 audio source ──▶ argus-mask :8109 ──▶ viewer (browser, any LAN device)

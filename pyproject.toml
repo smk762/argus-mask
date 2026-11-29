@@ -63,7 +63,12 @@ dev = ["argus-mask[server,cli,a2f]", "pytest>=8.0", "pytest-asyncio>=0.23", "ruf
 argus-mask = "argus_mask.cli:app"
 
 [project.urls]
+Homepage = "https://dragonhound.dev/packages/mask/"
+Documentation = "https://docs.dragonhound.dev/packages/mask/"
+Demo = "https://mask.dragonhound.dev/"
 Repository = "https://github.com/smk762/argus-mask"
+Issues = "https://github.com/smk762/argus-mask/issues"
+Changelog = "https://github.com/smk762/argus-mask/blob/dev/CHANGELOG.md"
 
 [tool.hatch.version]
 source = "vcs"
