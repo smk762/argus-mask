@@ -1268,6 +1268,25 @@ def test_every_configured_service_offers_its_voices(broadcasting) -> None:
         assert service["voices"] == [] and "still be loading" in service["reason"]  # the page asks again
 
 
+def test_grok_s_voices_are_offered_by_their_display_name_and_marked_hosted(broadcasting) -> None:
+    """argus-echo's grok engine (#67) relays to xAI: its voices are listed as any echo engine's, and the service is
+    marked hosted, since what it says leaves the network and is billed per character."""
+    from tests.helpers import fake_tts  # noqa: PLC0415
+
+    grok = {
+        "speakers": {"speakers": [{"id": "eve", "name": "eve", "display_name": "Eve", "languages": ["en", "fr"]}]},
+        "clones": {"clones": [{"companion_id": "k3x9q2ab", "voice_clone_id": "k3x9q2ab", "name": "Narrator"}]},
+        "health": {"engine": "grok", "device": "remote", "hosted": True},
+    }
+    with fake_tts(tone(0.1), voices=grok) as (url, _), broadcasting(url) as (c, _):
+        [service] = c.get("/voices/all").json()["services"]
+        assert service["engine"] == "grok" and service["hosted"] is True
+        assert [(v["name"], v["description"]) for v in service["voices"]] == [
+            ("speaker:eve", "Eve"),
+            ("clone:k3x9q2ab", "Narrator"),
+        ]
+
+
 # ---- recording a broadcast ---------------------------------------------------------------------------
 
 

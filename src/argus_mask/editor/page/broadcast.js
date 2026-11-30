@@ -4,6 +4,7 @@
 
 import { openScreen, screensText } from './screen.js';
 import { still } from './thumbs.js';
+import { json } from './reach.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -15,16 +16,6 @@ const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-broadcast.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-broadcast.${key}`, JSON.stringify(value)); } catch { /* private window */ } },
 };
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) {
-    let detail = body.detail ?? reply.statusText;
-    if (Array.isArray(detail)) detail = detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
-    throw new Error(String(detail));
-  }
-  return body;
-}
 const shell = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${String(s).replace(/'/g, "'\\''")}'`);
 
 let state = { faces: [], screens: {}, live: [] };

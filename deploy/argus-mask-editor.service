@@ -1,0 +1,31 @@
+# argus-mask's face editor as a systemd user service: started at boot, restarted when it stops.
+# The server runs in compose (compose.yaml); the editor runs on the host, because it starts the host's Blender,
+# runs LAM builds with `docker run`, records with Playwright's Chromium and writes the assets directory.
+#
+#   cp deploy/argus-mask-editor.service ~/.config/systemd/user/
+#   cp deploy/editor.env.example ~/.config/argus/mask-editor.env    # then edit
+#   systemctl --user daemon-reload && systemctl --user enable --now argus-mask-editor
+#   loginctl enable-linger "$USER"     # once: start it at boot, not at login
+#
+# Expects the checkout at ~/argus-mask with its venv (`make install`, plus `--extra record` for recording);
+# edit WorkingDirectory and ExecStart if it lives elsewhere. Logs: journalctl --user -u argus-mask-editor -f
+
+[Unit]
+Description=argus-mask face editor
+Documentation=https://github.com/smk762/argus-mask/blob/dev/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=%h/argus-mask
+EnvironmentFile=%h/.config/argus/mask-editor.env
+# $EDITOR_ARGS unbraced: systemd splits it into words (the bind address, Blender, the server's URLs).
+ExecStart=%h/argus-mask/.venv/bin/argus-mask editor $EDITOR_ARGS
+Restart=on-failure
+RestartSec=5
+# A Blender build or a recording may be running: give it a moment to stop with the editor.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

@@ -1,5 +1,6 @@
 // The Asset packs page: browse the community packs in the editor's catalogue and install one into MPFB's data.
 // Everything the server sends is put on the page as text, never as HTML.
+import { json } from './reach.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -11,12 +12,6 @@ const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-packs.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-packs.${key}`, JSON.stringify(value)); } catch { /* private window */ } },
 };
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(typeof body.detail === 'string' ? body.detail : (body.detail ? JSON.stringify(body.detail) : reply.statusText));
-  return body;
-}
 
 // The MPFB types the editor offers (library.py: PART_DIRS and clothes). Anything else installs, but no picker shows it.
 const USED = new Set(['skins', 'eyes', 'eyebrows', 'eyelashes', 'teeth', 'tongue', 'hair', 'clothes']);

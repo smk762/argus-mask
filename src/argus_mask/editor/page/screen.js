@@ -2,6 +2,7 @@
 // Shared by the editor (index.html) and Saved faces (faces.html). The editor checks the server for
 // the face and its screens (GET /screen/<id>), and hands out a link at the viewer's origin, never its own.
 // Everything the server sends is put on the page as text, never as HTML.
+import { json } from './reach.js';
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -13,12 +14,6 @@ const store = {
   set(key, value) { try { localStorage.setItem(`mask-editor.${key}`, JSON.stringify(value)); } catch { /* private window */ } },
 };
 
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(String(body.detail ?? reply.statusText));
-  return body;
-}
 
 // What screens a face has, in a few words: for the dialog and for the cards.
 // A screen with external sound (viewer ?audio=external) plays none itself: the house speakers do. It is ready

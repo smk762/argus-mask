@@ -1,5 +1,6 @@
 // The Voices page: check reference clips, generate synthetic candidates, make a voice with its provenance, try one.
 // Everything the server or the TTS service sends is put on the page as text, never as HTML.
+import { detailOf, json, reach } from './reach.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -12,13 +13,6 @@ const store = {
   set(key, value) { try { localStorage.setItem(`mask-voices.${key}`, JSON.stringify(value)); } catch { /* private window */ } },
 };
 // A refusal's detail as text: a validation error's detail is a list, not a string.
-const detailOf = (body, reply) => (typeof body.detail === 'string' ? body.detail : (body.detail ? JSON.stringify(body.detail) : reply.statusText));
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(detailOf(body, reply));
-  return body;
-}
 const post = (url, body) => json(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 // Scripts for generated candidates: plain words (no digits), complete sentences, a question, about 15 s read aloud.
@@ -96,7 +90,7 @@ async function check(clip, blob) {
     if (!blob && !clip.url && !clip.sha) throw new Error('This clip could not be read: remove it and add the file again.');
     let body = blob;
     if (!body) {
-      const reply = await fetch(clip.url || `/voice/clip/${clip.sha}`);
+      const reply = await reach(clip.url || `/voice/clip/${clip.sha}`);
       if (!reply.ok) throw new Error('This clip could not be read: remove it and add the file again.');
       body = await reply.blob();
     }
@@ -204,7 +198,7 @@ async function generate() {
     const generator = desc ? `described voice "${desc}", temperature ${temperature}` : `speaker ${speaker || '0'}, temperature ${temperature}`;
     const clip = { key: job.id, name: `candidate-${n}.wav`, sha: job.result.sha, transcript: job.result.transcript, generated: true,
       generator: `${state.tts_url} ${generator}`, use: clips.every((c) => !c.use), report: job.result.report };
-    clip.samples = await samplesOf(await (await fetch(`/voice/clip/${clip.sha}`)).blob());
+    clip.samples = await samplesOf(await (await reach(`/voice/clip/${clip.sha}`)).blob());
     clips.push(clip);
     $('gen-note').textContent = `Candidate ${n} ready in ${Math.round(job.seconds)}s: listen to all of it before you use it.`;
     if (!$('v-generator').value) $('v-generator').value = clip.generator;
@@ -295,7 +289,7 @@ async function tryVoice() {
   $('try-go').disabled = true; $('try-note').replaceChildren(el('span', { className: 'spin' }), ' Speaking…');
   store.set('try', $('try-voice').value);
   try {
-    const reply = await fetch('/voice/try', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const reply = await reach('/voice/try', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ voice: $('try-voice').value, text: $('try-text').value, temperature: Number($('try-temp').value) }) });
     if (!reply.ok) throw new Error(detailOf(await reply.json().catch(() => ({})), reply));
     const audio = $('try-audio'); audio.hidden = false;

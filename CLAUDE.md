@@ -51,7 +51,8 @@ Each rule names what checks it. A rule marked **UNENFORCED** has a linked issue 
 | A consent record's dates are read in local time | `test_consent::test_mask_reads_today_as_cortex_does_in_utc` (mask's today is `utc_today()`) |
 | A route serves a consent record (only verdicts) | `must_never::test_no_route_serves_a_consent_record` (every GET route of both apps) |
 | The disclosure label is hidden by `?hud` or kiosk | `must_never::test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches`; `::test_a_consented_face_is_labelled_with_the_hud_off` in a browser (local: the record extra) |
-| A revoked person's voices stay on a TTS service | `test_consent::test_revoking_deletes_the_voices_and_trashes_the_faces` |
+| A revoked person's voices stay on a TTS service (deleted by the service's own id, `companion_id`) | `test_consent::test_revoking_deletes_the_voices_and_trashes_the_faces`, `::test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id` |
+| A voice's clips are sent to a hosted TTS engine (argus-echo's grok, `hosted: true`) | `test_voices_page::test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voice` |
 | A face without provenance is served; `curated` is accepted; `personal` reads as cleared | `test_faces::test_a_face_without_provenance_is_refused`, `::test_a_curated_face_is_refused`, `::test_a_personal_face_needs_only_its_source_and_is_never_cleared` |
 | Uncleared material in the repo, its tests or the demo | `must_never::test_every_face_the_repo_ships_is_cleared`, `test_demo::test_every_clip_in_the_spec_is_a_cleared_stock_head_on_a_built_in_scene`, `test_backgrounds::test_a_shipped_plate_holds_up_and_is_cleared` |
 | Text from Broadcast or `/speak` is logged | `test_editor::test_say_speaks_through_the_tts_into_the_face`, `test_push::test_speak_says_text_through_the_configured_tts` |
@@ -83,6 +84,7 @@ Each rule names what checks it. A rule marked **UNENFORCED** has a linked issue 
 - `editor/likeness.py` / `editor/rest_fit.py`: a guided face's likeness scores and rest fit (#169), jobs around `lam/likeness.py` (in the LAM image) and `lam/fit_rest.py`. Scores flag and rank; they do not refuse. The build must have kept its portrait-crop and render pictures.
 - `editor/scripts.py`: the short-lived head server and the script run the rest, turns and speech jobs share. Stopped or timed out, a script's whole process group is killed.
 - `bake/` makes bound splats from a mesh head (#126 route A): Cycles renders, gsplat training on a GPU host, `package.py` into a face; steps and results in `bake/README.md`.
+- `deploy/`: the editor's systemd user unit (`argus-mask-editor`); the live editor runs under it, not by hand. Restart it with `systemctl --user restart argus-mask-editor`.
 - `a2f/` (the Audio2Face server's image), `lam/` (splat heads from portraits, #126) and `demo/` (the hosted demo, #118) are not part of the package; CI does not lint `a2f/`, `lam/` or `bake/`, and tests only `lam/`'s pure-Python parts (`tests/test_lam.py`, CI's `lam` job). Read `a2f/README.md` before building (about 25 GB of Docker disk) and `lam/README.md` for licences per part.
 - `tests/helpers.py` builds every fixture in code: a one-triangle `.glb`, tone WAVs, a fake Audio2Face server, a fake TTS service, `live_server()`.
 

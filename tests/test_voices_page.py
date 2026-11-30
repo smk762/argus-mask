@@ -106,6 +106,21 @@ def test_making_a_voice_needs_its_provenance(voices_page) -> None:
         assert not [s for s in seen if "clone" in s]  # nothing reached the TTS service
 
 
+def test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voice(voices_page, tmp_path) -> None:
+    """argus-echo's grok engine relays to xAI: the clips (a consenting person's voice) would leave the network under
+    rules this page does not check. Refused before anything is sent, naming the local engine to use instead."""
+    write_consent(tmp_path / "assets")
+    hosted = {"clones": {"clones": []}, "health": {"engine": "grok", "device": "remote", "hosted": True}}
+    with fake_tts(speechlike(1.0, 24000), 24000, voices=hosted) as (tts, seen), voices_page(tts) as c:
+        sha = check(c, speechlike())["sha"]
+        source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
+        refused = c.post("/voice/create", json=make_body(sha, source=source))
+        assert refused.status_code == 422 and "grok" in refused.json()["detail"]
+        assert "XTTS" in refused.json()["detail"] and "ARGUS_XTTS_URL" in refused.json()["detail"]
+        assert not [s for s in seen if "clone" in s]  # nothing reached the service
+        assert not list((tmp_path / "voices").glob("*/voice.json"))  # and no record of a voice that was not made
+
+
 def test_a_personal_voice_records_where_it_came_from_and_is_not_cleared(voices_page) -> None:
     clones = {"clones": []}
     with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": clones}) as (tts, _), voices_page(tts) as c:
