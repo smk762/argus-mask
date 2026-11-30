@@ -96,8 +96,15 @@ async def test_a_script_ends_with_everything_it_started(
 def test_a_server_that_does_not_come_up_in_time_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from argus_mask.editor import scripts  # noqa: PLC0415
 
-    monkeypatch.setattr(scripts, "START_S", 0.0)
+    monkeypatch.setattr(scripts, "START_S", 0.2)
     server = scripts.HeadServer(tmp_path)
+
+    async def never_up(sockets=None) -> None:  # a server whose startup hangs until it is told to exit
+        while not server.server.should_exit:
+            await asyncio.sleep(0.01)
+
+    # Not START_S = 0 alone: a fast runner's server could be up before the first look, and start() rightly says so.
+    server.server.startup = never_up
     assert server.start() is False
     assert server.server.should_exit
     server.thread.join(10)
