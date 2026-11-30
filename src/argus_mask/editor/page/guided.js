@@ -2,6 +2,7 @@
 // Everything shown (checks, scores, refusals, blockers) comes from GET /guided/{id}. The page never invents a verdict.
 
 import { Stage, talkReady } from './stage.js';
+import { json, reach } from './reach.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -22,16 +23,6 @@ function status(text, bad = false) {
   node.classList.toggle('bad', !!bad);
 }
 
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) {
-    let detail = body.detail ?? reply.statusText;
-    if (Array.isArray(detail)) detail = detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
-    throw new Error(String(detail));
-  }
-  return body;
-}
 
 const CANDIDATE_STEPS = ['source', 'portrait', 'build', 'likeness', 'rest', 'turns', 'speech', 'age'];
 const EVAL_STEPS = ['likeness', 'rest', 'turns', 'speech', 'age'];
@@ -330,7 +321,7 @@ function sourcePanel(candidate) {
     data.append('source', sourceText.value);
     data.append('license', license.value);
     try {
-      const reply = await fetch(`/guided/${enc(buildId)}/candidates/${enc(candidate)}/source/upload`, { method: 'POST', body: data });
+      const reply = await reach(`/guided/${enc(buildId)}/candidates/${enc(candidate)}/source/upload`, { method: 'POST', body: data });
       const bodyJson = await reply.json().catch(() => ({}));
       if (!reply.ok) throw new Error(String(bodyJson.detail || reply.statusText));
       status('Portrait uploaded.');

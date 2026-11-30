@@ -3,7 +3,7 @@
 import pytest
 
 # The suite-wide peer names mask falls back to (cortex's peers): a developer's shell may export them.
-SUITE_PEERS = ("ARGUS_OCR_URL", "ARGUS_CURATOR_URL", "ARGUS_DARKROOM_URL", "ARGUS_XTTS_URL")
+SUITE_PEERS = ("ARGUS_OCR_URL", "ARGUS_CURATOR_URL", "ARGUS_DARKROOM_URL", "ARGUS_XTTS_URL", "ARGUS_GROK_URL")
 
 
 @pytest.fixture(autouse=True)

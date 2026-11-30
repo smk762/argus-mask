@@ -443,6 +443,32 @@ def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     assert ConsentStore(tmp_path).get(RELEASE).revocation.by == "B"  # the record stays, revoked
 
 
+def test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id(tmp_path) -> None:
+    """A service may give a voice its own id (echo's grok engine: xAI's) and list it by that. The record is found by
+    it, so the consent check still applies, and revoking deletes that id: ours would be a 404, read as "gone", and
+    the person's voice would stay on the service."""
+    voices, consents = tmp_path / "voices", ConsentStore(tmp_path)
+    folder = make_voice(voices)
+    record = json.loads((folder / "voice.json").read_text())
+    record["service"] = {"companion_id": "k3x9q2ab", "voice_clone_id": "k3x9q2ab", "engine": "grok"}
+    (folder / "voice.json").write_text(json.dumps(record))
+    assert "no consent record" in voice_refusal(voices, consents, "clone:k3x9q2ab", use="avatar", at=AT)
+    assert voice_disclosed(voices, "clone:k3x9q2ab")
+    write_consent(tmp_path)
+    assert voice_refusal(voices, consents, "clone:k3x9q2ab", use="avatar", at=AT) is None
+    deleted = []
+    withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: deleted.append(voice_id),
+    )
+    assert deleted == ["k3x9q2ab"]
+
+
 def test_a_voice_whose_service_is_down_stays_refused_until_a_rerun(tmp_path) -> None:
     voices = tmp_path / "voices"
     make_voice(voices)

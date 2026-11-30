@@ -421,9 +421,9 @@ def http_base(tts_url: str) -> str | None:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path[: match.start()], "", ""))
 
 
-def tts_engine(tts_url: str) -> str | None:
-    """The engine an HTTP ``/synthesise`` service names in its ``/health`` (``miso``, ``xtts-v2``), or None when it
-    names none, is not that contract, or does not answer: a label for its voices, never a check."""
+def tts_health(tts_url: str) -> dict | None:
+    """What an HTTP ``/synthesise`` service says in its ``/health``, or None when it is not that contract or does not
+    answer. Read for labels and for whether it is hosted, never as a check that it works."""
     base = http_base(tts_url)
     if base is None:
         return None
@@ -432,8 +432,21 @@ def tts_engine(tts_url: str) -> str | None:
             body = json.loads(reply.read())
     except (OSError, ValueError, http.client.HTTPException):
         return None
+    return body if isinstance(body, dict) else None
+
+
+def tts_engine(tts_url: str, health: dict | None = None) -> str | None:
+    """The engine an HTTP ``/synthesise`` service names in its ``/health`` (``miso``, ``xtts-v2``, ``grok``), or None
+    when it names none, is not that contract, or does not answer: a label for its voices, never a check."""
+    body = tts_health(tts_url) if health is None else health
     engine = body.get("engine") if isinstance(body, dict) else None
     return str(engine)[:40] if isinstance(engine, str) and engine.strip() else None
+
+
+def tts_hosted(health: dict | None) -> bool:
+    """Whether a service's ``/health`` says it relays to someone else's servers (argus-echo's grok engine: ``hosted:
+    true``, ``device: remote``): what it is sent leaves this network, and its use is billed."""
+    return isinstance(health, dict) and (health.get("hosted") is True or health.get("device") == "remote")
 
 
 CLONE_TIMEOUT_S = 300.0  # a cold model loads before it clones
@@ -548,7 +561,8 @@ def _http_voices(tts_url: str) -> list[dict] | None:
             voices.append(
                 {
                     "name": sid if sid.isdigit() else f"speaker:{sid}",
-                    "description": str(s.get("name") or ""),
+                    # Grok's ids are lowercase (eve); its display_name is the name people know (Eve)
+                    "description": str(s.get("display_name") or s.get("name") or ""),
                     "languages": [str(x) for x in s.get("languages") or []],
                     "speakers": [],
                 }

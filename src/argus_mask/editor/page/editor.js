@@ -3,6 +3,7 @@
 
 import { Stage, modelUrl } from './stage.js';
 import { openScreen } from './screen.js';
+import { json } from './reach.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...children) => {
@@ -111,16 +112,6 @@ function status(text, bad = false) {
   $('status').classList.toggle('bad', bad);
 }
 
-async function json(url, options) {
-  const reply = await fetch(url, options);
-  const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) {
-    let detail = body.detail ?? reply.statusText;
-    if (Array.isArray(detail)) detail = detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
-    throw new Error(String(detail));
-  }
-  return body;
-}
 
 // ---- panels ----------------------------------------------------------------------------------
 

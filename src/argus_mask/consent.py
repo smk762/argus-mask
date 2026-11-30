@@ -293,19 +293,47 @@ def refusal(found: ConsentVerdict | str) -> str | None:
 VOICE_ID = r"^[a-z0-9][a-z0-9-]{0,62}$"
 
 
+def service_voice_id(record: dict) -> str:
+    """The id the TTS service knows a voice made here by: the ``companion_id`` its ``/clone-voice`` answered with
+    (echo's contract; Miso's ``voice_clone_id`` is a file path, not an id), else ours.
+
+    A service may choose its own (argus-echo's grok engine takes xAI's id and keeps ours as the name), so deleting
+    and revoking a voice go by this, never by the folder name alone.
+    """
+    service = record.get("service")
+    made = service.get("companion_id") if isinstance(service, dict) else None
+    return str(made) if isinstance(made, str) and made.strip() else str(record.get("id") or "")
+
+
 def voice_record(voices_dir: str | Path, voice: str) -> dict | None:
-    """The ``voice.json`` behind a voice name (``holly`` or ``clone:holly``), if it was made on the Voices page here.
+    """The ``voice.json`` behind a voice name (``holly`` or ``clone:holly``), if it was made on the Voices page here:
+    by our id, or by the id the service gave it (``service.companion_id``), which is how its voice list names it.
 
     A service's own speaker (a number, ``speaker:<name>``) or a clone made elsewhere has none: None.
     """
     name = voice.strip().removeprefix("clone:")
-    if not re.fullmatch(VOICE_ID, name):
+    if not name or name.startswith("speaker:") or name.isdigit():
         return None
+    folder = Path(voices_dir)
+    if re.fullmatch(VOICE_ID, name):
+        record = _voice_json(folder / name / "voice.json")
+        if record is not None:
+            return record
+    for path in sorted(folder.glob("*/voice.json")) if folder.is_dir() else []:
+        record = _voice_json(path)
+        if record is not None and record.get("service", {}).get("companion_id") == name:
+            return record
+    return None
+
+
+def _voice_json(path: Path) -> dict | None:
     try:
-        record = json.loads((Path(voices_dir) / name / "voice.json").read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return record if isinstance(record, dict) else None
+    if not isinstance(record, dict) or not isinstance(record.get("service", {}), dict):
+        return None
+    return record
 
 
 def voice_of(body: dict, default: str, *, wyoming: bool = False) -> str:
@@ -401,7 +429,8 @@ def withdraw(
         made_on = voice.get("tts")
         if isinstance(made_on, str) and made_on:
             try:
-                delete_clone(f"{made_on}/synthesise", voice_id)
+                # by the service's own id: a 404 for ours would read as "gone" and leave the voice on the service
+                delete_clone(f"{made_on}/synthesise", service_voice_id({**voice, "id": voice_id}))
             except Exception as exc:  # noqa: BLE001 - every failure is reported, and the voice kept for a re-run
                 if getattr(exc, "status", None) != 404:  # gone already: the record still goes
                     done.voices_failed[voice_id] = f"not deleted from {made_on}: {exc}"

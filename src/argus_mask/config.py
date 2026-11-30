@@ -36,6 +36,9 @@ def _peer(peer: str, name: str | None, default: str | None = None) -> str:
 
 # The echo engine mask falls back to when ARGUS_MASK_TTS_URL is unset: XTTS-v2, the suite's cloning engine.
 TTS_PEER = "xtts"
+# Echo engines whose voices the editor also offers when the suite names them (ARGUS_<PEER>_URL): Grok Voice, hosted
+# by xAI (argus-echo#67). Never a default: every character it says is billed to the operator's xAI key.
+TTS_EXTRA_PEERS = ("grok",)
 TTS_STREAM_PATH = "/synthesise/stream"
 
 
@@ -54,8 +57,9 @@ def _tts_url() -> str:
 
 def _tts_services() -> tuple[str, ...]:
     """The other TTS services a voice may be picked from: ``ARGUS_MASK_TTS_SERVICES`` (comma-separated, each as
-    ``ARGUS_MASK_TTS_URL`` is written), then the suite's XTTS engine when ``ARGUS_XTTS_URL`` names it. Each is a
-    stream endpoint or ``wyoming://host:port``; anything else is a :class:`ConfigError`, never skipped."""
+    ``ARGUS_MASK_TTS_URL`` is written), then the suite's XTTS engine when ``ARGUS_XTTS_URL`` names it, then Grok
+    when ``ARGUS_GROK_URL`` does. Each is a stream endpoint or ``wyoming://host:port``; anything else is a
+    :class:`ConfigError`, never skipped."""
     services = []
     for url in (u.strip() for u in _env("TTS_SERVICES").split(",")):
         if not url:
@@ -63,9 +67,10 @@ def _tts_services() -> tuple[str, ...]:
         if not url.startswith(("http://", "https://", "wyoming://")):
             raise ConfigError(f"ARGUS_MASK_TTS_SERVICES {url!r}: each is an http(s):// or wyoming:// URL")
         services.append(url)
-    base = _peer(TTS_PEER, None)
-    if base:
-        services.append(f"{base}{TTS_STREAM_PATH}")
+    for peer in (TTS_PEER, *TTS_EXTRA_PEERS):
+        base = _peer(peer, None)
+        if base and f"{base}{TTS_STREAM_PATH}" not in services:
+            services.append(f"{base}{TTS_STREAM_PATH}")
     return tuple(services)
 
 

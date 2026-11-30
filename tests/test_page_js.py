@@ -66,9 +66,18 @@ def _helpers(source: str, end: str) -> str:
     return source[source.index("const $ = ") : source.index(end)]
 
 
+# The pages' shared fetch helpers (reach.js) as the page modules import them, but json: each test stubs its own.
+_REACH_JS = (PAGE / "reach.js").read_text(encoding="utf-8").replace("export ", "")
+REACH = _REACH_JS[: _REACH_JS.index("// GET or send JSON")]
+
+
 def _node(script: str) -> object:
     run = subprocess.run(
-        ["node", "--input-type=module", "-e", DOM + script], capture_output=True, text=True, check=True, timeout=30
+        ["node", "--input-type=module", "-e", DOM + REACH + script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
     )
     return json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -169,7 +178,8 @@ console.log(JSON.stringify({{ verdict: setReport.verdict, gated }}));
 
 
 def test_trying_a_voice_shows_a_structured_refusal_as_text_and_frees_the_last_sample() -> None:
-    """A validation error's detail is a list: it reads as JSON, not ``[object Object]``. Each new sample frees the last."""
+    """A validation error's detail is a list: it reads as its fields and messages (reach.js's detailOf, as on every
+    page), not ``[object Object]``. Each new sample frees the last."""
     out = _node(f"""
 {VOICES_HELPERS}
 globalThis.localStorage = {{ getItem: () => null, setItem: () => {{}} }};
@@ -186,7 +196,7 @@ const refused = $('try-note').textContent;
 await tryVoice(); await tryVoice();
 console.log(JSON.stringify({{ refused, src: audio.src, revoked }}));
 """)
-    assert out["refused"] == json.dumps([{"loc": ["body", "text"], "msg": "too long"}], separators=(",", ":"))
+    assert out["refused"] == "text: too long"
     assert out["src"] == "blob:2"
     assert out["revoked"] == ["blob:1"]
 

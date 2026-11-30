@@ -1,0 +1,32 @@
+// fetch() to this editor, with a reason a person can act on when the editor itself does not answer.
+// A browser says only "NetworkError when attempting to fetch resource" (Firefox) or "Failed to fetch" (Chrome)
+// when the process behind the page has stopped: after a reboot, a crash or a restart in progress.
+
+export const unreachable = () =>
+  `The editor at ${location.host} does not answer: it is not running, or is restarting. ` +
+  'Start it on its host (`systemctl --user start argus-mask-editor`, or `argus-mask editor`; ' +
+  'see deploy/README.md), then reload this page.';
+
+export async function reach(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error(unreachable());
+  }
+}
+
+// A refusal's detail as words: FastAPI's string, a validation list flattened, anything else as JSON.
+export function detailOf(body, reply) {
+  const detail = body?.detail ?? reply.statusText;
+  if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
+  return detail && typeof detail === 'object' ? JSON.stringify(detail) : String(detail);
+}
+
+// GET or send JSON; a refusal's detail becomes the Error.
+export async function json(url, options) {
+  const reply = await reach(url, options);
+  const body = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(detailOf(body, reply));
+  return body;
+}

@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
+  (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
+  with; a consented voice is found by it (so its consent check and disclosure label still apply when picked from the
+  list), and Delete and `consent revoke` delete that id. Revoking by ours would have been a 404, read as "gone",
+  leaving the person's voice on the service.
+
+- **Actionable errors when the editor or server is down.** Every editor page reaches the editor through one helper
+  (`page/reach.js`): when the editor does not answer, the page says so and how to start it, instead of the browser's
+  "NetworkError when attempting to fetch resource". When the server does not answer, the editor's reason names
+  `docker compose up -d` and `--server-url`.
+
 ### Added
+
+- **Grok voices.** The editor offers the voices of argus-echo's grok engine (Grok Voice, hosted by xAI, argus-echo#67)
+  when the suite names it (`ARGUS_GROK_URL`), beside the default service and the suite's XTTS; never as the default,
+  since xAI bills every character. Broadcast's voice list marks a hosted service (`/voices/all`'s `hosted`) and shows
+  Grok's display names (Eve, not eve). The Voices page does not make voices on a hosted engine: it refuses before any
+  clip is sent, and says to make the voice on XTTS, or in xAI's console and pick it from the list.
+
+- **The editor as a service.** `deploy/argus-mask-editor.service`, a systemd user unit with its settings in
+  `~/.config/argus/mask-editor.env` (`deploy/editor.env.example`), so the editor starts at boot and restarts when it
+  stops; `deploy/README.md` says how to install and check it.
 
 - **Share cards for the hosted demo.** The demo page and every /docs/ page carry Open Graph and Twitter card tags (each with its own title and URL, a shared 1200x630 `og.png`), so a link to them shows a preview card.
 

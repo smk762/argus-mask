@@ -101,7 +101,7 @@ from argus_mask.config import (
     SpeechSettings,
     TurnsSettings,
 )
-from argus_mask.consent import ConsentStore, refusal, voice_disclosed, voice_of, voice_refusal
+from argus_mask.consent import ConsentStore, refusal, service_voice_id, voice_disclosed, voice_of, voice_refusal
 from argus_mask.editor.age import AgeError, AgeJobs
 from argus_mask.editor.age import Busy as ReadingAge
 from argus_mask.editor.broadcast import Broadcasts, RecordOptions, recording_ready
@@ -192,7 +192,14 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
     except urllib.error.HTTPError as exc:
         return exc.code, None, f"{exc.code} {exc.reason}"
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        return None, None, f"no argus-mask server answers at {base} ({getattr(exc, 'reason', exc)})"
+        return (
+            None,
+            None,
+            (
+                f"no argus-mask server answers at {base} ({getattr(exc, 'reason', exc)}). Start it (`docker compose up -d`"
+                " in the argus-mask checkout, or `argus-mask serve`), or point the editor at it with --server-url"
+            ),
+        )
 
 
 MAX_TEXT = 5000  # characters a broadcast may say: a long paragraph or two
@@ -1298,7 +1305,7 @@ def create_editor_app(
         if not exported:
             out["hint"] = "Only an exported face can go on a screen: Export it first. A preview is never served."
         elif not out["server_ok"]:
-            out["hint"] = f"{out['reason']}. Start it with: argus-mask serve --assets-dir {cfg.assets_dir}"
+            out["hint"] = f"{out['reason']}, serving the editor's assets directory ({cfg.assets_dir})"
         elif not out["listed"]:
             # The usual cause: the editor and the server were started on different assets directories.
             out["hint"] = (
@@ -1485,6 +1492,19 @@ def create_editor_app(
                 raise HTTPException(403, f"this voice may not be made: {why}")
         if voice_store.record(req.id) is not None:
             raise HTTPException(409, f"there is already a voice called {req.id}: delete it first, or pick another name")
+        health = await asyncio.to_thread(client.tts_health, tts)
+        if client.tts_hosted(health):
+            # A hosted engine (argus-echo's grok) would send these clips, a real person's voice among them, to a
+            # third party, under rules the Voices page does not check (Grok: one clip of 90-120 s, an xAI
+            # Enterprise plan, the US only). Mask makes its voices on a local engine.
+            engine = client.tts_engine(tts, health) or "this engine"
+            raise HTTPException(
+                422,
+                f"{engine} at {client.http_base(tts)} is hosted: the Voices page does not send recordings to a "
+                "third party. Make the voice on a local engine (pick argus-echo's XTTS, the suite's cloning engine, "
+                "as the TTS service; ARGUS_XTTS_URL), or make it in the provider's own console and pick it from "
+                "the voice list.",
+            )
         try:
             existing = await asyncio.to_thread(client.tts_voices, tts)
         except client.ClientError as exc:
@@ -1536,7 +1556,9 @@ def create_editor_app(
                 "score": overall["score"],
                 "speech_seconds": overall["metrics"]["speech_seconds"],
             },  # noqa: E501
-            "service": {k: made.get(k) for k in ("voice_clone_id", "total_seconds", "engine") if k in made},
+            "service": {
+                k: made.get(k) for k in ("companion_id", "voice_clone_id", "total_seconds", "engine") if k in made
+            },
         }
         await asyncio.to_thread(voice_store.write, record, paths)
         log.info("voice_made", voice=req.id, source=source["kind"], delivery=req.delivery)
@@ -1576,7 +1598,7 @@ def create_editor_app(
         removed = False
         if client.http_base(tts) is not None:
             try:
-                await asyncio.to_thread(client.delete_voice, tts, voice_id)
+                await asyncio.to_thread(client.delete_voice, tts, service_voice_id(record))
                 removed = True
             except client.ServiceRefused as exc:
                 if exc.status != 404:  # gone already: the record still goes
@@ -1610,13 +1632,14 @@ def create_editor_app(
         and the suite's XTTS), asked at once. Only configured services, so no caller names a host here."""
 
         async def one(tts: str) -> dict:
-            found, reason = None, None
+            found, reason, health = None, None, None
             try:
-                found, engine = await asyncio.gather(
-                    asyncio.to_thread(client.tts_voices, tts), asyncio.to_thread(client.tts_engine, tts)
+                found, health = await asyncio.gather(
+                    asyncio.to_thread(client.tts_voices, tts), asyncio.to_thread(client.tts_health, tts)
                 )
             except client.ClientError as exc:
-                engine, reason = None, str(exc)
+                reason = str(exc)
+            engine = client.tts_engine(tts, health) if health is not None else None
             if found is None and reason is None:
                 reason = "this service does not list its voices"
             elif found == [] and reason is None:  # XTTS answers its list with an error while its model loads
@@ -1625,6 +1648,7 @@ def create_editor_app(
                 "tts_url": tts,
                 "engine": engine,
                 "default": tts == cfg.tts_url,
+                "hosted": client.tts_hosted(health),  # billed by its provider, and what it says leaves the network
                 "listed": found is not None,
                 "voices": found or [],
                 "reason": reason,
