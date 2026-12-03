@@ -547,9 +547,7 @@ class GuidedStore:
         try:
             for file, data in (files or {}).items():
                 path = self.path(build_id, file)
-                if not self.directory(build_id).is_dir():
-                    raise NoSuchBuild(f"there is no build {build_id!r}")
-                path.parent.mkdir(parents=True, exist_ok=True)
+                self._folder(build_id, path)
                 tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
                 staged.append((tmp, path))
                 tmp.write_bytes(data)
@@ -611,19 +609,35 @@ class GuidedStore:
             raise GuidedError(str(exc)) from exc
 
     def keep(self, build_id: str, name: str, file: str, data: bytes) -> Artifact:
-        """Write a work file into the build's directory and say what it is: for a step's inputs or outputs."""
+        """Write a work file into the build's directory and say what it is: for a step's inputs or outputs.
+
+        Put in place under the build's lock, as :meth:`put` puts its files: a keep that landed during a put would
+        be undone by the put's rollback, or change a file under the record being written."""
         path = self.path(build_id, file)
-        if not self.directory(build_id).is_dir():
-            raise NoSuchBuild(f"there is no build {build_id!r}")
         kept = self.artifact(name, file, data)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        self._folder(build_id, path)
         tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
         try:
             tmp.write_bytes(data)
-            os.replace(tmp, path)
+            with self._lock(build_id):
+                self._folder(build_id, path)
+                os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
         return kept
+
+    def _folder(self, build_id: str, path: Path) -> None:
+        """Make the folders *path* is in, below the build's own directory and never it: a build removed meanwhile
+        is refused, not made again without its record."""
+        folder = self.directory(build_id).resolve()  # path is resolved (self.path)
+        if not folder.is_dir():
+            raise NoSuchBuild(f"there is no build {build_id!r}")
+        try:
+            for part in path.parent.relative_to(folder).parts:
+                folder = folder / part
+                folder.mkdir(exist_ok=True)
+        except FileNotFoundError as exc:
+            raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
 
     @staticmethod
     def _write(directory: Path, record: GuidedBuild) -> None:
