@@ -227,6 +227,7 @@ def main() -> None:
 
     index = json.loads((HERE / "clips" / "index.json").read_text(encoding="utf-8"))
     clips = []
+    (out / "clips").mkdir()  # here, not by the first clip's copy: an empty index still writes its index.json
     for clip_id in index:
         source = HERE / "clips" / clip_id
         clips.append(json.loads((source / "clip.json").read_text(encoding="utf-8")))
