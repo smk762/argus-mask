@@ -48,7 +48,9 @@ def _tts_url() -> str:
     XTTS engine (``ARGUS_XTTS_URL``, a base URL) is used at its ``/synthesise/stream``."""
     from argus_cortex import settings  # noqa: PLC0415
 
-    own = settings.get("ARGUS_MASK_TTS_URL") or ""
+    # Not peer_url: this is a stream endpoint with its path, or wyoming://, which peer_url would refuse. The suite-wide
+    # fallback is below, through _peer(TTS_PEER).
+    own = settings.get("ARGUS_MASK_TTS_URL") or ""  # nosemgrep: peer-url-fallback (not a base URL)
     if own:
         return "" if own.lower() in ("off", "none") else own
     base = _peer(TTS_PEER, None)
