@@ -25,6 +25,13 @@ def test_seeds_parse_ranges_and_lists() -> None:
     assert seeds("7,9") == [7, 9]
     with pytest.raises(PortraitError, match="at most 64"):
         seeds("1-100")
+    assert len(seeds("1-64")) == 64
+    with pytest.raises(PortraitError, match="at most 64"):
+        seeds("1-65")
+    with pytest.raises(PortraitError, match="at most 64"):  # the batch, not each range
+        seeds("1-40,101-140")
+    with pytest.raises(PortraitError, match="at most 64"):
+        seeds(",".join(str(n) for n in range(65)))
     with pytest.raises(PortraitError, match="once"):
         seeds("1,1")
 

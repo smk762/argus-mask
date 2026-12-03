@@ -67,6 +67,9 @@ class PortraitError(Exception):
     """A source portrait could not be made or accepted, with the reason."""
 
 
+MAX_SEEDS = 64  # one batch: each seed is a generation on the GPU
+
+
 def seeds(text: str) -> list[int]:
     """``501-508`` or ``501,503,507``."""
     out: list[int] = []
@@ -82,8 +85,8 @@ def seeds(text: str) -> list[int]:
             raise PortraitError(f"{text!r} is not a seed list: use 501-508 or 501,503") from exc
         if stop < start:
             raise PortraitError(f"{text!r}: the range ends before it starts")
-        if stop - start > 64:
-            raise PortraitError(f"{text!r}: at most 64 seeds in one batch")
+        if len(out) + stop - start + 1 > MAX_SEEDS:  # the whole batch, checked before a range is built
+            raise PortraitError(f"{text!r}: at most {MAX_SEEDS} seeds in one batch; split it into smaller batches")
         out.extend(range(start, stop + 1))
     if not out:
         raise PortraitError("give at least one seed")
