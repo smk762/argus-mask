@@ -130,7 +130,9 @@ function packCard(pack, assets, narrowed) {
 
 // A catalogue's page is a link only when it is a web page: a javascript: or data: URL would run in the editor.
 function webPage(url) {
-  try { return ['http:', 'https:'].includes(new URL(url, location.href).protocol); } catch { return false; }
+  // Absolute only: with no page (null) or a relative one, a base would make a link to the editor itself.
+  if (typeof url !== 'string' || !url) return false;
+  try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
 }
 
 function render() {

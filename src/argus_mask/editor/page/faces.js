@@ -157,14 +157,17 @@ async function watchScreens() {
   clearTimeout(screensTimer);
   let reply = null;
   try { reply = await json('/screens'); } catch { /* the editor itself went away */ }
-  for (const line of document.querySelectorAll('.screens')) {
-    if (!reply || !reply.server_ok) { line.textContent = 'Server not answering'; line.className = 'meta screens'; continue; }
-    const t = screensText(reply.screens[line.dataset.face]);
-    line.textContent = t.text;
-    line.className = `meta screens${t.ready ? ' ready' : ''}`;
+  try {
+    for (const line of document.querySelectorAll('.screens')) {
+      if (!reply || !reply.server_ok) { line.textContent = 'Server not answering'; line.className = 'meta screens'; continue; }
+      const t = screensText((reply.screens || {})[line.dataset.face]);
+      line.textContent = t.text;
+      line.className = `meta screens${t.ready ? ' ready' : ''}`;
+    }
+  } finally {   // one odd reply must not end the watching
+    clearTimeout(screensTimer);   // again: a load() during the await started its own round
+    screensTimer = setTimeout(watchScreens, 4000);
   }
-  clearTimeout(screensTimer);   // again: a load() during the await started its own round
-  screensTimer = setTimeout(watchScreens, 4000);
 }
 
 // ---- review --------------------------------------------------------------------------------
@@ -185,8 +188,17 @@ async function openReview(row, place = main(row), framing = 'head') {
   stage.attach($('stage'));
   const framed = framing !== 'head' && manifest.framings?.[framing];
   const shown = framed || { model: manifest.model, framing: manifest.framing };
-  await stage.load(modelUrl(row.id, manifest, `from=${place}&v=${shown.model.sha256}`, framed ? framing : 'head'),
-    shown.framing || {}, manifest.model.format, { body: framed ? framing : null, limits: manifest.limits });
+  try {
+    await stage.load(modelUrl(row.id, manifest, `from=${place}&v=${shown.model.sha256}`, framed ? framing : 'head'),
+      shown.framing || {}, manifest.model.format, { body: framed ? framing : null, limits: manifest.limits });
+  } catch (err) {
+    if (token !== reviewSeq) return;
+    // Its model did not load: nothing of the face before may stay to be clicked (a rest set or backdrop saved to it).
+    $('m-name').textContent = `${row.id}: did not load`;
+    for (const id of ['m-which', 'm-poses', 'm-side']) $(id).replaceChildren();
+    status(err.message, true);
+    return;
+  }
   if (token !== reviewSeq) return;
   // An exported face keeps the rest set picked here (expressions.json); a preview's only previews.
   const keep = place === 'export' ? async (name) => {

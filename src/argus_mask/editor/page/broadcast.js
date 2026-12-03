@@ -201,7 +201,7 @@ async function loadVoices(again = false) {
   fillVoices();
   const count = services.reduce((n, s) => n + s.voices.length, 0) + (typed ? typed.voices.length : 0);
   $('voice').title = `${count} voices from ${services.length + (typed ? 1 : 0)} service(s)`;
-  if (again) selectVoice(kept);   // a retry keeps what was picked or typed meanwhile
+  if (again === true) selectVoice(kept);   // a retry keeps what was picked or typed meanwhile (not an event: truthy)
   else {
     // A TTS URL typed by hand wins over the voice remembered on another service: that service's default instead.
     const want = wantedVoice();
@@ -415,7 +415,7 @@ $('voice').addEventListener('change', () => {
   if (v !== OTHER) rememberVoice(v, false);   // a pick from the list sticks to the face at once
   updateCli();
 });
-$('tts').addEventListener('change', loadVoices);
+$('tts').addEventListener('change', () => loadVoices());   // not loadVoices itself: its event would read as a retry
 for (const id of ['text', 'voice-other', 'pause', 'seed', 'stream', 'tidy', 'context', 'tts', 'file', 'push-seed']) $(id).addEventListener('input', updateCli);
 for (const id of ['temp', 'temp-default']) $(id).addEventListener('input', () => { paintTemperature(); updateCli(); });
 $('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !$('send').disabled) $('say').requestSubmit(); });

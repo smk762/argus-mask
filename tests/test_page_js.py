@@ -174,7 +174,8 @@ replies[0].resolve({{ verdict: 'good', metrics: {{ speech_seconds: 30 }}, checks
 await first;
 console.log(JSON.stringify({{ verdict: setReport.verdict, gated }}));
 """)
-    assert out == {"verdict": "not suitable", "gated": ["not suitable"]}
+    # Each assessment clears the verdict before it asks (null gates Make), and only the latest one's stands.
+    assert out == {"verdict": "not suitable", "gated": [None, None, "not suitable"]}
 
 
 def test_trying_a_voice_shows_a_structured_refusal_as_text_and_frees_the_last_sample() -> None:
@@ -208,7 +209,7 @@ const clips = [
   {{ key: 'a', name: 'a.wav', transcript: 'One.', use: true, url: 'blob:a', report: null }},
   {{ key: 'b', name: 'b.wav', transcript: '', use: true, url: 'blob:b', report: null }},
 ];
-const assessSet = () => {{}}; const check = () => {{}}; const paintMake = () => {{}}; const drawWave = () => {{}};
+const assessSet = () => {{}}; let check = () => {{}}; const paintMake = () => {{}}; const drawWave = () => {{}};
 {_function(VOICES, "function paintClips(")}
 const areas = () => $('clips').querySelectorAll('textarea');
 """
@@ -486,6 +487,20 @@ console.log(JSON.stringify({{ first, second, snaps }}));
     assert out == {"first": "still:1", "second": "still:2", "snaps": [{"distance": 0.6}, {"distance": 1.2}]}
 
 
+def test_a_still_replaced_by_an_edit_is_not_kept() -> None:
+    """Only each face's latest still is kept, at each size: a page left open through many edits does not grow."""
+    out = _node(f"""
+{THUMBS}
+const manifests = [0.6, 1.2, 0.9].map((distance) => ({{ model: {{ sha256: 'aa', format: 'gltf' }}, framing: {{ distance }} }}));
+globalThis.fetch = async () => ({{ ok: true, json: async () => manifests.shift() ?? {{ model: {{ sha256: 'bb' }} }} }});
+await still('f1'); await still('f1'); await still('f1');
+await still('f2');
+await still('f1', 'export', 120, 144);
+console.log(JSON.stringify([...cache.keys()].map((k) => k.split('/').filter((_, i) => i !== 2 && i !== 3).join('/'))));
+""")
+    assert sorted(out) == ["export/f1/120x144", "export/f1/240x288", "export/f2/240x288"]
+
+
 def test_a_still_of_a_face_with_no_model_says_so() -> None:
     """An ok reply that is not a manifest (no ``model``) rejects with the reason, not a TypeError."""
     out = _node(f"""
@@ -508,9 +523,11 @@ const licenceClass = () => 'good'; const assetCard = () => el('div'); const acti
 {_function(source, "function webPage(")}
 {_function(source, "function packCard(")}
 const links = (page) => packCard({{ id: 'p', page, license: 'CC0', assets: [] }}, [], false).all((n) => n.tagName === 'A').map((a) => a.href);
-console.log(JSON.stringify(['javascript:alert(1)', 'data:text/html,x', 'https://example.org/p'].map(links)));
+const pages = ['javascript:alert(1)', 'data:text/html,x', 'https://example.org/p', null, undefined, '', 'p.html'];
+console.log(JSON.stringify(pages.map(links)));
 """)
-    assert out == [[], [], ["https://example.org/p"]]
+    # No page, or a relative one, is text too: not a link to the editor's own /null or /p.html.
+    assert out == [[], [], ["https://example.org/p"], [], [], [], []]
 
 
 def test_only_the_latest_check_of_a_clip_stands() -> None:
@@ -868,3 +885,144 @@ console.log(JSON.stringify({{ done, reloads, last: said.at(-1) }}));
 """)
     assert out["done"] is None and out["reloads"] == 1
     assert out["last"] == ["lost sight of the job, which may still be running: unreachable", True]
+
+
+def test_a_rest_set_list_that_failed_is_asked_for_again() -> None:
+    """One failed GET /expressions is not kept for the page's life: the next call asks again, and that answer stays."""
+    source = (PAGE / "stage.js").read_text(encoding="utf-8")
+    out = _node(f"""
+let setsCache = null;
+let asked = 0;
+const answers = [() => Promise.reject(new Error('down')), () => Promise.resolve({{ ok: true, json: () => ({{ sets: ['warm'] }}) }})];
+globalThis.fetch = () => answers[Math.min(asked++, 1)]();
+{_function(source, "function restSets(")}
+const first = await restSets();
+const second = await restSets();
+const third = await restSets();
+console.log(JSON.stringify([first, second, third, asked]));
+""")
+    assert out == [None, {"sets": ["warm"]}, {"sets": ["warm"]}, 2]
+
+
+def test_a_review_whose_model_fails_to_load_shows_nothing_of_the_face_before() -> None:
+    """X reviewed, then Y's model is refused: the modal says so, and X's name, buttons and pickers are gone."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _reviews(
+        source,
+        """
+const x = openReview({ id: 'x' }); await tick(); loads[0].resolve(); await x;
+stage.load = () => Promise.reject(new Error('the model is refused'));
+await openReview({ id: 'y' }).catch((err) => said.push(`unhandled: ${err.message}`));
+""",
+    )
+    assert out == {"name": "y: did not load", "posed": ["x"], "loads": ["x"], "side": False,
+                   "said": ["the model is refused"]}  # fmt: skip
+
+
+def test_one_odd_screens_reply_does_not_end_the_watching() -> None:
+    """A /screens reply without ``screens`` still schedules the next look, and reads as no screen."""
+    faces = (PAGE / "faces.js").read_text(encoding="utf-8")
+    screen = (PAGE / "screen.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const line = document.createElement('div'); line.dataset.face = 'f';
+document.querySelectorAll = () => [line];
+const json = async () => ({{ server_ok: true }});
+const timers = []; const setTimeout = (f, ms) => {{ timers.push(ms); return timers.length; }}; const clearTimeout = () => {{}};
+let screensTimer = null;
+{_function(screen, "function screensText(")}
+{_function(faces, "async function watchScreens(")}
+const why = await watchScreens().then(() => null, (err) => err.constructor.name);
+console.log(JSON.stringify([why, timers, line.textContent]));
+""")
+    assert out == [None, [4000], "No screen watching"]
+
+
+def test_a_tts_url_typed_by_hand_is_not_put_back_to_the_voice_s_service() -> None:
+    """A listed voice picked, then another TTS URL typed: the change handler (given its event) keeps the URL typed."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get: (k, f) => f, set() {{}} }};
+let state = {{ tts_voice: '' }};
+const updateCli = () => {{}};
+const miso = {{ tts_url: 'http://miso', default: true, voices: [{{ name: '1' }}] }};
+const json = async (url) => (url === '/voices/all' ? {{ services: [miso] }} : {{ voices: [{{ name: 'a' }}], listed: true }});
+globalThis.setTimeout = () => 0; globalThis.clearTimeout = () => {{}};
+let voicesFor = null; let face = '';
+let configured = null; let typedService = null; let services = [];
+const OTHER = '\\u0001other'; const AT = '\\u0002'; const VOICES_RETRY_MS = 0; let voicesRetry = null;
+const faceVoice = () => null;
+{_function(source, "function wantedVoice(")}
+{_function(source, "function selectVoice(")}
+{_function(source, "function followVoice(")}
+{_function(source, "function fillVoices(")}
+{_function(source, "async function loadVoices(")}
+const splitValue = (v) => (v.includes(AT) ? [v.slice(0, v.indexOf(AT)), v.slice(v.indexOf(AT) + 1)] : ['', v]);
+const host = (url) => url;
+$('tts').value = 'http://miso'; await loadVoices();
+$('voice').value = 'http://miso' + AT + '1';
+$('tts').value = 'http://other';
+await loadVoices({{ type: 'change', target: $('tts') }});   // what addEventListener('change', loadVoices) passed
+console.log(JSON.stringify({{ tts: $('tts').value, voice: $('voice').value }}));
+""")
+    assert out == {"tts": "http://other", "voice": ""}
+
+
+def test_a_transcript_typed_before_a_repaint_is_committed_when_left() -> None:
+    """Typed, then a repaint replaces the textarea (whose 'change' then never fires): leaving it commits the text."""
+    out = _node(f"""
+{CLIPS}
+const checked = [];
+check = (clip) => checked.push(clip.key);
+paintClips();
+const typing = areas()[1];
+typing.focus();
+typing.value = 'Hello there.';
+typing.dispatch('input');
+paintClips();   // another clip's check ends
+areas()[1].dispatch('blur');
+areas()[1].dispatch('blur');   // twice, or after a 'change': checked once
+console.log(JSON.stringify({{ committed: clips[1].transcript, draft: clips[1].draft ?? null, checked }}));
+""")
+    assert out == {"committed": "Hello there.", "draft": None, "checked": ["b"]}
+
+
+def test_make_waits_for_the_set_s_verdict_and_never_goes_on_without_one() -> None:
+    """While the set is assessed, or when its assessment failed, Make stays disabled: no verdict is not a pass."""
+    out = _node(f"""
+{VOICES_HELPERS}
+let state = {{ can_make: true }};
+let setReport = {{ verdict: 'good' }};
+const clips = [{{ use: true, transcript: 'One.', report: {{ verdict: 'good' }} }}];
+$('v-source').value = 'generated'; $('v-id').value = 'warm'; $('v-name').value = 'Warm'; $('v-confirm').checked = true;
+{_function(VOICES, "function paintMake(")}
+const seen = [];
+paintMake(); seen.push($('v-make').disabled);
+setReport = null;   // asked for again, or the ask failed
+paintMake(); seen.push($('v-make').disabled, $('v-note').textContent);
+console.log(JSON.stringify(seen));
+""")
+    assert out[:2] == [False, True] and "not assessed" in out[2]
+
+
+def test_a_preview_of_a_candidate_without_a_rest_set_does_not_keep_another_build_s() -> None:
+    """Stages are kept by candidate name: build B's c1, with no fitted rest set, is not shown with build A's c1's."""
+    source = (PAGE / "guided.js").read_text(encoding="utf-8")
+    restOf = _function(source, "function restOf(") if "function restOf(" in source else ""
+    out = _node(f"""
+const enc = encodeURIComponent; const talkReady = Promise.resolve();
+const stages = new Map(); let buildId = 'a';
+class Stage {{ constructor() {{ this.rest = null; }} attach() {{}} setRest(set) {{ this.rest = set; }} async load() {{}} poseButtons() {{}} }}
+const head = {{ outputs: [{{ name: 'head' }}] }};
+let results = {{ build: head, rest: {{ data: {{ weights: {{ mouthSmileLeft: 0.3 }}, life: 0.8 }} }} }};
+const resultOf = (step) => results[step] ?? null;
+{restOf}
+{_function(source, "async function previewCandidate(")}
+await previewCandidate('c1', {{}}, {{}}, true);
+const before = stages.get('c1').rest;
+buildId = 'b'; results = {{ build: head }};   // another build's c1: built, its rest not fitted
+await previewCandidate('c1', {{}}, {{}}, true);
+console.log(JSON.stringify([before, stages.get('c1').rest]));
+""")
+    assert out == [{"weights": {"mouthSmileLeft": 0.3}, "life": 0.8}, None]
