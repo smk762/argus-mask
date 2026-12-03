@@ -55,6 +55,16 @@ def test_server_get_never_raises_on_a_broken_reply(reply: bytes) -> None:
     assert status is None and body is None and why and base in why
 
 
+@pytest.mark.parametrize("page", [b"<html>a proxy's page</html>", b"\xff\xfe not text"])
+def test_a_server_that_answers_but_not_in_json_is_not_reported_as_down(page: bytes) -> None:
+    """Something answers on that port, but not argus-mask: say so, not "start the server"."""
+    reply = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(page) + page
+    with answering(reply) as base:
+        status, body, why = server_get(base, "/health")
+    assert status is None and body is None
+    assert why and f"{base}/health" in why and "not JSON" in why and "no argus-mask server answers" not in why
+
+
 def test_making_a_voice_when_the_tts_cannot_list_its_voices_is_a_502(voices_page, monkeypatch) -> None:  # noqa: F811
     def refused(tts: str) -> None:
         raise client.ClientError(f"the TTS service at {tts} does not answer")
