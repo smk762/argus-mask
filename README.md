@@ -359,7 +359,7 @@ Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For
 
 ### Suite settings, peers and health
 
-Mask needs argus-cortex 0.16, and takes three things from it.
+Mask needs argus-cortex 0.19, and takes three things from it.
 
 - **Other services' URLs** are found with cortex's `peers`: mask's own variable first, then the suite-wide one, then the default.
 

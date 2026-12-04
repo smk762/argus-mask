@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from argus_cortex import utc_now
 
 from argus_mask.config import SpeechSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
@@ -48,12 +49,6 @@ class SpeechError(GuidedError):
 
 class Busy(GuidedError):
     """This candidate's speech is already being measured."""
-
-
-def _utcnow() -> datetime:
-    from argus_mask.editor.guided import utc_now
-
-    return utc_now()
 
 
 @dataclass
@@ -105,7 +100,7 @@ class SpeechJobs:
         self.settings = settings
         self.assets = Path(assets) if assets is not None else None
         self.analyze = analyze
-        self.clock = clock or _utcnow
+        self.clock = clock or utc_now
         self.jobs: dict[str, SpeechJob] = {}
         self._one = asyncio.Lock()
 
