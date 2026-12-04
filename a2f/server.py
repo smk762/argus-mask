@@ -54,6 +54,9 @@ HELLO_TIMEOUT_S = 10.0
 WORKER_START_TIMEOUT_S = 120.0
 FLUSH_TIMEOUT_S = 60.0
 RETRY_S = 30.0
+# The image runs Python 3.10, where asyncio.wait_for raises asyncio.TimeoutError, which is not yet
+# the builtin TimeoutError (they are one class from 3.11). Catch both, or a timeout escapes.
+TIMEOUT = (TimeoutError, asyncio.TimeoutError)  # noqa: UP041
 MAX_MESSAGE = 2**22  # 4 MiB: about a minute of audio in one chunk
 
 # /health is argus-cortex's ServiceHealth (argus_cortex.service), built here by hand: this image has no
@@ -336,7 +339,7 @@ class Worker:
             header = await self.process.stdout.readexactly(5)
             payload = await self.process.stdout.readexactly(struct.unpack("<I", header[1:])[0])
         except asyncio.IncompleteReadError as exc:
-            with contextlib.suppress(TimeoutError):
+            with contextlib.suppress(*TIMEOUT):
                 await asyncio.wait_for(self.process.wait(), 2)
             raise WorkerDied(f"the worker exited (code {self.process.returncode})") from exc
         if header[:1] == b"X":
@@ -363,7 +366,7 @@ class Worker:
             return
         try:
             await asyncio.wait_for(self.process.wait(), 5)
-        except TimeoutError:
+        except TIMEOUT:
             self.process.kill()
             await self.process.wait()
 
@@ -485,7 +488,7 @@ class Server:
         if self.busy.locked():
             # Take the client's opening message first, so the refusal arrives as the answer to
             # it and not as a socket that closed while the client was still writing.
-            with contextlib.suppress(TimeoutError, websockets.ConnectionClosed):
+            with contextlib.suppress(*TIMEOUT, websockets.ConnectionClosed):
                 await asyncio.wait_for(ws.recv(), 2)
             await self._refuse(ws, "busy: this server runs one stream at a time", code=1013)
             return
@@ -507,7 +510,7 @@ class Server:
     async def _stream(self, ws: ServerConnection) -> None:
         try:
             hello = json.loads(await asyncio.wait_for(ws.recv(), HELLO_TIMEOUT_S))
-        except (TimeoutError, ValueError, UnicodeDecodeError):
+        except (*TIMEOUT, ValueError, UnicodeDecodeError):
             await self._refuse(ws, 'the first message must be {"fps": n, "sample_rate": 16000}')
             return
         fps = hello.get("fps") if isinstance(hello, dict) else None
@@ -547,7 +550,7 @@ class Server:
                 if not pump.done():
                     await worker.write(b"E")
                 await asyncio.wait_for(pump, FLUSH_TIMEOUT_S)
-            except TimeoutError:
+            except TIMEOUT:
                 failure = f"the model did not finish within {FLUSH_TIMEOUT_S:g} s"
             except WorkerDied as exc:
                 failure = str(exc)

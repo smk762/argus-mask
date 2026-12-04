@@ -15,6 +15,7 @@ import pytest
 
 from argus_mask import client
 from argus_mask.client import ClientError
+from argus_mask.models import AudioFormat
 
 
 @contextmanager
@@ -89,6 +90,24 @@ def _received(raw: bytes) -> object:
 def test_a_malformed_wyoming_event_is_a_client_error(raw: bytes) -> None:
     with pytest.raises(ClientError):
         _received(raw)
+
+
+def _reply(raw: bytes) -> client.WyomingReply:
+    a, b = socket.socketpair()
+    with a:
+        a.sendall(raw)
+    return client.WyomingReply(b, AudioFormat(sample_rate=16000), b"")
+
+
+def test_a_wyoming_server_that_closes_before_audio_stop_cut_the_speech_short() -> None:
+    chunk = json.dumps({"type": "audio-chunk", "payload_length": 4}).encode() + b"\n\x01\x00\x02\x00"
+    reply = _reply(chunk)
+    with pytest.raises(ClientError, match="before audio-stop"):
+        reply.read()
+    reply.close()
+    whole = _reply(chunk + wyoming_event("audio-stop", {"timestamp": 0}))
+    assert whole.read() == b"\x01\x00\x02\x00"  # an audio-stop ends it as before
+    whole.close()
 
 
 @pytest.mark.parametrize(

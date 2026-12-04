@@ -5,7 +5,7 @@ import { Stage, modelUrl } from './stage.js';
 import { reach } from './reach.js';
 
 let stage = null;   // made on first use: a page that shows no still builds no WebGL context
-const cache = new Map();  // `${place}/${id}/${sha}/${framing}/${w}x${h}` -> data URL
+const cache = new Map();  // `${place}/${id}/${sha}/${framing}/${w}x${h}` -> data URL: each face's latest only
 let queue = Promise.resolve();
 
 // A still of *id* (from the editor's `place`: 'export' or 'preview') as a data URL, at rest, *width* × *height*.
@@ -22,6 +22,11 @@ export function still(id, place = 'export', width = 240, height = 288) {
       stage ??= new Stage({ animate: false });
       await stage.load(modelUrl(id, manifest, `from=${place}&v=${manifest.model.sha256}`), manifest.framing || {}, manifest.model.format, { limits: manifest.limits });
       cache.set(key, await stage.snapshot(width, height));
+    }
+    // The same face at the same size before an edit is never asked for again: drop it, or a long-lived page
+    // keeps a still of every edit.
+    for (const old of cache.keys()) {
+      if (old !== key && old.startsWith(`${place}/${id}/`) && old.endsWith(`/${width}x${height}`)) cache.delete(old);
     }
     return cache.get(key);
   });

@@ -188,16 +188,28 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
     """GET *path* on the argus-mask server: (status, JSON, why not), never raising."""
     try:
         with urllib.request.urlopen(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:  # noqa: S310 - http(s) only, checked in config
-            return reply.status, json.loads(reply.read()), None
+            status, body = reply.status, reply.read()
     except urllib.error.HTTPError as exc:
         return exc.code, None, f"{exc.code} {exc.reason}"
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         return (
             None,
             None,
             (
                 f"no argus-mask server answers at {base} ({getattr(exc, 'reason', exc)}). Start it (`docker compose up -d`"
                 " in the argus-mask checkout, or `argus-mask serve`), or point the editor at it with --server-url"
+            ),
+        )
+    try:
+        return status, json.loads(body), None
+    except ValueError:  # UnicodeDecodeError is one
+        # Something answers, but not as argus-mask does: a proxy's page or another service on that port.
+        return (
+            None,
+            None,
+            (
+                f"the server at {base}{path} answered {status} with something that is not JSON: it is not an"
+                " argus-mask server. Point the editor at argus-mask's own port with --server-url"
             ),
         )
 

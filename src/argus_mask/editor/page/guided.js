@@ -562,7 +562,7 @@ function scenePanel() {
     stage.attach(previewHost);
     const turns = resultOf('turns', picked);
     const rest = resultOf('rest', picked);
-    if (rest?.data?.weights) stage.setRest({ weights: rest.data.weights, life: rest.data.life ?? 1 });
+    stage.setRest(restOf(rest));
     try {
       await talkReady;
       await stage.load(
@@ -650,6 +650,12 @@ function savePanel() {
   return stepShell('save', face.status, body);
 }
 
+// A candidate's fitted rest set for a preview stage, or none. Always set: stages are kept by candidate name, and
+// c1 of another build (or before its rest ran again) would otherwise animate with the rest set of the one before.
+function restOf(rest) {
+  return rest?.data?.weights ? { weights: rest.data.weights, life: rest.data.life ?? 1 } : null;
+}
+
 async function previewCandidate(candidate, host, posesBar, ready) {
   if (!ready) {
     host.textContent = 'Settle likeness, rest, turns, speech and age to preview.';
@@ -669,7 +675,7 @@ async function previewCandidate(candidate, host, posesBar, ready) {
   const turns = resultOf('turns', candidate);
   const rest = resultOf('rest', candidate);
   const limits = turns?.data?.limits || null;
-  if (rest?.data?.weights) stage.setRest({ weights: rest.data.weights, life: rest.data.life ?? 1 });
+  stage.setRest(restOf(rest));
   try {
     await talkReady;
     await stage.load(

@@ -310,9 +310,11 @@ class WyomingReply:
         if self._stopped:
             return False
         event, self._buffer = self.receive(self.sock, self._buffer)
-        if event is None:
+        if event is None:  # only audio-stop ends the audio: a close before it is speech cut short
             self._stopped = True
-            return False
+            raise ClientError(
+                "the Wyoming server closed before audio-stop: the speech was cut short; check the TTS service's log"
+            )
         kind, data, payload = event
         if kind == "audio-chunk":
             self._pcm += payload

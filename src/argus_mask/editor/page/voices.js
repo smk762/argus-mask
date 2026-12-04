@@ -129,7 +129,16 @@ function paintClips() {
     const transcript = el('textarea', { value: clip.draft ?? clip.transcript, placeholder: 'Exactly what is said, word for word, with capitals and punctuation. Numbers as words.', readOnly: Boolean(clip.generated) });
     transcript.dataset.clip = clip.key;
     transcript.addEventListener('input', () => { clip.draft = transcript.value; });
-    transcript.addEventListener('change', () => { clip.transcript = transcript.value.trim(); clip.draft = undefined; check(clip); });
+    // On blur too: a repaint replaces the textarea being typed in, and the new one fires no 'change' for text
+    // typed before it came, so the draft would show but never be the transcript checked and sent.
+    const commit = () => {
+      if (clip.draft === undefined) return;
+      const text = transcript.value.trim();
+      clip.draft = undefined;
+      if (text !== clip.transcript) { clip.transcript = text; check(clip); }
+    };
+    transcript.addEventListener('change', commit);
+    transcript.addEventListener('blur', commit);
     const use = el('input', { type: 'checkbox', checked: clip.use, disabled: !clip.report });
     use.addEventListener('change', () => { clip.use = use.checked; paintClips(); assessSet(); });
     const remove = el('button', { type: 'button', className: 'small', textContent: 'Remove' });
@@ -167,11 +176,19 @@ let assessSeq = 0;
 async function assessSet() {
   const token = ++assessSeq;
   const used = clips.filter((c) => c.use && c.report);
+  // The verdict on the set before this change gates nothing while this one is asked for.
+  setReport = null;
+  paintMake();
   const report = used.length ? await post('/voice/assess', used.map((c) => c.report)).catch(() => null) : null;
   if (token !== assessSeq) return;
   setReport = report;
   const box = $('set');
-  if (!setReport) { box.replaceChildren(el('span', { className: 'hint', textContent: 'Add a clip to see whether the set is enough.' })); paintMake(); return; }
+  if (!setReport) {
+    const hint = used.length ? 'The set could not be assessed: change a clip to ask again.' : 'Add a clip to see whether the set is enough.';
+    box.replaceChildren(el('span', { className: 'hint', textContent: hint }));
+    paintMake();
+    return;
+  }
   box.replaceChildren(
     el('span', { className: `badge ${verdictClass(setReport.verdict)}`, textContent: setReport.verdict }),
     el('span', { textContent: `${used.length} clip${used.length === 1 ? '' : 's'}, ${setReport.metrics.speech_seconds}s of speech` }),
@@ -226,7 +243,8 @@ function paintMake() {
       : !used.length ? 'Choose at least one checked clip.'
         : used.some((c) => !c.transcript) ? 'Every clip needs its transcript.'
           : used.some((c) => c.report.verdict === 'not suitable') ? 'A chosen clip is not suitable: fix or drop it.'
-            : setReport?.verdict === 'not suitable' ? 'The set is not enough yet.'
+            : !setReport ? 'The set is not assessed yet: wait for it, or change a clip to ask again.'
+              : setReport.verdict === 'not suitable' ? 'The set is not enough yet.'
               : !/^[a-z0-9][a-z0-9-]{0,62}$/.test($('v-id').value) ? 'An id: lower case letters, digits and dashes.'
                 : !$('v-name').value.trim() ? 'A name.'
                   : kind === 'personal' ? (!$('v-origin').value.trim() ? 'Say where the clips come from, for your own record.' : '')

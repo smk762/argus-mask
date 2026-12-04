@@ -409,6 +409,42 @@ def test_a_build_is_never_made_in_place_of_another(tmp_path: Path) -> None:
     assert sorted(p.name for p in (tmp_path / GUIDED_DIR).iterdir()) == ["guide"]  # nothing left of the attempt
 
 
+def test_a_kept_file_goes_into_place_only_under_the_build_s_lock(tmp_path: Path) -> None:
+    """keep() waits for a put() in progress: its file is never undone by the put's rollback, nor changed under the
+    record being written."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    store.keep("guide", "portrait", "c1/portrait.png", b"before")
+    done = threading.Event()
+    with store._lock("guide"):  # as a put() holds it
+        worker = threading.Thread(
+            target=lambda: (store.keep("guide", "portrait", "c1/portrait.png", b"after"), done.set())
+        )
+        worker.start()
+        assert not done.wait(0.3), "keep() wrote while the build was locked"
+        assert (tmp_path / GUIDED_DIR / "guide" / "c1" / "portrait.png").read_bytes() == b"before"
+    worker.join(5)
+    assert done.is_set() and (tmp_path / GUIDED_DIR / "guide" / "c1" / "portrait.png").read_bytes() == b"after"
+
+
+def test_a_build_removed_while_a_file_is_kept_is_not_made_again(tmp_path: Path, monkeypatch) -> None:
+    """A build gone between keep()'s look and its write stays gone: no directory without its record."""
+    import shutil  # noqa: PLC0415
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    artifact = store.artifact
+
+    def removed_meanwhile(name: str, file: str, data: bytes):  # noqa: ANN202
+        shutil.rmtree(tmp_path / GUIDED_DIR / "guide")
+        return artifact(name, file, data)
+
+    monkeypatch.setattr(store, "artifact", removed_meanwhile)
+    with pytest.raises(NoSuchBuild):
+        store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
+    assert not (tmp_path / GUIDED_DIR / "guide").exists()
+
+
 @pytest.mark.parametrize("build_id", ["../guide", "Guide", ".guided", "a/b", "", "x" * 65])
 def test_a_build_id_is_a_face_id(tmp_path: Path, build_id: str) -> None:
     store = GuidedStore(tmp_path)

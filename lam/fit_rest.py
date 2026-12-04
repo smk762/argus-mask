@@ -62,6 +62,9 @@ RATIOS = {
     "lip_ratio": lambda p: (_gap(p, 0, 13) + _gap(p, 14, 17)) / _gap(p, 61, 291),
 }
 RATIO_WEIGHT = 0.3
+# The least a ratio is divided by: a reference with its eyes shut or its lips pressed measures 0, and an error
+# relative to 0 is infinite for every candidate, so none could be told from another.
+RATIO_FLOOR = 0.05
 
 
 MIN_SMILE = 0.15  # a face rests with a slight smile: it reads warm, where none can read as a scowl
@@ -110,7 +113,7 @@ def misfit(ref: dict, cand: dict | None) -> dict[str, float]:
     # What the eye reads first: how much of the iris the lids show, and how full the lips are. Relative errors.
     for name, measure in RATIOS.items():
         want, got = measure(ref["points"]), measure(cand["points"])
-        out[name] = abs(got - want) / want
+        out[name] = abs(got - want) / max(abs(want), RATIO_FLOOR)
         out["total"] += RATIO_WEIGHT * out[name]
     return out
 

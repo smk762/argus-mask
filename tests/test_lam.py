@@ -485,6 +485,32 @@ def test_a_rest_fit_is_scored_after_aligning_the_face_and_reads_the_lids_and_lip
     assert result["total"] > 0.25 * fit_rest.RATIO_WEIGHT
 
 
+def test_a_reference_with_its_eyes_shut_still_ranks_the_candidates(lam) -> None:
+    """A ratio the reference measures as 0 (lids shut) is no division by zero: candidates still compare."""
+    import fit_rest  # noqa: PLC0415
+
+    rng = np.random.default_rng(2)
+    points = _face(rng)
+    scores = {k: 0.2 for k in fit_rest.SCORES}
+    shut = points.copy()
+    shut[[159, 386], 1] = shut[[145, 374], 1]
+    ref = {"points": shut, "scores": scores}
+    with np.errstate(divide="raise", invalid="raise"):
+        closing = fit_rest.misfit(ref, {"points": shut + (0, 0.0), "scores": dict(scores)})
+        open_ = fit_rest.misfit(ref, {"points": points, "scores": dict(scores)})
+    assert np.isfinite(closing["total"]) and np.isfinite(open_["total"])
+    assert closing["total"] < open_["total"]
+
+
+def test_a_picture_placed_where_it_is_comes_back_to_its_last_row_and_column(lam) -> None:
+    """Sampled on the picture's own pixels, it is the picture: the last column and row are not the ones before them."""
+    import likeness  # noqa: PLC0415
+
+    image = np.random.default_rng(3).random((5, 6, 3))
+    out = likeness.placed(image, 1.0, np.eye(2), np.zeros(2), size=5)
+    np.testing.assert_allclose(out, image[:, :5])
+
+
 def test_a_rest_fit_gives_a_symmetric_rest_set_inside_the_wire_limits(lam) -> None:
     import fit_rest  # noqa: PLC0415
 

@@ -77,10 +77,12 @@ def placed(image: np.ndarray, scale: float, rot: np.ndarray, shift: np.ndarray, 
     source = (grid - shift) @ rot / scale  # rot is orthonormal: (R^-1 q) as a row is q @ R
     h, w = image.shape[:2]
     x, y = source[:, 0], source[:, 1]
-    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
-    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
     outside = (x < 0) | (y < 0) | (x > w - 1) | (y > h - 1)
-    x0, y0 = np.clip(x0, 0, w - 2), np.clip(y0, 0, h - 2)
+    # Clipped before the weights are taken from them: a point on the last column or row then weighs 1 on it,
+    # rather than 0 on it and so the one before it.
+    x0 = np.clip(np.floor(x).astype(int), 0, w - 2)
+    y0 = np.clip(np.floor(y).astype(int), 0, h - 2)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
     top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
     bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
     out = top * (1 - fy) + bottom * fy

@@ -54,9 +54,14 @@ export function modelUrl(faceId, manifest, query = '', framing = 'head') {
 }
 
 // The rest sets and each face's choice (GET /expressions), fetched once per page; fresh() after a change.
+// A fetch that failed is not kept: the next call asks again, or one error hid the picker until a reload.
 let setsCache = null;
 export function restSets(fresh = false) {
-  if (!setsCache || fresh) setsCache = fetch('/expressions').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (!setsCache || fresh) {
+    const asked = fetch('/expressions').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((sets) => { if (!sets && setsCache === asked) setsCache = null; return sets; });
+    setsCache = asked;
+  }
   return setsCache;
 }
 
