@@ -16,7 +16,7 @@ in recordings from a one-shot cloning TTS (Miso):
   fade at both ends.
 - **Even loudness** (`tidy_audio`). Each sentence is generated alone, and comes back
   anything up to 9 dB louder or quieter than its neighbours. Each is brought to the same
-  speech level, within limits, and never above a safe peak.
+  speech level (`TARGET_DBFS`), within limits, and never above a safe peak.
 
 All of it is a pure function of its input: no clock, no randomness.
 """
@@ -260,7 +260,7 @@ def join_short(parts: list[tuple[str, int]], min_words: int = MIN_WORDS) -> list
 
 FADE_IN_MS = 5
 FADE_OUT_MS = 30
-TARGET_DBFS = -20.0  # speech level (the RMS of its voiced frames) each sentence is brought to
+TARGET_DBFS = -16.0  # speech level (the RMS of its voiced frames) each sentence is brought to
 MAX_GAIN_DB = 9.0  # in either direction: a whisper stays quieter than a shout
 PEAK = 0.89  # about -1 dBFS
 
