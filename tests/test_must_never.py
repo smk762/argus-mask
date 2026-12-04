@@ -191,36 +191,68 @@ def _hides(declarations: str) -> bool:
 
 
 def _unwrap_at_rules(css: str) -> str:
-    """Drop at-rule preludes so a selector nested in ``@media`` or ``@supports`` is matched on its own."""
+    """Drop at-rule preludes so a selector nested in ``@media`` or ``@supports`` is matched on its own.
+
+    A statement at-rule (``@import x;``, ``@charset "utf-8";``, ``@layer a, b;``) goes whole, up to its ``;``: read as
+    a block, it took the next rule's selector with it. An ``@`` in a string or inside a rule's declarations is no
+    at-rule at all. Comments are gone already (``_label_rules``)."""
     out: list[str] = []
-    i, n = 0, len(css)
+    i, n, depth = 0, len(css), 0
     while i < n:
-        if css[i] != "@":
-            nxt = css.find("@", i)
-            if nxt < 0:
-                out.append(css[i:])
-                break
-            out.append(css[i:nxt])
-            i = nxt
+        c = css[i]
+        if c in "\"'":
+            end = _string_end(css, i)
+            out.append(css[i:end])
+            i = end
             continue
-        brace = css.find("{", i)
-        if brace < 0:
-            out.append(css[i:])
-            break
-        depth = 0
-        for j in range(brace, n):
-            if css[j] == "{":
-                depth += 1
-            elif css[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    out.append(_unwrap_at_rules(css[brace + 1 : j]))
-                    i = j + 1
-                    break
-        else:
-            out.append(css[i:])
-            break
+        if c == "@" and depth == 0:
+            stop = _next_outside_strings(css, i, ";{")
+            if stop < 0:
+                break  # a prelude with nothing after it: no rule to read
+            if css[stop] == ";":
+                i = stop + 1
+                continue
+            close = _block_end(css, stop)
+            out.append(_unwrap_at_rules(css[stop + 1 : close]))
+            i = close + 1
+            continue
+        depth += {"{": 1, "}": -1}.get(c, 0)
+        out.append(c)
+        i += 1
     return "".join(out)
+
+
+def _string_end(css: str, i: int) -> int:
+    """Just past the string quoted at *i* (escapes kept), or the end of *css*."""
+    j = i + 1
+    while j < len(css) and css[j] != css[i]:
+        j += 2 if css[j] == "\\" else 1
+    return min(j + 1, len(css))
+
+
+def _next_outside_strings(css: str, i: int, chars: str) -> int:
+    while i < len(css):
+        if css[i] in "\"'":
+            i = _string_end(css, i)
+        elif css[i] in chars:
+            return i
+        else:
+            i += 1
+    return -1
+
+
+def _block_end(css: str, brace: int) -> int:
+    """The ``}`` closing the block opened at *brace*, past strings; the end of *css* if it never closes."""
+    depth, i = 0, brace
+    while i < len(css):
+        found = _next_outside_strings(css, i, "{}")
+        if found < 0:
+            return len(css)
+        depth += 1 if css[found] == "{" else -1
+        if depth == 0:
+            return found
+        i = found + 1
+    return len(css)
 
 
 def _label_rules(css: str) -> list[tuple[str, str]]:
@@ -256,6 +288,13 @@ def test_the_label_check_sees_it_anywhere_inside_the_hud(page: str, ok: bool) ->
         ("@media (max-width: 600px) { #disclosure { display: none } }", False),
         ("@supports (display: flex) { .hud-off #disclosure { top: 0 } }", False),
         ("@media (min-width: 1px) { #disclosure { position: fixed; opacity: 0.9 } }", True),
+        # a statement at-rule, or an @ in a string or a comment, does not hide the next rule's selector
+        ("@import url(x.css); .hud-off #disclosure { top: 0 }", False),
+        ('@charset "utf-8"; #disclosure { opacity: 0 }', False),
+        ("@layer a, b; body.kiosk #disclosure { top: 0 }", False),
+        ('#a { content: "@" } .hud-off #disclosure { top: 0 }', False),
+        ("/* see @media below */ .hud-off #disclosure { top: 0 }", False),
+        ('@media (min-width: 1px) { #a { content: "}" } } .hud-off #disclosure { top: 0 }', False),
     ],
 )
 def test_the_label_check_reads_every_rule_and_spelling(css: str, ok: bool) -> None:
@@ -275,17 +314,56 @@ def test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches() -> No
     ancestry = _Ancestry("disclosure")
     ancestry.feed(page)
     assert ancestry.found is not None and "hud" not in ancestry.found, "the label is inside the status line"
-    show = _function(script, "showDisclosure")
-    for switch in ("hud", "KIOSK", "params", "RECORD", "hidden = true"):
-        assert switch not in show.replace("disclosureEl.hidden = !text", ""), f"showDisclosure reads {switch}"
-    writes = re.findall(r"disclosureEl\.(?:hidden|textContent|style)\b[^=]*=", script)
-    assert len(writes) == 2 and all(w in show for w in writes), "the label is set outside showDisclosure"
+    assert not _switches_read(script), f"showDisclosure reads {_switches_read(script)}"
+    assert not _label_written_outside(script), "the label is set outside showDisclosure"
     styles = "".join(re.findall(r"<style[^>]*>(.*?)</style>", page, re.S))
     rules = _label_rules(styles)
     assert rules, "no rule places the label"
     for selector, body in rules:
         assert not _hides(body), f"{selector} hides the label"
         assert not re.search(r"hud|kiosk", selector, re.I), f"{selector} styles the label by a switch"
+
+
+# What showDisclosure must never read, in any case: the switches, and a way to hide the label.
+SWITCHES = ("hud", "kiosk", "params", "record", "hidden = true")
+LABEL_WRITE = re.compile(r"disclosureEl\.(?:hidden|textContent|style(?:\.\w+)?)\s*=(?!=)")
+
+
+def _switches_read(script: str) -> list[str]:
+    body = _function(script, "showDisclosure").replace("disclosureEl.hidden = !text", "").lower()
+    return [switch for switch in SWITCHES if switch in body]
+
+
+def _label_written_outside(script: str) -> list[str]:
+    """Each write to the label outside showDisclosure, by where it is (its text may be the same as one inside)."""
+    start = script.index("function showDisclosure(")
+    end = start + len(_function(script, "showDisclosure"))
+    writes = list(LABEL_WRITE.finditer(script))
+    outside = [m.group(0) for m in writes if not start <= m.start() < end]
+    return outside or ([] if len(writes) == 2 else [f"{len(writes)} writes, not the text and hidden"])
+
+
+@pytest.mark.parametrize(
+    ("script", "read", "outside"),
+    [
+        ("function showDisclosure() { disclosureEl.textContent = t; disclosureEl.hidden = !text; }", [], []),
+        ("function showDisclosure() { if (HUD) return; disclosureEl.textContent = t; disclosureEl.hidden = !text; }",
+         ["hud"], []),
+        ("function showDisclosure() { if (Kiosk) return; disclosureEl.textContent = t; disclosureEl.hidden = !text; }",
+         ["kiosk"], []),
+        # the same text as a write inside it, but outside it
+        ("function showDisclosure() { disclosureEl.textContent = t; disclosureEl.hidden = !text; }\n"
+         "function off() { disclosureEl.hidden = true; }", [], ["disclosureEl.hidden ="]),
+        # a comparison is no write
+        ("function showDisclosure() { disclosureEl.textContent = t; disclosureEl.hidden = !text; }\n"
+         "const shown = disclosureEl.hidden === false;", [], []),
+    ],
+)  # fmt: skip
+def test_the_label_check_finds_a_switch_in_any_case_and_a_write_by_where_it_is(
+    script: str, read: list[str], outside: list[str]
+) -> None:
+    assert _switches_read(script) == read
+    assert _label_written_outside(script) == outside
 
 
 def _browser() -> bool:
