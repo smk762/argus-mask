@@ -843,11 +843,14 @@ await tick();
 const c = openBuild('c');
 replies['/guided/b'].resolve({{ id: 'b' }});
 await again;
+// Before c's own record comes: b's late reload must not have taken c's view, nor drawn b under it.
+const stale = {{ buildId, record: record ? record.id : null, drawn: drawn.slice(opened.drawn.length) }};
 replies['/guided/c'].resolve({{ id: 'c' }});
 await c;
-console.log(JSON.stringify({{ opened, buildId, record: record.id }}));
+console.log(JSON.stringify({{ opened, stale, buildId, record: record.id }}));
 """)
     assert out["opened"] == {"buildId": "b", "record": "b", "drawn": [None, None, "b"]}
+    assert out["stale"] == {"buildId": "c", "record": None, "drawn": [None]}  # b's late reply dropped
     assert (out["buildId"], out["record"]) == ("c", "c")
 
 

@@ -72,6 +72,16 @@ def test_framing_refuses_a_tiny_portrait() -> None:
     assert "512" in check.reason
 
 
+def test_the_face_s_size_is_measured_along_each_side_of_a_tall_portrait() -> None:
+    """The box is in fractions of each side: its height is a fraction of the portrait's height, not its width."""
+    image = open_rgb(_png(768, 1024))
+    # 0.6 of 768 wide, 0.23 of 1024 tall: about 236 px at its shortest, over the 179 px a 512 px minimum asks.
+    geometry = FaceGeometry(face_count=1, box=(0.2, 0.4, 0.8, 0.63))
+    check = check_framing(image, min_side_px=512, geometry=geometry)
+    assert check.verdict == "passed", check.reason
+    assert check.measure["face_short_px"] == pytest.approx(0.23 * 1024)
+
+
 def test_temples_catch_bare_and_pass_covered() -> None:
     bare = check_temples(open_rgb(_temple_bare()))
     covered = check_temples(open_rgb(_temple_covered()))

@@ -53,7 +53,7 @@ def check_framing(image: Image.Image, *, min_side_px: int, geometry: FaceGeometr
         )
     if geometry is not None and geometry.box is not None:
         left, top, right, bottom = geometry.box
-        face_short = min(right - left, bottom - top) * short
+        face_short = min((right - left) * w, (bottom - top) * h)  # the box is in fractions of each side
         measure["face_short_px"] = float(face_short)
         if face_short < min_side_px * 0.35:
             return Check(

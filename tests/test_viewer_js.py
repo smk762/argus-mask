@@ -195,3 +195,52 @@ def test_every_frame_a_splat_head_draws_ends_with_its_soft_edge() -> None:
         assert body.rstrip("} \n").endswith("this._drawAccessories();"), method
     veil = _block(source, source.index("  veil() "))
     assert not any(word in veil for word in ("performance.now", "Date", "Math.random"))
+
+
+def _splat_methods(*heads: str) -> str:
+    """SplatHead's methods named by *heads* (``"async setScene("``), as an object literal to build a stand-in from."""
+    source = (VIEWER / "splat.js").read_text(encoding="utf-8")
+    out = []
+    for head in heads:
+        start = source.index(f"\n  {head}") + 3
+        body = source.index(") {", start) + 2
+        out.append(source[start:body] + _block(source, body))
+    return "{\n" + ",\n".join(out) + "\n}"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_scene_that_loads_after_its_head_is_disposed_is_freed_not_attached() -> None:
+    """A face switched while its backdrop loads: the backdrop that comes late is disposed, and the dead viewer untouched."""
+    out = _module(f"""
+let resolveMade; const freed = [];
+const Backdrop = {{ create: () => new Promise((r) => {{ resolveMade = r; }}) }};
+const SplatHead = {_splat_methods("async setScene(", "dispose(")};
+const head = Object.assign(Object.create(SplatHead), {{
+  r: {{ viewer: {{ renderer: {{}}, threeScene: {{ add: () => freed.push('attached') }} }}, dispose() {{}} }},
+  aim() {{ freed.push('aimed'); }}, fit() {{ freed.push('fitted'); }}, shotFraming() {{}},
+}});
+const loading = head.setScene('ftl');
+head.dispose();
+resolveMade({{ texture: 't', dispose: () => freed.push('backdrop disposed') }});
+const got = await loading;
+console.log(JSON.stringify({{ got, freed, backdrop: head.backdrop ?? null }}));
+""")
+    assert out == {"got": None, "freed": ["backdrop disposed"], "backdrop": None}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_soft_edge_is_placed_again_when_the_canvas_is_resized() -> None:
+    """The bust's shadow width comes from the camera's aspect: a resize (fit) drops the placed veil."""
+    out = _module(f"""
+const SplatHead = {_splat_methods("fit(")};
+let size = [400, 300];
+const renderer = {{ getSize: (v) => v.set(...size), setSize: (w, h) => {{ size = [w, h]; }} }};
+const head = Object.assign(Object.create(SplatHead), {{
+  r: {{ viewer: {{ renderer }} }}, host: {{ offsetWidth: 400, offsetHeight: 300 }}, veiled: 'close',
+}});
+head.fit(); const same = head.veiled;
+head.host = {{ offsetWidth: 900, offsetHeight: 300 }};
+head.fit();
+console.log(JSON.stringify([same, head.veiled, size]));
+""")
+    assert out == ["close", None, [900, 300]]
