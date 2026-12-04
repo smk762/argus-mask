@@ -365,7 +365,7 @@ export class SplatHead {
     const v = this.r.viewer;
     const gen = (this.sceneLoads = (this.sceneLoads || 0) + 1);
     const made = name ? await Backdrop.create(THREE, v.renderer, name, { quality, options }) : null;
-    if (gen !== this.sceneLoads) { made?.dispose(); return null; }
+    if (gen !== this.sceneLoads) { made?.dispose(); return null; }   // a later scene, or the head disposed meanwhile
     this.backdrop?.dispose();
     this.backdrop = made;
     if (!this.anchor) { this.anchor = new THREE.Group(); v.threeScene.add(this.anchor); }
@@ -399,7 +399,10 @@ export class SplatHead {
     const size = v.renderer.getSize(new THREE.Vector2());
     const w = this.host.offsetWidth;
     const h = this.host.offsetHeight;
-    if (w && h && (size.x !== w || size.y !== h)) v.renderer.setSize(w, h);
+    if (w && h && (size.x !== w || size.y !== h)) {
+      v.renderer.setSize(w, h);
+      this.veiled = null;   // the bust's shadow is as wide as the camera's aspect makes it: place it again
+    }
     if (this.backdrop) {
       const buffer = v.renderer.getDrawingBufferSize(new THREE.Vector2());
       const key = `${buffer.x}x${buffer.y}`;
@@ -459,6 +462,7 @@ export class SplatHead {
   }
 
   dispose() {
+    this.sceneLoads = (this.sceneLoads || 0) + 1;   // a backdrop still loading is freed when it comes, never attached
     this.accessoryOverlay?.dispose?.();
     this.accessoryOverlay = null;
     this.backdrop?.dispose();
