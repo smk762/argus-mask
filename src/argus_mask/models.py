@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal
 
+from argus_cortex.consent import ConsentVerdict
 from argus_cortex.fs import PathRefused, safe_name
 from argus_cortex.wire import make_versioned_base, render_schema
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
@@ -642,8 +643,6 @@ class FaceScene(BaseModel):
 
 def render_wire_schema() -> str:
     """The canonical committed-schema string (``schema`` writes it, ``schema --check`` compares)."""
-    from argus_mask.consent import ConsentVerdict  # noqa: PLC0415 - consent imports this module
-
     return render_schema(
         [
             StreamHeader,
