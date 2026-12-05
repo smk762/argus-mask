@@ -288,3 +288,12 @@ def test_every_page_but_the_404_carries_a_share_card(docs_site: tuple[Path, dict
     assert f'<meta property="og:image:alt" content="{build.attr(build.OG_ALT)}">' in demo
     assert '<meta name="twitter:card" content="summary_large_image">' in demo and (DEMO / "og.png").is_file()
     assert "og:" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
+
+
+def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
+    """pages.yml installs argus-cortex for demo/docs_page.py on its own; it stays on pyproject.toml's range (#228)."""
+    root = Path(__file__).resolve().parent.parent
+    pinned = re.search(r'"argus-cortex(>=[^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pinned
+    pages = (root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert re.findall(r"argus-cortex\S*?([=<>][^\"\s]+)", pages) == [pinned.group(1)]
