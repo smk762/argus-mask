@@ -35,6 +35,23 @@ from argus_mask.portraits import (
 )
 
 # Re-exported so tests/test_lam.py and callers that import lam/portraits keep the same names.
+__all__ = [
+    "CHARACTER",
+    "CHECKPOINT",
+    "DEFAULT_HEIGHT",
+    "DEFAULT_WIDTH",
+    "SEMIREAL",
+    "STYLISED",
+    "TEMPLATE",
+    "TEMPLATES",
+    "generate",
+    "generate_body",
+    "last_event",
+    "main",
+    "prompt_for",
+    "refusal",
+    "seeds",
+]
 
 
 def last_event(reply) -> dict:
