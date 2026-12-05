@@ -133,7 +133,7 @@ def pull_loss(current: dict[str, np.ndarray], start: dict[str, np.ndarray], keys
 # ---- GPU refine ---------------------------------------------------------------------------------------------
 
 
-def _aim_from_attrs(attrs: dict[str, np.ndarray] | dict[str, "torch.Tensor"]) -> tuple[np.ndarray, float]:
+def _aim_from_attrs(attrs: dict[str, np.ndarray] | dict[str, torch.Tensor]) -> tuple[np.ndarray, float]:
     """Centroid and camera distance so the head fills the frame at FOV_DEG."""
     import torch
 
@@ -198,18 +198,17 @@ def _camera(
     }
 
 
-def _load_portrait(path: Path, size: int) -> "torch.Tensor":
-    from PIL import Image
+def _load_portrait(path: Path, size: int) -> torch.Tensor:
     import torch
+    from PIL import Image
 
     img = Image.open(path).convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
     arr = np.asarray(img, dtype=np.float32) / 255.0
     return torch.tensor(arr, device="cuda").permute(2, 0, 1)  # 3,H,W
 
 
-def _face_mask(rgb: "torch.Tensor", alpha: "torch.Tensor | None" = None) -> "torch.Tensor":
+def _face_mask(rgb: torch.Tensor, alpha: torch.Tensor | None = None) -> torch.Tensor:
     """Soft mask of the head: raster alpha if given, else non-white pixels."""
-    import torch
 
     if alpha is not None:
         return alpha.clamp(0, 1)
@@ -219,11 +218,11 @@ def _face_mask(rgb: "torch.Tensor", alpha: "torch.Tensor | None" = None) -> "tor
 
 
 def render_gaussians(
-    attrs: dict[str, "torch.Tensor"],
+    attrs: dict[str, torch.Tensor],
     *,
     size: int = 512,
     bg: tuple[float, float, float] = (1.0, 1.0, 1.0),
-) -> tuple["torch.Tensor", "torch.Tensor"]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Front render → ``(rgb 3,H,W in 0..1, alpha H,W)``."""
     import torch
     from diff_gaussian_rasterization import GaussianRasterizationSettings, GaussianRasterizer
@@ -263,7 +262,7 @@ def render_gaussians(
     return color, alpha.squeeze(0) if alpha.ndim == 3 else alpha
 
 
-def _as_torch(attrs: dict[str, np.ndarray], keys: tuple[str, ...]) -> dict[str, "torch.Tensor"]:
+def _as_torch(attrs: dict[str, np.ndarray], keys: tuple[str, ...]) -> dict[str, torch.Tensor]:
     import torch
 
     out = {}
@@ -275,7 +274,7 @@ def _as_torch(attrs: dict[str, np.ndarray], keys: tuple[str, ...]) -> dict[str, 
     return out
 
 
-def _numpy_attrs(torch_attrs: dict[str, "torch.Tensor"], names: list[str]) -> dict[str, np.ndarray]:
+def _numpy_attrs(torch_attrs: dict[str, torch.Tensor], names: list[str]) -> dict[str, np.ndarray]:
     return {n: torch_attrs[n].detach().float().cpu().numpy().astype(np.float32) for n in names}
 
 
@@ -370,7 +369,9 @@ def refine(
         "seed": seed,
         "size": size,
         "pull": pull,
-        "stages": [{"name": s[0], "keys": list(s[1]), "steps": stage_steps(s[2], steps_scale), "lr": s[3]} for s in STAGES],
+        "stages": [
+            {"name": s[0], "keys": list(s[1]), "steps": stage_steps(s[2], steps_scale), "lr": s[3]} for s in STAGES
+        ],
         "history": history,
         "start_pull": pull_loss(current, start, REQUIRED),
         "inputs": "portrait + LAM offset.ply only; photometric L1 + L2 pull; no extra network",
@@ -379,7 +380,7 @@ def refine(
     return current, record
 
 
-def save_render(rgb: "torch.Tensor", path: Path) -> None:
+def save_render(rgb: torch.Tensor, path: Path) -> None:
     from PIL import Image
 
     arr = (rgb.detach().clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
