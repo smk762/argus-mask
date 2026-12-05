@@ -37,18 +37,17 @@ services:
       ARGUS_MASK_TTS_VOICE: ${TTS_VOICE:-}
       # argus-iris, the suite's GPU broker (see .env.example): the URL and token are all it takes, and mask
       # registers /app/gpu-tenant.yaml at startup. The token stays in the host's .env.
-      # A blank value here falls through to the suite file, when one is mounted below.
-      ARGUS_GPU_COORDINATOR: ${ARGUS_GPU_COORDINATOR:-}
+      # A blank value here falls through to the suite file mounted below.
       ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
-      ARGUS_GPU_BROKER_FALLBACK: ${ARGUS_GPU_BROKER_FALLBACK:-lease}
     volumes:
       - ${ASSETS_DIR:-./assets}:/assets:ro
-      # The suite file: settings every Argus service on this host shares (the broker URL and token, peer URLs).
-      # Commented out because compose cannot skip a bind mount whose file is missing (Docker would create a
-      # directory in its place). Uncomment on a host that has one; it must belong to root, or to the user the
-      # container runs as, and be mode 600 (root-owned may be 444).
-      # - ${ARGUS_SUITE_ENV:-${HOME}/.config/argus/suite.env}:/etc/argus/suite.env:ro
+      # The suite file, /etc/argus/suite.env: settings every Argus service on this host shares (the broker URL
+      # and token, peer URLs). Root-owned, group argus (gid 8120), mode 640; `python -m argus_cortex.settings
+      # --container` prints the host steps. The directory, not the file, so a host without one still starts.
+      - /etc/argus:/etc/argus:ro
+    group_add:
+      - "8120"  # argus: may read the suite file, whatever user the image runs as
     extra_hosts:
       # Reach services on the host the same way on Linux as on Docker Desktop.
       - "host.docker.internal:host-gateway"
