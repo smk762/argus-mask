@@ -32,10 +32,11 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal, TypeVar
 
+from argus_cortex import utc_now
 from argus_cortex.fs import PathRefused, safe_join
 from argus_cortex.wire import make_versioned_base
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
@@ -429,10 +430,6 @@ def steps() -> list[dict]:
 
 
 # ---- the store --------------------------------------------------------------------------------------
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def _why(exc: Exception) -> str:

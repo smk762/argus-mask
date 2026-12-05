@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from argus_cortex import utc_now
 
 from argus_mask.config import TurnsSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
@@ -40,12 +41,6 @@ class TurnsError(GuidedError):
 
 class Busy(GuidedError):
     """This candidate's turns are already being measured."""
-
-
-def _utcnow() -> datetime:
-    from argus_mask.editor.guided import utc_now
-
-    return utc_now()
 
 
 @dataclass
@@ -95,7 +90,7 @@ class TurnsJobs:
         self.store = store
         self.settings = settings
         self.analyze = analyze
-        self.clock = clock or _utcnow
+        self.clock = clock or utc_now
         self.jobs: dict[str, TurnsJob] = {}
         self._one = asyncio.Lock()
 

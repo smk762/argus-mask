@@ -17,7 +17,7 @@ them through cortex's lease client, under the kinds in ``gpu-tenant.yaml``:
 Nothing here runs without a broker: ``ARGUS_GPU_BROKER_URL`` (and ``ARGUS_GPU_BROKER_TOKEN``) selects it, as cortex
 reads them, and ``ARGUS_GPU_COORDINATOR`` (``none`` by default without a URL) can name another; see ``.env.example``.
 The server registers ``gpu-tenant.yaml`` with the broker at startup (:func:`registered`), so the broker knows the
-Audio2Face resident before the first stream.
+Audio2Face resident before the first stream. The editor never registers: its shutdown would sign the server off.
 """
 
 from __future__ import annotations

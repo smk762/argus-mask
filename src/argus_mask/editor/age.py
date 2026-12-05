@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from argus_cortex import utc_now
 
 from argus_mask.age_eval import OLDER_YEARS, AgeReport, score
 from argus_mask.config import AgeSettings
@@ -41,12 +42,6 @@ class AgeError(GuidedError):
 
 class Busy(GuidedError):
     """This candidate's age is already being read."""
-
-
-def _utcnow() -> datetime:
-    from argus_mask.editor.guided import utc_now
-
-    return utc_now()
 
 
 @dataclass
@@ -97,7 +92,7 @@ class AgeJobs:
         self.store = store
         self.settings = settings
         self.read_age = read_age
-        self.clock = clock or _utcnow
+        self.clock = clock or utc_now
         self.curator = curator
         if self.curator is None and settings.curator_url and self.read_age is None:
             self.curator = CuratorClient(settings.curator_url, timeout=settings.timeout_s)

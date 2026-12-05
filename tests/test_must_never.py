@@ -1,4 +1,4 @@
-"""Checks for rules in CLAUDE.md's "Must never happen" table that no other test held (#130).
+"""Checks for rules in INVARIANTS.md (once CLAUDE.md's "Must never happen" table) that no other test held (#130).
 
 Each test names the rule it holds. They are written against the apps' route tables and the source, not one route
 or one call, so a new route or a new engine module is caught too.

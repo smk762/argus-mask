@@ -30,6 +30,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.limits import BadInput, TooLarge, open_image, read_upload
 from pydantic import ValidationError
 
@@ -73,12 +74,6 @@ class Stopped(SourceError):
 
 class Busy(GuidedError):
     """A generate or restyle job for this build (or candidate) is already running."""
-
-
-def _utcnow() -> datetime:
-    from argus_mask.editor.guided import utc_now
-
-    return utc_now()
 
 
 @dataclass
@@ -148,7 +143,7 @@ class SourceJobs:
         self.settings = settings
         self.consents = consents
         self.darkroom = darkroom or Darkroom(settings.darkroom_url, timeout=settings.timeout_s)
-        self.clock = clock or _utcnow
+        self.clock = clock or utc_now
         self.jobs: dict[str, SourceJob] = {}
         self._one = asyncio.Lock()
 

@@ -369,7 +369,9 @@ def refine(
         "seed": seed,
         "size": size,
         "pull": pull,
-        "stages": [{"name": s[0], "keys": list(s[1]), "steps": stage_steps(s[2], steps_scale), "lr": s[3]} for s in STAGES],
+        "stages": [
+            {"name": s[0], "keys": list(s[1]), "steps": stage_steps(s[2], steps_scale), "lr": s[3]} for s in STAGES
+        ],
         "history": history,
         "start_pull": pull_loss(current, start, REQUIRED),
         "inputs": "portrait + LAM offset.ply only; photometric L1 + L2 pull; no extra network",

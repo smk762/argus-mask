@@ -224,3 +224,19 @@ def test_compose_labels_the_server_and_the_audio2face_server() -> None:
         }
         assert services[name]["environment"]["ARGUS_PEER"] == name
     assert set(services) == {"mask", "a2f"}  # a new service decides whether it is a peer
+
+
+def test_compose_mounts_the_suite_directory_where_cortex_reads_it() -> None:
+    """#219: the directory /etc/argus read-only, and the argus group, so the root-owned 640 file reads whatever user
+    the image runs as. The legacy GPU variables are gone: the broker URL alone selects the broker."""
+    from argus_cortex import settings
+
+    yaml = pytest.importorskip("yaml")
+    mask = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]["mask"]
+    directory = str(Path(settings.SYSTEM_SUITE_FILE).parent)
+    assert f"{directory}:{directory}:ro" in mask["volumes"]
+    assert [str(g) for g in mask["group_add"]] == [str(settings.SUITE_GID)]
+    legacy = {"ARGUS_GPU_COORDINATOR", "ARGUS_GPU_BROKER_FALLBACK", "ARGUS_GPU_TENANT_MANIFEST"}
+    assert not legacy & set(mask["environment"])
+    example = (REPO / ".env.example").read_text()
+    assert not [name for name in legacy if f"\n{name}=" in example]

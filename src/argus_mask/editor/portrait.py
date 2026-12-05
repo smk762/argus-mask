@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any
 
 import structlog
+from argus_cortex import utc_now
 from argus_cortex.moderation import OcrCheckFailed, OcrClient
 
 from argus_mask.config import PortraitSettings
@@ -54,12 +55,6 @@ class Stopped(Exception):
 
 class Busy(GuidedError):
     """This build's portraits are already being checked."""
-
-
-def _utcnow() -> datetime:
-    from argus_mask.editor.guided import utc_now
-
-    return utc_now()
 
 
 @dataclass
@@ -118,7 +113,7 @@ class PortraitJobs:
         if self.ocr is None and settings.ocr_url:
             self.ocr = OcrClient(settings.ocr_url, timeout=min(settings.timeout_s, 60.0))
         self.measure = measure or measure_face
-        self.clock = clock or _utcnow
+        self.clock = clock or utc_now
         self.jobs: dict[str, PortraitJob] = {}
         self._one = asyncio.Lock()
 

@@ -65,7 +65,7 @@ jobs:
       - if: steps.plan.outputs.go == 'true'
         run: node demo/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
       - if: steps.plan.outputs.go == 'true'
-        run: python3 -m pip install markdown-it-py==4.2.0 "argus-cortex>=0.16,<0.17"  # demo/docs_page.py: sha256_hex; the range pyproject.toml pins
+        run: python3 -m pip install markdown-it-py==4.2.0 "argus-cortex>=0.19,<0.20"  # demo/docs_page.py: sha256_hex; the range pyproject.toml pins
       - if: steps.plan.outputs.go == 'true'
         run: python3 demo/build.py
         env:
