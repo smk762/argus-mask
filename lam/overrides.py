@@ -7,7 +7,8 @@ before anything from LAM is imported. It registers `flame_core` under both skinn
 `FlameHeadSubdivided`'s posing and skinning methods at ours, and gives the tracker a grey texture in place of FLAME's
 non-commercial painted one. Nothing in the LAM checkout is edited.
 
-`verify()` says what is still LAM's: every name that `install`/`patch` should have replaced and has not.
+`verify()` says what is still LAM's: every name that `install`/`patch` should have replaced and has not. It must
+come back empty.
 """
 
 from __future__ import annotations

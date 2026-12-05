@@ -418,6 +418,7 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
 
     # GET /health: cortex's ServiceHealth (service, version, status, wire, checks, ...) with mask's fields beside
     # it. Always 200 once the app answers: a driver that is down makes the status `degraded`, never a 503.
+    # Mask's fields go through `extra` and keep their names; a new one must not take one of ServiceHealth's.
     install_health(
         app,
         service="argus-mask",
