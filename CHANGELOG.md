@@ -491,7 +491,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own name), shown by the viewer and the editor's Saved faces previews, driven by mask's frames, rest sets, idle life
   and lip budget (measured from the archive's `skin.glb`, with a jaw cap for the weak splat mouth: `?jaw=`), and
   recorded frame-exact by `record` and the Broadcast page. The manifest's model gains `format` (`gltf`, the default,
-  or `lam-splat`); the wire contract is 1.2, and older manifests read as before. The archive is checked in memory,
+  or `lam-splat`); this takes the wire contract to 1.2, the version 0.1.0 ships, and older manifests read as before. The archive is checked in memory,
   never unpacked to disk: one folder of known members, size, count and compression-ratio caps, no path tricks or
   links, ARKit morph targets only. `inspect` takes a `.zip` (and `--write-manifest` for it, with the splat framing).
   The viewer draws one with Myned AI's gsplat-flame-avatar-renderer 1.4.0 (MIT) and JSZip 3.10.1 (MIT), vendored
@@ -503,7 +503,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   character under a release: `subject` and `release_sha256`). Every provenance carries a derived `cleared`: true for
   `stock`, `synthetic` and `consented`. `/faces`, the Saved faces page and the Broadcast page show it.
   `inspect --write-manifest` defaults to `personal`; `stock` and `synthetic` still need a licence. The Voices page has a
-  **Personal use** source that records where the clips came from and is never cleared. The wire contract is 1.1.
+  **Personal use** source that records where the clips came from and is never cleared. This was wire contract 1.1;
+  splat heads, above, then took it to 1.2 within the same release.
 - **The face follows the voice** (#14, #15). A new `prosody.py` reads each frame's loudness and pitch from the audio
   and marks stressed syllables, phrase ends and phrase starts. In takes:
   - **Nods and brows.** The head nods on stressed syllables (up to about 2.5 degrees), settles with a small tilt at
@@ -689,8 +690,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and a source's pacing clock now starts at its first chunk rather than at connect.
 
 - **Audio no longer runs ahead of the mouth with a slow driver.** Audio2Face answers about 0.3 s behind the audio it
-  is given. The server now holds each audio chunk until frames reach its end, and ends a stream whose driver falls
-  more than 10 s behind.
+  is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
+  when the model sends no frame for 10 s while audio waits on it.
 
 [Unreleased]: https://github.com/smk762/argus-mask/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/smk762/argus-mask/compare/v0.3.0...v0.4.0
