@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The suite file is mounted by default** (#219, cortex 0.17's ADR-0009): `compose.yaml` mounts the directory
+  `/etc/argus` read-only and adds group `argus` (gid 8120), so a root-owned, mode 640 `/etc/argus/suite.env` reads
+  whatever user the image runs as; a host without the directory still starts. `ARGUS_GPU_COORDINATOR` and
+  `ARGUS_GPU_BROKER_FALLBACK` leave `compose.yaml` and `.env.example`: `ARGUS_GPU_BROKER_URL` alone selects the
+  broker. Cortex still reads them from the environment, as overrides.
 - **argus-cortex `>=0.19,<0.20`** (was `>=0.15,<0.16`; `>=0.16,<0.17` earlier in this release). The guided editor's
   clock is cortex's `utc_now()` (an aware UTC `datetime`, as before) instead of mask's own copy in `editor/guided.py`
   (#225). Cortex 0.19 reads the suite file's quoting strictly: a quoted value ends at its closing quote, so
