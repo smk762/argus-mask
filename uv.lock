@@ -39,14 +39,14 @@ wheels = [
 
 [[package]]
 name = "argus-cortex"
-version = "0.16.0"
+version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1d/a8/4f88080051e06247a0c359cebf9106bc62d294e1e68afca431cdc6947b3b/argus_cortex-0.16.0.tar.gz", hash = "sha256:0feb98db7e42591f542c12448f3ac7e85e19663e0854d2511585007e8b723535", size = 392014, upload-time = "2026-11-23T13:57:15.506Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f5/2a/96466803419a5200c51268b812a0669318da6058eea6c79b9e6d7cac2ee2/argus_cortex-0.19.0.tar.gz", hash = "sha256:0e37c8b38a2a26a78cb106f1fa1519f5ca992a2a409780cb17b83f2ef3dae8d7", size = 437660, upload-time = "2026-12-04T04:37:46.481Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bf/88/f3bcb98b631ea71f0a2fc46a9271a6a4e540ea42e15c77c9ae75167d87d1/argus_cortex-0.16.0-py3-none-any.whl", hash = "sha256:303c9cf4c8c37e3901757727c2327e7e3b6f42d2c8a881c665fa8a8ef42f0667", size = 159517, upload-time = "2026-11-23T13:57:14.029Z" },
+    { url = "https://files.pythonhosted.org/packages/95/48/d335b7fb7440a6d867250593c2555a19d9aeeeccccf5b9a1a9c3a3bcd45a/argus_cortex-0.19.0-py3-none-any.whl", hash = "sha256:6b847ec57cb21361b455463d7d732acdef0511f1c8ee82930f0c3d52cae4bbcb", size = 182658, upload-time = "2026-12-04T04:37:45.022Z" },
 ]
 
 [package.optional-dependencies]
@@ -129,10 +129,10 @@ server = [
 
 [package.metadata]
 requires-dist = [
-    { name = "argus-cortex", specifier = ">=0.16,<0.17" },
-    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'all'", specifier = ">=0.16,<0.17" },
-    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'dev'", specifier = ">=0.16,<0.17" },
-    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'server'", specifier = ">=0.16,<0.17" },
+    { name = "argus-cortex", specifier = ">=0.19,<0.20" },
+    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'all'", specifier = ">=0.19,<0.20" },
+    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'dev'", specifier = ">=0.19,<0.20" },
+    { name = "argus-cortex", extras = ["gpu", "images", "remote", "server", "yaml"], marker = "extra == 'server'", specifier = ">=0.19,<0.20" },
     { name = "fastapi", marker = "extra == 'all'", specifier = ">=0.110" },
     { name = "fastapi", marker = "extra == 'dev'", specifier = ">=0.110" },
     { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.110" },

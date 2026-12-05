@@ -65,7 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **argus-cortex `>=0.16,<0.17`** (was `>=0.15,<0.16`).
+- **argus-cortex `>=0.19,<0.20`** (was `>=0.15,<0.16`; `>=0.16,<0.17` earlier in this release). The guided editor's
+  clock is cortex's `utc_now()` (an aware UTC `datetime`, as before) instead of mask's own copy in `editor/guided.py`
+  (#225). Cortex 0.19 reads the suite file's quoting strictly: a quoted value ends at its closing quote, so
+  `KEY="abc" # note` now reads `abc`, and a line with no closing quote is skipped with a warning and its variable
+  reads as unset. Check the broker and peer URLs in your suite file when you upgrade.
 - A peer URL that is not an absolute `http(s)` URL (`ARGUS_MASK_DARKROOM_URL`, `ARGUS_MASK_CURATOR_URL`,
   `ARGUS_MASK_OCR_URL`, or their suite-wide names) is now a configuration error when the editor starts, naming the
   variable. It used to surface when the step ran.
