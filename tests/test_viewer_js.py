@@ -244,3 +244,28 @@ head.fit();
 console.log(JSON.stringify([same, head.veiled, size]));
 """)
     assert out == ["close", None, [900, 300]]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_splat_framing_that_sets_only_distance_or_fov_keeps_the_head_s_height() -> None:
+    """models.Framing's height defaults to 0, a mesh head's: a splat manifest that changes only the distance or the
+    lens still aims at the head standing at about 1.65 m, not at the floor."""
+    source = (VIEWER / "splat.js").read_text(encoding="utf-8")
+    constants = source[source.index("export const SPLAT_FRAMING") : source.index("// Over a backdrop, closer")]
+    framing = source[source.index("export function splatFraming(") : source.index("export const JAW")]
+    script = (
+        (constants + framing).replace("export ", "")
+        + """
+console.log(JSON.stringify([
+  splatFraming({ distance: 1.0, height: 0, fov: 30 }),
+  splatFraming({ distance: 0.6, height: 0, fov: 18 }),
+  splatFraming({ distance: 1.2, height: 1.5, fov: 20 }),
+]));
+"""
+    )
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(run.stdout) == [
+        {"distance": 1.0, "height": 1.65, "fov": 30},
+        {"distance": 0.6, "height": 1.65, "fov": 18},
+        {"distance": 1.2, "height": 1.5, "fov": 20},
+    ]

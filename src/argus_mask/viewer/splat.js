@@ -55,7 +55,7 @@ export const SHADOW = { depth: 0.55, width: 0.2 };
 
 export function splatFraming(framing) {
   const f = framing || {};
-  return splatFraming.isDefault(framing) ? { ...SPLAT_FRAMING } : { distance: f.distance || SPLAT_FRAMING.distance, height: f.height || 0, fov: f.fov || SPLAT_FRAMING.fov };
+  return splatFraming.isDefault(framing) ? { ...SPLAT_FRAMING } : { distance: f.distance || SPLAT_FRAMING.distance, height: f.height || SPLAT_FRAMING.height, fov: f.fov || SPLAT_FRAMING.fov };
 }
 // Whether a manifest's framing is "not set": absent, models.Framing's defaults (a mesh head's), or LAM's standard
 // shot (now or before #151), which `inspect` writes into every splat manifest. Only a framing chosen for this face

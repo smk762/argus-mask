@@ -1029,3 +1029,179 @@ await previewCandidate('c1', {{}}, {{}}, true);
 console.log(JSON.stringify([before, stages.get('c1').rest]));
 """)
     assert out == [{"weights": {"mouthSmileLeft": 0.3}, "life": 0.8}, None]
+
+
+def _stage(*heads: str) -> str:
+    """Stage's methods named by *heads* (``"  dropBox(box) {"``), as a class to build a stand-in from."""
+    source = (PAGE / "stage.js").read_text(encoding="utf-8")
+    methods = [_function(source, head) for head in heads]
+    body = "\n".join(methods).replace("await import('./splat.js')", "splatModule")
+    return "class Stage {\n" + body + "\n}\n"
+
+
+_STAGE_PRELUDE = r"""
+Node.prototype.prepend = function (k) { this.children.unshift(k); k.parent = this; };
+Node.prototype.remove = function () { this.removed = true; };
+document.body = new Node('body');
+const THREE = { Color: class { constructor(c) { this.color = c; } } };
+class Motion { constructor(o) { this.o = o; } }
+const oneSplatAtATime = (f) => f();
+const dispose = () => {};
+"""
+
+
+def test_a_splat_load_superseded_by_one_that_fails_early_shows_the_canvas_again() -> None:
+    """Splat A hides the canvas and waits on its head; B's zip is refused before B takes the stage; A comes back
+    stale. Nothing is drawing then: the canvas is shown again rather than left hidden over an empty stage."""
+    out = _node(
+        _STAGE_PRELUDE
+        + _stage(
+            "  async loadSplat(",
+            "  dropSplat() {",
+            "  dropBox(box) {",
+            "  dropBackdrop() {",
+        )
+        + r"""
+const created = later();
+const splatModule = {
+  readSkin: (url) => (url === 'b' ? Promise.reject(new Error('not a head')) : Promise.resolve({ budget: 1 })),
+  SplatHead: { create: () => created },
+  jawCap: () => 1, jawKnee: () => 1,
+};
+const s = new Stage();
+Object.assign(s, { loads: 0, host: null, splat: null, splatBox: null, backdrop: null, scene: {}, targets: new Map(),
+  pivot: { children: [], clear() {} }, look: { tintRims() {} }, renderer: { domElement: { style: { display: '' } } } });
+const a = s.loadSplat('a', {}, ++s.loads, null);
+await tick();
+const hidden = s.renderer.domElement.style.display;
+const b = s.loadSplat('b', {}, ++s.loads, null).catch((err) => err.message);
+const refused = await b;
+created.resolve({ dispose() { this.gone = true; } });
+const shown = await a;
+console.log(JSON.stringify([hidden, refused, shown, s.renderer.domElement.style.display, s.splatBox]));
+"""
+    )
+    assert out == ["none", "not a head", False, "", None]
+
+
+def test_a_splat_load_superseded_by_one_that_took_the_stage_leaves_the_later_one_alone() -> None:
+    """Splat A waits on its head while B takes the stage: A coming back stale removes only its own box."""
+    out = _node(
+        _STAGE_PRELUDE
+        + _stage(
+            "  async loadSplat(",
+            "  dropSplat() {",
+            "  dropBox(box) {",
+            "  dropBackdrop() {",
+        )
+        + r"""
+const heads = { a: later(), b: later() };
+let asking = null;
+const splatModule = {
+  readSkin: (url) => { asking = url; return Promise.resolve({ budget: 1 }); },
+  SplatHead: { create: () => heads[asking] },
+  jawCap: () => 1, jawKnee: () => 1,
+};
+const s = new Stage();
+Object.assign(s, { loads: 0, host: null, splat: null, splatBox: null, backdrop: null, scene: {}, targets: new Map(),
+  pivot: { children: [], clear() {} }, look: { tintRims() {} }, renderer: { domElement: { style: { display: '' } } } });
+const a = s.loadSplat('a', {}, ++s.loads, null);
+await tick();
+const boxA = s.splatBox;
+const b = s.loadSplat('b', {}, ++s.loads, null);
+await tick();
+const boxB = s.splatBox;
+heads.a.resolve({ dispose() {} });
+const shownA = await a;
+const stillB = s.splatBox === boxB && !boxB.removed && boxA.removed && s.renderer.domElement.style.display === 'none';
+heads.b.resolve({ dispose() {} });
+console.log(JSON.stringify([shownA, stillB, await b]));
+"""
+    )
+    assert out == [False, True, True]
+
+
+def test_a_scene_chosen_on_a_splat_head_frees_the_mesh_backdrop() -> None:
+    """A splat head draws its own backdrop: the mesh one is disposed and cleared, not kept to come back stale."""
+    out = _node(
+        _STAGE_PRELUDE
+        + _stage("  async setScene(name) {", "  dropBackdrop() {")
+        + r"""
+const tints = []; const asked = [];
+const s = new Stage();
+const old = { disposed: false, dispose() { this.disposed = true; } };
+Object.assign(s, { backdrop: old, scene: { background: 'beach texture' },
+  look: { summary: { quality: 'medium' }, tintRims: (t) => tints.push(t) },
+  splat: { setScene: async (name) => { asked.push(name); } } });
+await s.setScene('forest');
+console.log(JSON.stringify([old.disposed, s.backdrop, s.scene.background.color, tints, asked]));
+"""
+    )
+    assert out == [True, None, "#101216", [None], ["forest"]]
+
+
+def test_a_still_of_a_live_mesh_stage_puts_its_size_back() -> None:
+    """snapshot() draws at 240x288; an attached stage goes back to its host's size and aspect afterwards."""
+    out = _node(
+        _STAGE_PRELUDE
+        + "globalThis.window = { devicePixelRatio: 1 };\n"
+        + _stage(
+            "  snapshot(width",
+            "  resize() {",
+        )
+        + r"""
+const sizes = [];
+const s = new Stage();
+Object.assign(s, { splat: null, neck: null, backdrop: null, targets: new Map(), restWeights: {},
+  host: { getBoundingClientRect: () => ({ width: 800, height: 600 }) },
+  pivot: { rotation: { set() {} } },
+  camera: { aspect: 0, updateProjectionMatrix() {} },
+  look: { setSize: (w, h) => sizes.push(['look', w, h]), render() {} },
+  renderer: { setPixelRatio() {}, setSize: (w, h) => sizes.push(['renderer', w, h]),
+    domElement: { toDataURL: () => 'data:still' } } });
+const still = s.snapshot();
+console.log(JSON.stringify([still, s.camera.aspect, sizes.at(-2), sizes.at(-1)]))
+"""
+    )
+    assert out[0] == "data:still"
+    assert out[1] == pytest.approx(800 / 600)
+    assert out[2:] == [["renderer", 800, 600], ["look", 800, 600]]
+
+
+def _command_line(text: str, file_name: str) -> list[str]:
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    return _node(f"""
+const $ = (id) => document.getElementById(id);
+const store = {{ set() {{}} }};
+let state = {{ server: 'http://127.0.0.1:8109', tts_url: '' }};
+let face = 'holly';
+const chosenVoice = () => ({{ voice: '' }});
+const params = () => ({{}});
+{source[source.index("const shell = ") : source.index("let state = ")]}
+{_function(source, "function updateCli(")}
+$('text').value = {json.dumps(text)};
+$('file').files = [{{ name: {json.dumps(file_name)} }}];
+$('pause').value = '300'; $('tidy').checked = true;
+updateCli();
+console.log(JSON.stringify([$('cli').value, $('push-cli').value]));
+""")  # type: ignore[return-value]
+
+
+def test_the_copied_say_and_push_commands_keep_text_and_file_starting_with_a_dash() -> None:
+    """Text such as "-1 degrees outside" and a file named "-take.wav" reach the CLI as the text and the file,
+    not as options: the command the page offers parses back to the form."""
+    import shlex
+
+    import typer
+
+    from argus_mask.cli import app
+
+    say_line, push_line = _command_line("-1 degrees outside", "-take.wav")
+    commands = typer.main.get_command(app).commands  # type: ignore[attr-defined]
+    say = shlex.split(say_line)
+    assert say[:2] == ["argus-mask", "say"]
+    params = commands["say"].make_context("say", say[2:]).params
+    assert (params["text"], params["face_id"], params["as_is"]) == ("-1 degrees outside", "holly", False)
+    push = shlex.split(push_line)
+    params = commands["push"].make_context("push", push[2:]).params
+    assert (str(params["audio"]), params["face_id"]) == ("-take.wav", "holly")

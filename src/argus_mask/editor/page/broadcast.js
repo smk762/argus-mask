@@ -288,7 +288,8 @@ function updateCli() {
   const text = $('text').value;
   $('count').textContent = `${text.length} / 5000`;
   const { voice } = chosenVoice();
-  const parts = ['argus-mask say', shell(text || '…'), '--face', shell(face || '<id>'), '--url', shell(state.server || 'http://127.0.0.1:8109')];
+  // The text and the file go last, after `--`: one starting with '-' ("-1 degrees") is then never read as an option.
+  const parts = ['argus-mask say', '--face', shell(face || '<id>'), '--url', shell(state.server || 'http://127.0.0.1:8109')];
   const tts = $('tts').value.trim();
   if (tts && tts !== state.tts_url) parts.push('--tts-url', shell(tts));
   if (voice) parts.push('--voice', shell(voice));
@@ -298,10 +299,11 @@ function updateCli() {
   if ($('stream').checked) parts.push('--stream');
   if (!$('tidy').checked) parts.push('--as-is');
   if ($('context').checked) parts.push('--context');
+  parts.push('--', shell(text || '…'));
   $('cli').value = parts.join(' ');
   const file = $('file').files[0];
-  $('push-cli').value = ['argus-mask push', shell(file ? file.name : '<file.wav>'), '--face', shell(face || '<id>'),
-    '--url', shell(state.server || 'http://127.0.0.1:8109'), ...(Number($('push-seed').value) ? ['--seed', String(Number($('push-seed').value))] : [])].join(' ');
+  $('push-cli').value = ['argus-mask push', '--face', shell(face || '<id>'), '--url', shell(state.server || 'http://127.0.0.1:8109'),
+    ...(Number($('push-seed').value) ? ['--seed', String(Number($('push-seed').value))] : []), '--', shell(file ? file.name : '<file.wav>')].join(' ');
   store.set('form', { tts, pause: $('pause').value, seed: $('seed').value, stream: $('stream').checked, tidy: $('tidy').checked, context: $('context').checked,
     temp: $('temp').value, tempDefault: $('temp-default').checked });
 }

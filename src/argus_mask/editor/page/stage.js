@@ -166,6 +166,7 @@ export class Stage {
     const skin = await readSkin(modelUrl);
     if (gen !== this.loads) return false;
     this.dropSplat();
+    this.dropBackdrop();   // a splat head draws its own backdrop: a mesh one would stay allocated, unseen
     for (const child of [...this.pivot.children]) dispose(child);
     this.pivot.clear();
     this.targets = new Map();
@@ -179,10 +180,10 @@ export class Stage {
     try {
       head = await oneSplatAtATime(() => SplatHead.create(box, { url: modelUrl, framing, skin, instant: true, limits }));
     } catch (err) {
-      if (gen === this.loads) this.dropSplat(); else box.remove();
+      this.dropBox(box);
       throw err;
     }
-    if (gen !== this.loads) { head.dispose(); box.remove(); return false; }
+    if (gen !== this.loads) { head.dispose(); this.dropBox(box); return false; }
     this.splat = head;
     this.motion = new Motion({ budget: skin.budget, rest: this.restWeights, life: this.restLife, cap: jawCap(jawKnee(limits)) });
     this.loaded = true;
@@ -195,6 +196,20 @@ export class Stage {
     this.splat = null;
     this.splatBox = null;
     this.renderer.domElement.style.display = '';
+  }
+
+  // A splat load that failed or was superseded takes its box away. Unless a later load has taken the stage since
+  // (it dropped this box and hid the canvas for its own), the stage is still this load's: show the canvas again,
+  // or a later load that failed before it took the stage would leave it blank.
+  dropBox(box) {
+    if (this.splatBox === box) this.dropSplat(); else box.remove();
+  }
+
+  dropBackdrop() {
+    this.backdrop?.dispose();
+    this.backdrop = null;
+    this.scene.background = new THREE.Color('#101216');
+    this.look.tintRims(null);
   }
 
   attach(host) {
@@ -224,7 +239,8 @@ export class Stage {
   async setScene(name) {
     const gen = (this.sceneLoads = (this.sceneLoads || 0) + 1);
     if (this.splat) {
-      await this.splat.setScene(name, { quality: this.look.summary.quality });
+      this.dropBackdrop();   // the mesh one is not drawn under a splat head, and would come back stale after it
+      await this.splat.setScene(name, { quality: this.look.summary.quality });   // keeps only its latest itself
       return;
     }
     const made = name ? await Backdrop.create(THREE, this.renderer, name, { quality: this.look.summary.quality }) : null;
@@ -293,7 +309,9 @@ export class Stage {
     this.neck?.apply(0, 0, 0);
     this.look.setSize(width, height);
     this.look.render();
-    return this.renderer.domElement.toDataURL('image/jpeg', 0.85);
+    const still = this.renderer.domElement.toDataURL('image/jpeg', 0.85);
+    this.resize();   // a live stage goes back to its host's size and aspect (one with no host has none to keep)
+    return still;
   }
 
   async splatSnapshot(width, height) {
