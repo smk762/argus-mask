@@ -1267,6 +1267,75 @@ console.log(JSON.stringify([still, s.camera.aspect, sizes.at(-2), sizes.at(-1)])
     assert out[2:] == [["renderer", 800, 600], ["look", 800, 600]]
 
 
+def test_a_service_listed_without_a_voices_array_is_asked_again_not_a_crash() -> None:
+    """A down or loading service may come as ``{tts_url, reason}`` alone: the count reads it as none, and the
+    cold-service retry is still scheduled (as for a typed URL whose reply has no list)."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get: (k, f) => f, set() {{}} }};
+let state = {{ tts_voice: '' }};
+const updateCli = () => {{}};
+const miso = {{ tts_url: 'http://miso', default: true, voices: [{{ name: '1' }}] }};
+const json = async (url) => (url === '/voices/all' ? {{ services: [miso, {{ tts_url: 'http://xtts', reason: 'down' }}] }} : {{ engine: 'x' }});
+const timers = []; globalThis.setTimeout = (fn) => timers.push(fn); globalThis.clearTimeout = () => {{}};
+let voicesFor = null; let face = '';
+let configured = null; let typedService = null; let services = [];
+const OTHER = '\\u0001other'; const AT = '\\u0002'; const VOICES_RETRY_MS = 0; let voicesRetry = null;
+const faceVoice = () => null;
+{_function(source, "function wantedVoice(")}
+{_function(source, "function selectVoice(")}
+{_function(source, "function followVoice(")}
+{_function(source, "function fillVoices(")}
+{_function(source, "async function loadVoices(")}
+const splitValue = (v) => (v.includes(AT) ? [v.slice(0, v.indexOf(AT)), v.slice(v.indexOf(AT) + 1)] : ['', v]);
+const host = (url) => url;
+$('tts').value = 'http://miso'; await loadVoices();
+const listed = {{ title: $('voice').title, retries: timers.length }};
+voicesFor = null; $('tts').value = 'http://typed'; await loadVoices();   // a typed URL whose reply has no list
+console.log(JSON.stringify({{ ...listed, typedTitle: $('voice').title, typedRetries: timers.length }}));
+""")
+    assert out == {
+        "title": "1 voices from 2 service(s)",
+        "retries": 1,
+        "typedTitle": "1 voices from 3 service(s)",
+        "typedRetries": 2,
+    }
+
+
+def test_a_broadcast_whose_polls_stop_answering_keeps_stop_on_and_send_off() -> None:
+    """Ten failed polls say nothing about the broadcast, which may still speak: Stop stays usable and Send off, the
+    page goes on asking (slower), and a later answer that it ended frees Send."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const timers = []; globalThis.setTimeout = (fn, ms) => timers.push([fn, ms]);
+const refresh = () => {{}}; const loadRecordings = () => {{}};
+const LOST_POLL_MS = 5000;
+let job = {{ id: 'j', kind: 'say', face: 'f', summary: 's', state: 'running', events: [] }};
+let answer = null;
+const json = async () => {{ if (answer) return answer; throw new Error('the editor does not answer'); }};
+{_function(source, "function renderJob(")}
+{_function(source, "async function follow(")}
+const buttons = () => ['send', 'stop'].map((b) => $(b).disabled);
+await follow('j');
+while (timers.length && timers[0][1] === 1000) await timers.shift()[0]();
+const lost = {{ state: job.state, buttons: buttons(), next: timers.map((t) => t[1]) }};
+await timers.shift()[0]();   // still no answer: one error line, not one per poll
+const errors = job.events.filter((e) => e.kind === 'error').length;
+answer = {{ id: 'j', kind: 'say', face: 'f', summary: 's', state: 'done', events: [] }};
+await timers.shift()[0]();
+console.log(JSON.stringify({{ lost, errors, ended: {{ state: job.state, buttons: buttons(), left: timers.length }} }}));
+""")
+    assert out == {
+        "lost": {"state": "lost", "buttons": [True, False], "next": [5000]},
+        "errors": 1,
+        "ended": {"state": "done", "buttons": [False, True], "left": 0},
+    }
+
+
 def _command_line(text: str, file_name: str) -> list[str]:
     source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
     return _node(f"""

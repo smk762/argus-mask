@@ -179,6 +179,7 @@ let configured = null;   // Promise of /voices/all's services, asked once
 let typedService = null; // the TTS URL field's service when it is not a configured one
 let services = [];       // the configured services, once asked
 const host = (url) => { try { return new URL(url.replace(/^wyoming:/, 'http:')).host; } catch { return url; } };
+const LOST_POLL_MS = 5000;   // asking after a broadcast whose polls stopped answering
 const VOICES_RETRY_MS = 15000;
 let voicesRetry = null;  // the one pending ask-again: each finished load replaces it
 async function loadVoices(again = false) {
@@ -186,13 +187,15 @@ async function loadVoices(again = false) {
   if (tts === voicesFor) return;
   voicesFor = tts;
   configured ??= json('/voices/all').then((r) => r.services || [], () => []);
-  const all = await configured;
+  // A service that is down or still loading may come with no voice list at all: read it as an empty one.
+  const all = (await configured).map((s) => ({ ...s, voices: Array.isArray(s.voices) ? s.voices : [] }));
   // A service that could not list its voices this time (still loading, down) is asked again on the next call.
   if (!all.length || all.some((s) => s.reason)) configured = null;
   let typed = null;
   if (tts && !all.some((s) => s.tts_url === tts)) {
     typed = { tts_url: tts, engine: null, listed: false, voices: [] };
     try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`)); } catch (err) { typed.reason = err.message; }
+    if (!Array.isArray(typed.voices)) typed.voices = [];
   }
   if (voicesFor !== tts) return;   // the TTS changed while this list was asked for: the latest call fills the select
   const kept = $('voice').value === OTHER ? $('voice-other').value.trim() : $('voice').value;
@@ -341,7 +344,9 @@ function renderJob() {
         el('a', { href, download: name, textContent: `Download ${name}` }));
     }),
   );
-  const running = job.state === 'running';
+  // 'lost': the editor stopped answering polls, but the broadcast may still be speaking. Stop stays on and Send
+  // off until a poll says how it ended.
+  const running = job.state === 'running' || job.state === 'lost';
   for (const b of ['send', 'push-send']) $(b).disabled = running;
   for (const b of ['stop', 'push-stop']) $(b).disabled = !running;
 }
@@ -353,7 +358,13 @@ async function follow(id, misses = 0) {
     // A poll that fails says nothing about the broadcast, which runs on in the editor: keep following
     // (and Stop working) for a while before giving up on it.
     if (misses < 10) { setTimeout(() => follow(id, misses + 1), 1000); return; }
-    job = { ...(job || {}), state: 'lost', events: [...(job?.events || []), { at: 0, kind: 'error', text: err.message }] };
+    // Still no answer: say so once, and go on asking, slower, until one says how the broadcast ended.
+    if (job?.state !== 'lost') {
+      job = { ...(job || {}), state: 'lost', events: [...(job?.events || []), { at: 0, kind: 'error', text: err.message }] };
+    }
+    renderJob();
+    setTimeout(() => follow(id, misses + 1), LOST_POLL_MS);
+    return;
   }
   renderJob();
   if (job.state === 'running') setTimeout(() => follow(id), 500);
