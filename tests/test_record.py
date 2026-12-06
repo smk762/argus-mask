@@ -193,6 +193,31 @@ def test_the_video_check_refuses_when_the_server_cannot_check(monkeypatch) -> No
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None
 
 
+@pytest.mark.parametrize("base", ["file:///etc", "ftp://host", "host:8109"])
+def test_the_server_checks_hand_urllib_only_an_http_url(monkeypatch, base: str) -> None:
+    """urllib reads ``file://`` too: a base that is not the server's http(s) or ws(s) address is refused, unopened."""
+    opened = []
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: opened.append(url))
+    for check in (record.video_refusal, record.scene_refusal):
+        with pytest.raises(record.RecordError, match="http://host:8109"):
+            check(base, "someone")
+    assert opened == []
+
+
+def test_a_ws_base_is_checked_over_http(monkeypatch) -> None:
+    import io
+
+    opened = []
+
+    def urlopen(url, timeout):  # noqa: ANN001, ANN202
+        opened.append(url)
+        return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    assert record.video_refusal("WSS://host:8109/", "someone") is None
+    assert opened == ["https://host:8109/face/someone/consent?use=video"]
+
+
 @pytest.mark.parametrize("reply", [b"null", b"[]", b'"ok"', b"{}", b'{"ok": "true"}', b'{"ok": 1}', b'{"error": "x"}'])
 def test_the_video_check_refuses_a_reply_that_is_not_a_verdict(monkeypatch, reply: bytes) -> None:
     import io
