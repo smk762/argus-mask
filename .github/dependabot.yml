@@ -6,3 +6,6 @@ updates:
     schedule:
       interval: monthly
     target-branch: dev
+    # A release is proposed only once it is a week old: a hijacked or broken one is usually pulled by then.
+    cooldown:
+      default-days: 7
