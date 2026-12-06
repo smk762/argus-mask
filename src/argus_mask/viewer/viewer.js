@@ -173,7 +173,7 @@ async function showScene(make) {
   } catch (error) {
     if (ASKED_SCENE !== null) throw error;
     state.sceneError = error.message || String(error);
-    console.warn(`The face's backdrop "${SCENE}" was not shown:`, state.sceneError);
+    console.warn('The face\'s backdrop "%s" was not shown: %s', SCENE, state.sceneError);   // a constant format string
     return null;
   }
 }
