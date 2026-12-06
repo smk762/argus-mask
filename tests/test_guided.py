@@ -18,7 +18,6 @@ from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import (
     GUIDED_DIR,
     RECORD_NAME,
-    SETTLED,
     STEPS,
     Artifact,
     CannotOverrule,
@@ -28,10 +27,8 @@ from argus_mask.editor.guided import (
     GuidedStore,
     NoSuchBuild,
     NotReady,
-    Standing,
     StepResult,
     Tool,
-    Verdict,
 )
 from argus_mask.faces import FaceStore
 from tests.helpers import make_face
@@ -466,6 +463,8 @@ def test_a_file_in_the_way_of_a_folder_is_refused_in_the_store_s_own_words(tmp_p
 
 def test_settled_is_a_standing_a_step_can_have() -> None:
     """``overruled`` is a step's standing, never a check's verdict: SETTLED is typed by and drawn from Standing."""
+    from argus_mask.editor.guided import SETTLED, Standing, Verdict  # noqa: PLC0415
+
     assert SETTLED.issubset(get_args(Standing))
     assert "overruled" not in get_args(Verdict) and "overruled" in get_args(Standing)
 
