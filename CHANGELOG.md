@@ -62,8 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mask uses the suite's XTTS engine, `ARGUS_XTTS_URL`, at `/synthesise/stream`.
 - **The suite file** (`$XDG_CONFIG_HOME/argus/suite.env`, `/etc/argus/suite.env` in a container): the broker URL and token
   and the peer URLs can be set there once. `live_coordinator()` reads the broker settings through cortex's
-  `settings`, as `coordinator_from_env()` does. `compose.yaml` carries the mount as a commented-out line (compose
-  cannot make a bind mount optional).
+  `settings`, as `coordinator_from_env()` does. `compose.yaml` mounts it (see Changed).
 - `compose.yaml` labels the server for argus-iris's directory: `argus.peer: mask`, `argus.service: argus-mask`,
   `argus.health: /health`, `argus.port: "8109"`, and sets `ARGUS_PEER`.
 
@@ -71,9 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The suite file is mounted by default** (#219, cortex 0.17's ADR-0009): `compose.yaml` mounts the directory
   `/etc/argus` read-only and adds group `argus` (gid 8120), so a root-owned, mode 640 `/etc/argus/suite.env` reads
-  whatever user the image runs as; a host without the directory still starts. `ARGUS_GPU_COORDINATOR` and
-  `ARGUS_GPU_BROKER_FALLBACK` leave `compose.yaml` and `.env.example`: `ARGUS_GPU_BROKER_URL` alone selects the
-  broker. Cortex still reads them from the environment, as overrides.
+  whatever user the image runs as. A host without the directory still starts: Docker creates `/etc/argus` empty
+  (root-owned) at the first `up`. The container sees every file in `/etc/argus`, not only `suite.env`: keep only
+  the suite's own files there, or drop the mount and `group_add` (a compose override) on a host that keeps other
+  secrets in it. `ARGUS_GPU_COORDINATOR` and `ARGUS_GPU_BROKER_FALLBACK` leave `compose.yaml` and `.env.example`:
+  `ARGUS_GPU_BROKER_URL` alone selects the broker. Cortex still reads them from the environment, as overrides.
 - **argus-cortex `>=0.19,<0.20`** (was `>=0.15,<0.16`; `>=0.16,<0.17` earlier in this release). The guided editor's
   clock is cortex's `utc_now()` (an aware UTC `datetime`, as before) instead of mask's own copy in `editor/guided.py`
   (#225). Cortex 0.19 reads the suite file's quoting strictly: a quoted value ends at its closing quote, so

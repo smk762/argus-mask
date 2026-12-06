@@ -44,7 +44,8 @@ services:
       - ${ASSETS_DIR:-./assets}:/assets:ro
       # The suite file, /etc/argus/suite.env: settings every Argus service on this host shares (the broker URL
       # and token, peer URLs). Root-owned, group argus (gid 8120), mode 640; `python -m argus_cortex.settings
-      # --container` prints the host steps. The directory, not the file, so a host without one still starts.
+      # --container` prints the host steps. The directory, not the file, so a host without one still starts (Docker
+      # creates it empty). The container sees every file in /etc/argus: keep only the suite's files there.
       - /etc/argus:/etc/argus:ro
     group_add:
       - "8120"  # argus: may read the suite file, whatever user the image runs as
