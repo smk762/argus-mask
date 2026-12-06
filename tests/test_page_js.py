@@ -817,6 +817,104 @@ def _guided_async(*names: str) -> str:
     return _guided().replace("const status = ", "let status = ") + functions
 
 
+def _show_head() -> str:
+    """guided.js's showHead with a fake Stage whose loads the test answers, in the order it wants."""
+    return (
+        _guided("resultOf", "restOf")
+        + """
+const talkReady = Promise.resolve();
+const loads = [];
+class Stage {
+  attach(host) { this.host = host; }
+  setRest(set) { this.rest = set; }
+  load(url, framing, format, { limits }) {
+    const done = later();
+    loads.push({ url, limits, stage: this, done });
+    // as stage.js does: a load superseded by a later one on the same stage answers false
+    const gen = (this.loads = (this.loads || 0) + 1);
+    return done.then((ok) => ok && gen === this.loads);
+  }
+}
+const head = (sha) => ({ step: 'build', candidate: 'c1', outputs: [{ name: 'head', sha256: sha }] });
+"""
+        + _function(GUIDED, "async function showHead(")
+    )
+
+
+def test_a_re_render_does_not_load_a_head_already_shown_or_on_its_way() -> None:
+    """Each render calls showHead again: the same head (sha256, limits) is fetched once, and only the latest call
+    gets the stage to pose. A rebuilt head, or another build's c1, is a new load (on its own stage for the build)."""
+    out = _node(f"""
+{_show_head()}
+record = {{ results: [head('aa')] }};
+const first = showHead('guide/c1', 'c1', 'host-1');
+const second = showHead('guide/c1', 'c1', 'host-2');   // a re-render while the first load is in flight
+await tick();
+const inFlight = loads.length;
+loads[0].done.resolve(true);
+const [a, b] = [await first, await second];
+const third = (await showHead('guide/c1', 'c1', 'host-3'))?.host;   // shown already: re-attached, not fetched
+const cached = loads.length;
+record = {{ results: [head('bb')] }};   // the head was built again
+const rebuilt = showHead('guide/c1', 'c1', 'host-4');
+await tick();
+loads.at(-1).done.resolve(true);
+const r = (await rebuilt)?.host;
+buildId = 'other';
+const elsewhere = showHead('other/c1', 'c1', 'host-5');
+await tick();
+loads.at(-1).done.resolve(true);
+const e = await elsewhere;
+console.log(JSON.stringify({{
+  inFlight, firstOwns: a !== null, secondOwns: b === stages.get('guide/c1'), third, cached,
+  rebuilt: r, loads: loads.length, other: e !== stages.get('guide/c1') && e?.host,
+  urls: loads.map((l) => l.url),
+}}));
+""")
+    assert out == {
+        "inFlight": 1,
+        "firstOwns": False,
+        "secondOwns": True,
+        "third": "host-3",
+        "cached": 1,
+        "rebuilt": "host-4",
+        "loads": 3,
+        "other": "host-5",
+        "urls": [
+            "/guided/guide/candidates/c1/head.zip",
+            "/guided/guide/candidates/c1/head.zip",
+            "/guided/other/candidates/c1/head.zip",
+        ],
+    }
+
+
+def test_a_superseded_head_load_never_poses_the_stage() -> None:
+    """Head aa's load answers after a rebuild asked for bb: the aa call gets nothing to pose, and a failed load is
+    tried again at the next render rather than remembered as shown."""
+    out = _node(f"""
+{_show_head()}
+record = {{ results: [head('aa')] }};
+const old = showHead('guide/c1', 'c1', 'host-1');
+await tick();
+record = {{ results: [head('bb')] }};
+const now = showHead('guide/c1', 'c1', 'host-2');
+await tick();
+loads[1].done.resolve(true);
+loads[0].done.resolve(true);
+const [o, n] = [await old, (await now)?.host];
+record = {{ results: [head('cc')] }};
+const failing = showHead('guide/c1', 'c1', 'host-3');
+await tick();
+const err = new Error('no head.zip');
+loads[2].done.resolve(Promise.reject(err));
+const why = await failing.then(() => 'loaded', (e) => e.message);
+const retry = showHead('guide/c1', 'c1', 'host-4');
+await tick();
+console.log(JSON.stringify({{ old: o, now: n, why, loads: loads.length }}));
+""")
+    assert out == {"old": None, "now": "host-2", "why": "no head.zip", "loads": 4}
+
+
 def test_a_build_opened_first_never_shows_under_the_one_opened_after() -> None:
     """Build a's record arrives after b's: it is dropped, and nothing of a's is drawn while b's routes are in use."""
     out = _node(f"""
@@ -1010,7 +1108,7 @@ console.log(JSON.stringify(seen));
 
 
 def test_a_preview_of_a_candidate_without_a_rest_set_does_not_keep_another_build_s() -> None:
-    """Stages are kept by candidate name: build B's c1, with no fitted rest set, is not shown with build A's c1's."""
+    """Build B's c1, with no fitted rest set, is not shown with build A's c1's (a stage per build and candidate)."""
     source = (PAGE / "guided.js").read_text(encoding="utf-8")
     restOf = _function(source, "function restOf(") if "function restOf(" in source else ""
     out = _node(f"""
@@ -1021,12 +1119,13 @@ const head = {{ outputs: [{{ name: 'head' }}] }};
 let results = {{ build: head, rest: {{ data: {{ weights: {{ mouthSmileLeft: 0.3 }}, life: 0.8 }} }} }};
 const resultOf = (step) => results[step] ?? null;
 {restOf}
+{_function(source, "async function showHead(")}
 {_function(source, "async function previewCandidate(")}
 await previewCandidate('c1', {{}}, {{}}, true);
-const before = stages.get('c1').rest;
+const before = stages.get('a/c1').rest;
 buildId = 'b'; results = {{ build: head }};   // another build's c1: built, its rest not fitted
 await previewCandidate('c1', {{}}, {{}}, true);
-console.log(JSON.stringify([before, stages.get('c1').rest]));
+console.log(JSON.stringify([before, stages.get('b/c1').rest]));
 """)
     assert out == [{"weights": {"mouthSmileLeft": 0.3}, "life": 0.8}, None]
 
