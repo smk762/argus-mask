@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -48,23 +49,31 @@ __all__ = [
 
 
 def last_event(reply) -> dict:
-    """The last JSON event of darkroom's stream: the one that carries the record."""
+    """The last JSON event of darkroom's stream: the one that carries the record. A bare ``data:`` (a keepalive or
+    terminator) carries nothing, so it never stands in for the event before it."""
     last = ""
     for raw in reply:
         line = raw.decode().strip()
-        if line.startswith("data:"):
-            last = line[5:].strip()
+        if line.startswith("data:") and (payload := line[5:].strip()):
+            last = payload
     return json.loads(last) if last else {}
+
+
+def darkroom_base(url: str) -> str:
+    """Darkroom's base URL, http(s) only: urllib also reads ``file://``, which is never a darkroom."""
+    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+        raise argparse.ArgumentTypeError(f"{url!r}: give darkroom's http(s) address, e.g. http://localhost:8106")
+    return url.rstrip("/")
 
 
 def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, policy: str) -> dict:
     body = generate_body(prompt, seed, width=width, height=height, policy=policy, checkpoint=CHECKPOINT)
-    request = urllib.request.Request(  # noqa: S310 - the caller's own darkroom
-        f"{darkroom.rstrip('/')}/generate/stream",
+    request = urllib.request.Request(  # noqa: S310 - http(s) only: darkroom_base
+        f"{darkroom_base(darkroom)}/generate/stream",
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310
+    with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
         return last_event(reply).get("record") or {}
 
 
@@ -73,7 +82,7 @@ def main() -> None:
     ap.add_argument("--subject", required=True, help="who: age (18 or over), hair, eyes, clothes; no names")
     ap.add_argument("--seeds", type=seeds, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--darkroom", default="http://localhost:8106")
+    ap.add_argument("--darkroom", type=darkroom_base, default="http://localhost:8106")
     ap.add_argument("--policy", default="default")
     ap.add_argument("--width", type=int, default=DEFAULT_WIDTH)
     ap.add_argument("--height", type=int, default=DEFAULT_HEIGHT)
@@ -86,7 +95,8 @@ def main() -> None:
         if why := refusal(record):
             print(f"{seed}: skipped: {why}", file=sys.stderr)
             continue
-        with urllib.request.urlopen(f"{a.darkroom.rstrip('/')}/image/{record['id']}", timeout=120) as reply:  # noqa: S310
+        image = f"{darkroom_base(a.darkroom)}/image/{record['id']}"
+        with urllib.request.urlopen(image, timeout=120) as reply:  # noqa: S310 - http(s) only: darkroom_base
             (a.out / f"{seed}.png").write_bytes(reply.read())
         (a.out / f"{seed}.generation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
         print(f"{seed}: {a.out / f'{seed}.png'}")

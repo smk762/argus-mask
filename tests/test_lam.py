@@ -83,6 +83,36 @@ def test_the_preflight_refuses_a_flame_model_that_is_not_flame_open(lam, tmp_pat
     assert any("is missing" in r for r in preflight.problems(tmp_path))
 
 
+class _Planted:
+    """A pickle that runs code as it loads: what an unchecked FLAME file could hold."""
+
+    def __init__(self, marker: Path) -> None:
+        self.marker = marker
+
+    def __reduce__(self):  # noqa: ANN204
+        return (Path.write_text, (self.marker, "ran"))
+
+
+def test_only_flame_open_itself_is_ever_unpickled(lam, tmp_path) -> None:
+    """landmarks/measure.py loads FLAME through load_flame_open: a file whose sha256 is not FLAME 2023 Open's is
+    refused before pickle sees it, so nothing in it runs."""
+    import pickle  # noqa: PLC0415
+
+    import preflight  # noqa: PLC0415
+
+    marker = tmp_path / "ran"
+    planted = tmp_path / "flame2023.pkl"
+    planted.write_bytes(pickle.dumps({"v_template": _Planted(marker)}))
+    with pytest.raises(ValueError, match="is not FLAME 2023 Open"):
+        preflight.load_flame_open(planted)
+    assert not marker.exists()
+    model = tmp_path / "flame.pkl"
+    model.write_bytes(pickle.dumps({"v_template": [[0.0, 0.0, 0.0]]}, protocol=2))
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    assert preflight.load_flame_open(model, flame_sha256=digest) == {"v_template": [[0.0, 0.0, 0.0]]}
+    assert "pickle.load" not in (LAM / "landmarks" / "measure.py").read_text(encoding="utf-8")
+
+
 def _shifted(path: Path) -> None:
     from landmarks import embedding  # noqa: PLC0415
 
@@ -406,6 +436,25 @@ def test_a_portrait_darkroom_did_not_pass_or_made_with_a_lora_is_not_a_cleared_s
         sys.modules.pop("portraits", None)
 
 
+def test_a_bare_data_line_after_the_record_does_not_lose_it(lam) -> None:
+    """A keepalive or terminator (``data:`` with nothing after it) is no event: the record before it stands."""
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    stream = [b'data: {"record": {"id": "r1"}}\n', b"data:\n", b"data:   \n", b"\n"]
+    assert portraits.last_event(stream) == {"record": {"id": "r1"}}
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://darkroom", "localhost:8106"])
+def test_portraits_hand_urllib_only_darkroom_s_http_url(lam, url: str) -> None:
+    import argparse  # noqa: PLC0415
+
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    with pytest.raises(argparse.ArgumentTypeError, match="http"):
+        portraits.generate(url, "a prompt", 1, 64, 64, "default")
+    assert portraits.darkroom_base("HTTPS://darkroom:8106/") == "HTTPS://darkroom:8106"
+
+
 def test_every_portrait_style_frames_the_subject_square_on_and_neutral(lam) -> None:
     """Each --style (#151) is a text prompt around the subject, asking for what LAM needs: square on, neutral, lit flat."""
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
@@ -723,6 +772,53 @@ def test_refine_ply_round_trip_keeps_count_order_and_floats(lam) -> None:
     assert all(np.array_equal(attrs[n], attrs2[n]) for n in names)
     again = rg.ply_round_trip(out)
     assert all(np.array_equal(rg.read_ply(again)[1][n], attrs2[n]) for n in names2)
+
+
+def test_refine_aims_so_the_head_s_bounding_sphere_fits_the_frame(lam) -> None:
+    """A sphere of radius r subtends asin(r / d): the camera stands at FRAME_MARGIN * r / sin(fov/2), never closer
+    (tan(fov/2) would put the sphere's edge past the frame before the margin)."""
+    import math  # noqa: PLC0415
+
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    turns = np.linspace(0, 2 * np.pi, 64, endpoint=False)
+    centre, r = np.array([0.1, -0.2, 0.3]), 0.12
+    ring = np.stack([np.cos(turns), np.sin(turns), np.zeros_like(turns)], axis=1) * r + centre
+    attrs = {"x": ring[:, 0], "y": ring[:, 1], "z": ring[:, 2]}
+    got, distance = rg._aim_from_attrs(attrs)
+    assert np.allclose(got, centre, atol=1e-6)
+    half_fov = math.radians(rg.FOV_DEG) / 2
+    assert math.isclose(distance, rg.FRAME_MARGIN * r / math.sin(half_fov), rel_tol=1e-6)
+    assert math.asin(r / distance) <= half_fov
+
+
+def test_refine_reads_a_portrait_upright_whatever_its_exif_orientation(lam, tmp_path) -> None:
+    """Phones store the pixels sideways with an orientation flag: the refine compares against the face as shown."""
+    import refine_gaussians as rg  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    stored = Image.new("RGB", (40, 20), (0, 0, 255))
+    stored.paste((255, 0, 0), (0, 0, 40, 10))  # red on top as stored
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90° clockwise to show
+    path = tmp_path / "portrait.jpg"
+    stored.save(path, exif=exif, quality=95)
+    pixels = rg.portrait_pixels(path, 16)
+    assert pixels.shape == (16, 16, 3) and pixels.dtype == np.float32
+    right, left = pixels[8, 13], pixels[8, 2]
+    assert right[0] > 0.8 > right[2] and left[2] > 0.8 > left[0], "the top as stored is the right as shown"
+
+
+def test_refine_colour_gradient_flows_past_the_clamp(lam) -> None:
+    """A Gaussian whose colour is past 0..1 still gets a gradient (a hard clamp's is zero), and the raster sees 0..1."""
+    torch = torch_or_skip()
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    f_dc = torch.tensor([[5.0, -5.0, 0.0]], requires_grad=True)
+    shown = rg.shown_colours(f_dc)
+    assert shown.min() >= 0 and shown.max() <= 1
+    shown.sum().backward()
+    assert torch.all(f_dc.grad != 0)
 
 
 def test_refine_pull_and_zero_steps_leave_attrs_alone(lam) -> None:

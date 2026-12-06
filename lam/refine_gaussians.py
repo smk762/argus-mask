@@ -30,7 +30,8 @@ if TYPE_CHECKING:
 # aims at the Gaussian centroid with FOV matching the viewer's long lens.
 FOV_DEG = 23.0
 SH_C0 = 0.28209479177387814
-# Fit the head in frame: half-extent / tan(fov/2), with a little margin.
+# Fit the head in frame: its bounding sphere (radius = half-extent) subtends asin(half / d), so it fits the FOV at
+# d = half / sin(fov/2) (tan would put the sphere's edge past the frame); then a margin.
 FRAME_MARGIN = 1.35
 REQUIRED = (
     "x",
@@ -134,16 +135,17 @@ def pull_loss(current: dict[str, np.ndarray], start: dict[str, np.ndarray], keys
 
 
 def _aim_from_attrs(attrs: dict[str, np.ndarray] | dict[str, torch.Tensor]) -> tuple[np.ndarray, float]:
-    """Centroid and camera distance so the head fills the frame at FOV_DEG."""
-    import torch
+    """Centroid and camera distance so the head's bounding sphere fills the frame at FOV_DEG, with FRAME_MARGIN.
+
+    Takes numpy arrays or torch tensors (no torch import: a tensor is anything with ``detach``)."""
 
     def np_of(v):
-        return v.detach().float().cpu().numpy() if isinstance(v, torch.Tensor) else np.asarray(v)
+        return v.detach().float().cpu().numpy() if hasattr(v, "detach") else np.asarray(v)
 
     xyz = np.stack([np_of(attrs["x"]), np_of(attrs["y"]), np_of(attrs["z"])], axis=1)
     center = xyz.mean(axis=0).astype(np.float32)
     half = float(np.max(np.linalg.norm(xyz - center, axis=1)))
-    distance = max(FRAME_MARGIN * half / math.tan(math.radians(FOV_DEG) / 2), 0.2)
+    distance = max(FRAME_MARGIN * half / math.sin(math.radians(FOV_DEG) / 2), 0.2)
     return center, distance
 
 
@@ -198,13 +200,20 @@ def _camera(
     }
 
 
+def portrait_pixels(path: Path, size: int) -> np.ndarray:
+    """The portrait upright (its EXIF orientation applied: a phone stores pixels sideways and a flag), as
+    (size, size, 3) float32 in 0..1. No torch."""
+    from PIL import Image, ImageOps
+
+    with Image.open(path) as img:
+        upright = ImageOps.exif_transpose(img).convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
+    return np.asarray(upright, dtype=np.float32) / 255.0
+
+
 def _load_portrait(path: Path, size: int) -> torch.Tensor:
     import torch
-    from PIL import Image
 
-    img = Image.open(path).convert("RGB").resize((size, size), Image.Resampling.LANCZOS)
-    arr = np.asarray(img, dtype=np.float32) / 255.0
-    return torch.tensor(arr, device="cuda").permute(2, 0, 1)  # 3,H,W
+    return torch.tensor(portrait_pixels(path, size), device="cuda").permute(2, 0, 1)  # 3,H,W
 
 
 def _face_mask(rgb: torch.Tensor, alpha: torch.Tensor | None = None) -> torch.Tensor:
@@ -215,6 +224,13 @@ def _face_mask(rgb: torch.Tensor, alpha: torch.Tensor | None = None) -> torch.Te
     # rgb is 3,H,W on white
     white = (rgb > 0.94).all(dim=0).float()
     return (1.0 - white).clamp(0, 1)
+
+
+def shown_colours(f_dc: torch.Tensor) -> torch.Tensor:
+    """Each Gaussian's colour from its DC term, clamped to 0..1 for the raster but with the gradient passed straight
+    through: a hard clamp's gradient is zero outside 0..1, so a saturated Gaussian could never be pulled back."""
+    raw = f_dc * SH_C0 + 0.5
+    return raw + (raw.clamp(0, 1) - raw).detach()
 
 
 def render_gaussians(
@@ -231,7 +247,7 @@ def render_gaussians(
     cam = _camera(size, size, center=center, distance=distance)
     means3D = torch.stack([attrs["x"], attrs["y"], attrs["z"]], dim=1)
     means2D = torch.zeros_like(means3D, requires_grad=True)
-    colours = (torch.stack([attrs["f_dc_0"], attrs["f_dc_1"], attrs["f_dc_2"]], dim=1) * SH_C0 + 0.5).clamp(0, 1)
+    colours = shown_colours(torch.stack([attrs["f_dc_0"], attrs["f_dc_1"], attrs["f_dc_2"]], dim=1))
     opacities = torch.sigmoid(attrs["opacity"]).unsqueeze(1)
     scales = torch.exp(torch.stack([attrs["scale_0"], attrs["scale_1"], attrs["scale_2"]], dim=1))
     rotations = torch.stack([attrs["rot_0"], attrs["rot_1"], attrs["rot_2"], attrs["rot_3"]], dim=1)

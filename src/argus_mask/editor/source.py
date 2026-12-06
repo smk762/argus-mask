@@ -247,13 +247,16 @@ class SourceJobs:
         if kind == "consented":
             if not release_sha256 or not subject.strip():
                 raise SourceError("a consented upload names its subject and the sha256 of the signed release")
-            prov = Provenance(
-                kind="consented",
-                source=source.strip() or "uploaded under release",
-                license=license.strip() or "per the release",
-                subject=subject.strip(),
-                release_sha256=release_sha256,
-            )
+            try:
+                prov = Provenance(
+                    kind="consented",
+                    source=source.strip() or "uploaded under release",
+                    license=license.strip() or "per the release",
+                    subject=subject.strip(),
+                    release_sha256=release_sha256,
+                )
+            except ValidationError as exc:
+                raise SourceError(f"this portrait may not be used: {exc.errors()[0]['msg']}") from exc
             found = self.consents.check_face(prov, use="avatar", at=self.clock())
             if (why := refusal(found)) is not None:
                 raise SourceError(f"this portrait may not be used: {why}")

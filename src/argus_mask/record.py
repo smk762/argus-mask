@@ -29,7 +29,7 @@ from urllib.parse import quote, urlencode
 import numpy as np
 
 from argus_mask.backgrounds import BUILT_IN_SCENES, NO_SCENE
-from argus_mask.client import ClientError, view_url
+from argus_mask.client import ClientError, server_http_url, view_url
 from argus_mask.models import FRAMINGS, Frame, StreamEnd, StreamHeader
 from argus_mask.take import render_take
 
@@ -255,10 +255,19 @@ def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
         raise RecordError(f"ffmpeg failed: {result.stderr.strip() or result.returncode}")
 
 
+def _http(base: str) -> str:
+    """The server's http(s) base, so urllib is only ever handed http(s): a ``file://`` or other base is refused."""
+    try:
+        return server_http_url(base)
+    except ClientError as exc:
+        raise RecordError(f"{exc}: give the server's own address, e.g. http://host:8109") from exc
+
+
 def scene_refusal(base: str, scene: str) -> str | None:
     """Why *scene* cannot be shown, if it cannot: not built in, and not a plate the server serves."""
+    url = f"{_http(base)}/scenes"
     try:
-        with urllib.request.urlopen(f"{base.rstrip('/')}/scenes", timeout=5) as reply:  # noqa: S310 - the server's URL
+        with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
             names = [s["name"] for s in json.loads(reply.read())]
     except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
         return f"scene {scene!r}: not built in ({', '.join(SCENES)}), and the server could not list its plates: {exc}"
@@ -272,9 +281,9 @@ def video_refusal(base: str, face_id: str) -> str | None:
     not cover video. A face the server does not serve, or a server that cannot be reached, is left for the capture
     to report; any other failure to answer refuses, a timeout included (a slow server is not a down one), since the
     check cannot be skipped."""
-    url = f"{base.rstrip('/')}/face/{quote(face_id, safe='')}/consent?use=video"
+    url = f"{_http(base)}/face/{quote(face_id, safe='')}/consent?use=video"
     try:
-        with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - the server's own http(s) URL
+        with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
             verdict = json.loads(reply.read())
     except urllib.error.HTTPError as exc:
         if exc.code == 404:

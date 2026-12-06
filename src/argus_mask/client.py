@@ -72,14 +72,27 @@ class ServiceRefused(ClientError):
         self.status = status
 
 
-def _session_url(base: str, face_id: str, end: str) -> str:
+def _split_base(base: str) -> tuple[bool, str]:
+    """(TLS or not, host and path) of a server's base URL: http(s):// or ws(s)://, in any case; anything else
+    (``file://`` included) is refused before it reaches a socket or urllib."""
     scheme, sep, rest = base.rstrip("/").partition("://")
     if not sep:
         raise ClientError(f"{base!r} is not a URL")
     secure = {"http": False, "ws": False, "https": True, "wss": True}.get(scheme.lower())
     if secure is None:
         raise ClientError(f"{base!r} is not an http(s):// or ws(s):// URL")
+    return secure, rest
+
+
+def _session_url(base: str, face_id: str, end: str) -> str:
+    secure, rest = _split_base(base)
     return f"{'wss' if secure else 'ws'}://{rest}/session/{face_id}/{end}"
+
+
+def server_http_url(base: str) -> str:
+    """The server's HTTP base for *base*, as its sockets are found: ws(s):// becomes http(s)://."""
+    secure, rest = _split_base(base)
+    return f"{'https' if secure else 'http'}://{rest}"
 
 
 def source_url(base: str, face_id: str) -> str:

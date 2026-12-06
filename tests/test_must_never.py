@@ -255,10 +255,42 @@ def _block_end(css: str, brace: int) -> int:
     return len(css)
 
 
+def _strip_comments(css: str) -> str:
+    """*css* without its comments; a ``/*`` or ``*/`` inside a string is text, not a comment."""
+    out: list[str] = []
+    i = 0
+    while i < len(css):
+        if css[i] in "\"'":
+            end = _string_end(css, i)
+            out.append(css[i:end])
+            i = end
+        elif css.startswith("/*", i):
+            close = css.find("*/", i + 2)
+            i = len(css) if close < 0 else close + 2
+        else:
+            out.append(css[i])
+            i += 1
+    return "".join(out)
+
+
+def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
+    """Every rule in *css* as (selector, declarations), braces in strings read as text. A nested rule's selector
+    carries its parent's, as CSS nesting means."""
+    found: list[tuple[str, str]] = []
+    i = 0
+    while (brace := _next_outside_strings(css, i, "{")) >= 0:
+        close = _block_end(css, brace)
+        selector, body = f"{outer} {css[i:brace].strip()}".strip(), css[brace + 1 : close]
+        if _next_outside_strings(body, 0, "{") >= 0:
+            found.extend(_rules(body, selector))
+        found.append((selector, body))
+        i = close + 1
+    return found
+
+
 def _label_rules(css: str) -> list[tuple[str, str]]:
     """Every CSS rule whose selector names the disclosure label: (selector, declarations)."""
-    css = _unwrap_at_rules(re.sub(r"/\*.*?\*/", "", css, flags=re.S))
-    return [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+){([^}]*)}", css) if "disclosure" in sel]
+    return [(sel, body) for sel, body in _rules(_unwrap_at_rules(_strip_comments(css))) if "disclosure" in sel]
 
 
 @pytest.mark.parametrize(
@@ -295,6 +327,13 @@ def test_the_label_check_sees_it_anywhere_inside_the_hud(page: str, ok: bool) ->
         ('#a { content: "@" } .hud-off #disclosure { top: 0 }', False),
         ("/* see @media below */ .hud-off #disclosure { top: 0 }", False),
         ('@media (min-width: 1px) { #a { content: "}" } } .hud-off #disclosure { top: 0 }', False),
+        # a brace, or a comment's mark, inside a string is text: the rule around it is read whole
+        ('#disclosure { content: "}"; display: none }', False),
+        ("#disclosure { content: '{' } .hud-off #disclosure { top: 0 }", False),
+        ('#a { content: "/*" } .hud-off #disclosure { top: 0 } /* x */', False),
+        ('#disclosure { content: "*/"; opacity: 0 }', False),
+        ('#disclosure { content: "}"; position: fixed }', True),
+        ("#a { #disclosure { display: none } }", False),  # nested
     ],
 )
 def test_the_label_check_reads_every_rule_and_spelling(css: str, ok: bool) -> None:
@@ -316,12 +355,87 @@ def test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches() -> No
     assert ancestry.found is not None and "hud" not in ancestry.found, "the label is inside the status line"
     assert not _switches_read(script), f"showDisclosure reads {_switches_read(script)}"
     assert not _label_written_outside(script), "the label is set outside showDisclosure"
-    styles = "".join(re.findall(r"<style[^>]*>(.*?)</style>", page, re.S))
+    styles, own = _page_css(page, VIEWER)
+    assert not _hides(own), f"the label's own style hides it: {own}"
     rules = _label_rules(styles)
     assert rules, "no rule places the label"
     for selector, body in rules:
         assert not _hides(body), f"{selector} hides the label"
         assert not re.search(r"hud|kiosk", selector, re.I), f"{selector} styles the label by a switch"
+
+
+class _Styles(HTMLParser):
+    """A page's CSS: its <style> blocks, the stylesheets it links, and the label's own ``style=``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.blocks: list[str] = []
+        self.sheets: list[str] = []
+        self.own = ""
+        self._in_style = False
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        named = {k: v or "" for k, v in attrs}
+        if tag == "style":
+            self._in_style = True
+        elif tag == "link" and "stylesheet" in named.get("rel", "").lower().split():
+            self.sheets.append(named.get("href", ""))
+        if named.get("id") == "disclosure":
+            self.own = named.get("style", "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "style":
+            self._in_style = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_style:
+            self.blocks.append(data)
+
+
+def _page_css(page: str, root: Path) -> tuple[str, str]:
+    """Every rule that can style the label, (CSS, the label's own style): inline blocks and each linked sheet, read
+    from *root*. A sheet the check cannot read fails it: a rule there could hide the label unseen."""
+    found = _Styles()
+    found.feed(page)
+    css = list(found.blocks)
+    for href in found.sheets:
+        path = (root / href.split("?")[0].lstrip("/")).resolve()
+        assert "//" not in href and path.is_relative_to(root.resolve()) and path.is_file(), (
+            f"stylesheet {href!r} is not one of the viewer's own files: the label check cannot read it"
+        )
+        css.append(path.read_text(encoding="utf-8"))
+    return "\n".join(css), found.own
+
+
+@pytest.mark.parametrize(
+    ("page", "sheet", "hidden"),
+    [
+        ('<style>#disclosure { position: fixed }</style><div id="disclosure"></div>', "", False),
+        ('<link rel="stylesheet" href="v.css"><div id="disclosure"></div>', "#disclosure { display: none }", True),
+        (
+            '<link rel="Stylesheet preload" href="/v.css?x=1"><div id="disclosure"></div>',
+            ".hud-off #disclosure{}",
+            True,
+        ),
+        ('<div id="disclosure" style="visibility: hidden"></div>', "", True),
+    ],
+)
+def test_the_label_check_reads_linked_sheets_and_the_label_s_own_style(
+    tmp_path: Path, page: str, sheet: str, hidden: bool
+) -> None:
+    (tmp_path / "v.css").write_text(sheet, encoding="utf-8")
+    css, own = _page_css(page, tmp_path)
+    bad = [s for s, body in _label_rules(css) if _hides(body) or re.search(r"hud|kiosk", s, re.I)]
+    assert bool(bad or _hides(own)) == hidden
+
+
+@pytest.mark.parametrize("href", ["https://cdn.example/v.css", "//cdn.example/v.css", "../outside.css", "gone.css"])
+def test_a_stylesheet_the_label_check_cannot_read_fails_it(tmp_path: Path, href: str) -> None:
+    (tmp_path / "outside.css").write_text("", encoding="utf-8")
+    root = tmp_path / "viewer"
+    root.mkdir()
+    with pytest.raises(AssertionError, match="cannot read it"):
+        _page_css(f'<link rel="stylesheet" href="{href}">', root)
 
 
 # What showDisclosure must never read, in any case: the switches, and a way to hide the label.

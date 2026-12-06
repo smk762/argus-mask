@@ -37,7 +37,7 @@ let buildId = null;
 let activeCandidate = null;
 const pending = new Set();  // candidates named here that the record does not have yet
 let previews = [];          // pick previews to start once their cards are in the document
-const stages = new Map();   // candidate -> Stage for pick previews
+const stages = new Map();   // `${build}/${candidate}` (or `scene:` + that) -> its preview Stage
 
 function stepMeta(name) {
   return (catalog?.steps || []).find((s) => s.name === name) || { name, about: name, needs: [] };
@@ -554,23 +554,9 @@ function scenePanel() {
       previewHost.textContent = 'No head for the picked candidate.';
       return;
     }
-    let stage = stages.get(`scene:${picked}`);
-    if (!stage) {
-      stage = new Stage();
-      stages.set(`scene:${picked}`, stage);
-    }
-    stage.attach(previewHost);
-    const turns = resultOf('turns', picked);
-    const rest = resultOf('rest', picked);
-    stage.setRest(restOf(rest));
     try {
-      await talkReady;
-      await stage.load(
-        `/guided/${enc(buildId)}/candidates/${enc(picked)}/head.zip`,
-        {},
-        'lam-splat',
-        { limits: turns?.data?.limits || null },
-      );
+      const stage = await showHead(`scene:${buildId}/${picked}`, picked, previewHost);
+      if (!stage) return;   // a newer render owns this stage now
       stage.pose = 'speak';
       stage.poseButtons(poses);
       const apply = () => {
@@ -650,10 +636,36 @@ function savePanel() {
   return stepShell('save', face.status, body);
 }
 
-// A candidate's fitted rest set for a preview stage, or none. Always set: stages are kept by candidate name, and
-// c1 of another build (or before its rest ran again) would otherwise animate with the rest set of the one before.
+// A candidate's fitted rest set for a preview stage, or none. Always set: a stage outlives a render, and a rest
+// that ran again since (or none) would otherwise animate with the rest set of the one before.
 function restOf(rest) {
   return rest?.data?.weights ? { weights: rest.data.weights, life: rest.data.life ?? 1 } : null;
+}
+
+// A candidate's head on the preview stage under *key*, in *host*: the stage if this call still owns it, else null.
+// Every render calls this again, so: one stage per build and candidate (c1 of another build is another head); a
+// head already shown, or on its way, with the same sha256 and limits is not fetched again; and only the latest
+// call goes on to pose it, since an earlier one's panel is gone.
+async function showHead(key, candidate, host) {
+  let stage = stages.get(key);
+  if (!stage) {
+    stage = new Stage();
+    stages.set(key, stage);
+  }
+  const call = (stage.call = Symbol('showHead'));
+  stage.attach(host);
+  stage.setRest(restOf(resultOf('rest', candidate)));
+  const limits = resultOf('turns', candidate)?.data?.limits || null;
+  const head = resultOf('build', candidate)?.outputs?.find((a) => a.name === 'head');
+  const want = JSON.stringify([head?.sha256 ?? null, limits]);
+  if (stage.want !== want) {
+    stage.want = want;
+    const url = `/guided/${enc(buildId)}/candidates/${enc(candidate)}/head.zip`;
+    stage.ready = talkReady.then(() => stage.load(url, {}, 'lam-splat', { limits }));
+    stage.ready.catch(() => { if (stage.want === want) stage.want = null; });   // a failed load is tried again
+  }
+  const loaded = await stage.ready;
+  return loaded !== false && stage.call === call ? stage : null;
 }
 
 async function previewCandidate(candidate, host, posesBar, ready) {
@@ -666,24 +678,9 @@ async function previewCandidate(candidate, host, posesBar, ready) {
     host.textContent = 'No head yet.';
     return;
   }
-  let stage = stages.get(candidate);
-  if (!stage) {
-    stage = new Stage();
-    stages.set(candidate, stage);
-  }
-  stage.attach(host);
-  const turns = resultOf('turns', candidate);
-  const rest = resultOf('rest', candidate);
-  const limits = turns?.data?.limits || null;
-  stage.setRest(restOf(rest));
   try {
-    await talkReady;
-    await stage.load(
-      `/guided/${enc(buildId)}/candidates/${enc(candidate)}/head.zip`,
-      {},
-      'lam-splat',
-      { limits },
-    );
+    const stage = await showHead(`${buildId}/${candidate}`, candidate, host);
+    if (!stage) return;   // a newer render owns this stage now
     stage.pose = 'speak';
     stage.poseButtons(posesBar);
   } catch (err) {

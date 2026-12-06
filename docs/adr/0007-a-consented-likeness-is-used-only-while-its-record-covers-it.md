@@ -7,7 +7,7 @@ superseded-by: []
 tags: [consent, faces, voices, policy]
 ---
 
-# 0007. A consented face or voice is used only while its consent record covers it now, for this use; revoking always stops it
+# 0007. A consented face or voice is used only while its consent record covers it now, for this use; revoking stops it in mask at once
 
 ## Context and problem
 
@@ -43,7 +43,8 @@ signed, not that it covers this use today.
 - Record dates are read as UTC days, as cortex reads them (`utc_today()`, #84).
 - A revocation is always recorded and enforced, even for a release that says it cannot be revoked (#82, #84). It
   marks the record first, deletes each voice from its TTS service by the service's own id, and trashes the voices and
-  faces; a down service leaves that voice refused and the command failing until re-run (#82, #217).
+  faces; a down service leaves that voice refused and the command failing until re-run (#82, #217). Revoking stops
+  every use mask makes at once; it removes a clone from a TTS service only once that service confirms the delete.
 - No route serves a consent record, only verdicts; the disclosure label is fixed text from `models.py`, shown on every
   screen whatever `?hud` or kiosk say (#82; `CLAUDE.md` "Conventions & gotchas").
 
@@ -56,6 +57,10 @@ Carried by the `test_consent` and `must_never` rows of the must-never table (#13
 - Bad: a voice is checked only on the machine whose Voices page made it; a clone made on a TTS service directly is
   unknown; `record` alone checks the face, not the voice; recordings already made are not tracked (#82;
   `docs/consent.md` "Where the record is enforced", "Revoking").
+- Bad: until a TTS service confirms the delete, the clone is still on it, usable by anything that reaches that
+  service directly (the phone-call and voice-check risk above). Mask refuses it, and nothing but the person
+  re-running `argus-mask consent revoke` retries the delete: the failed command, naming the voice, is the only alert
+  (`docs/consent.md` "Revoking").
 - Bad: what the fields mean is changed in cortex and mask together (#83, #84; `CLAUDE.md` "Layout").
 
 ## When to revisit
