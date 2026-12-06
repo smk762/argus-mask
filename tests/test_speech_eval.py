@@ -125,6 +125,55 @@ async def test_speech_job_flags_stutter(tmp_path: Path) -> None:
     assert any(c.name == "stutter" and c.verdict == "advisory" for c in result.checks)
 
 
+@pytest.mark.asyncio
+async def test_the_result_says_what_the_scores_were_compared_against(tmp_path: Path, monkeypatch) -> None:
+    """The reference head measured, absent, or failing (#161's baseline instead): each is kept in the result."""
+    from argus_mask.editor import speech
+
+    assets = tmp_path / "assets"
+    store = GuidedStore(assets)
+    jobs = SpeechJobs(store, SpeechSettings(script=None), assets=assets)
+    _, absent = await jobs._reference_metrics(None)
+    assert absent == {"face": None, "measured": False, "why": "splat-01 is not under assets"}
+
+    (assets / "splat-01").mkdir(parents=True)
+
+    class Down:
+        def __init__(self, root: Path) -> None:
+            self.url = ""
+
+        def start(self) -> bool:
+            return False
+
+        def stop(self) -> None:
+            pass
+
+    monkeypatch.setattr(speech, "HeadServer", Down)
+    metrics, failed = await jobs._reference_metrics(None)
+    assert metrics == reference_baseline()
+    assert failed["measured"] is False and "did not start" in failed["why"] and "baseline" in failed["why"]
+
+    class Up(Down):
+        def start(self) -> bool:
+            return True
+
+    async def script(job, url, face, out):  # noqa: ANN001, ANN202
+        return {}
+
+    monkeypatch.setattr(speech, "HeadServer", Up)
+    monkeypatch.setattr(jobs, "_script", script)
+    monkeypatch.setattr(jobs, "_metrics_from_file", lambda out: reference_baseline())
+    _, measured = await jobs._reference_metrics(None)
+    assert measured == {"face": "splat-01", "measured": True, "why": ""}
+
+    _seed(store)
+    stand_in = SpeechJobs(store, SpeechSettings(script=None), analyze=analyze_synthetic(stutter=False))
+    job = stand_in.start("guide", "c1")
+    while job.live:
+        await asyncio.sleep(0.02)
+    assert store.load("guide").get("speech", "c1").data["reference"]["measured"] is False
+
+
 def test_speech_needs_rest(tmp_path: Path) -> None:
     assets = tmp_path / "assets"
     store = GuidedStore(assets)
