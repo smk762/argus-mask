@@ -113,6 +113,28 @@ def test_only_flame_open_itself_is_ever_unpickled(lam, tmp_path) -> None:
     assert "pickle.load" not in (LAM / "landmarks" / "measure.py").read_text(encoding="utf-8")
 
 
+def test_a_file_swapped_after_its_check_is_never_unpickled(lam, tmp_path, monkeypatch) -> None:
+    """The bytes unpickled are the bytes hashed: a file replaced between the check and the load does not run."""
+    import pickle  # noqa: PLC0415
+
+    import preflight  # noqa: PLC0415
+
+    marker = tmp_path / "ran"
+    model = tmp_path / "flame.pkl"
+    model.write_bytes(pickle.dumps({"v_template": [[0.0, 0.0, 0.0]]}, protocol=2))
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    hashed = preflight._sha256
+
+    def then_swapped(path: Path) -> str:
+        found = hashed(path)
+        path.write_bytes(pickle.dumps({"v_template": _Planted(marker)}))
+        return found
+
+    monkeypatch.setattr(preflight, "_sha256", then_swapped)
+    assert preflight.load_flame_open(model, flame_sha256=digest) == {"v_template": [[0.0, 0.0, 0.0]]}
+    assert not marker.exists()
+
+
 def _shifted(path: Path) -> None:
     from landmarks import embedding  # noqa: PLC0415
 
