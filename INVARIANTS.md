@@ -48,3 +48,4 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | A file Blender loads by path imports the package | `must_never::test_what_blender_loads_by_path_imports_nothing_from_the_package` |
 | LAM or VHAP code is copied into the repo | `must_never::test_no_file_carries_a_lam_or_vhap_licence_header`, `::test_no_lam_or_vhap_package_is_in_the_repo_or_imported_outside_the_head_builder` |
 | A splat head is made outside `lam/`'s checked pipeline | CI's `lam` job (`test_lam.py`, with CPU torch): the preflight's refusals (`lam/preflight.py`: FLAME 2023 Open by sha256, our embedding), `flame_core` against a synthetic FLAME, `overrides.verify()` against stand-ins; `make_head.py` refuses at run time too |
+| The image runs as root | `test_image::test_the_image_ends_on_a_non_root_user`, `::test_compose_does_not_override_the_image_user` |
