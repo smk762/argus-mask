@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
+  the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
+  nothing. Otherwise make it readable to uid 1000 (`chmod -R o+rX` or `chown -R 1000:1000` on `ASSETS_DIR`).
+
 - **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
   (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
   with; a consented voice is found by it (so its consent check and disclosure label still apply when picked from the

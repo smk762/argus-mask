@@ -28,6 +28,13 @@ RUN if [ -n "$VERSION" ]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION";
     && uv pip install --system --no-cache "$(ls /tmp/dist/argus_mask-*.whl)[server,cli]" \
     && rm -rf /tmp/dist
 
+# Run unprivileged. uid 1000 is the usual owner of the host's assets directory, which compose
+# mounts read-only; the suite file's group (argus, gid 8120) comes from compose's group_add.
+# The home directory holds ~/.cache/argus-mask.
+RUN groupadd --gid 1000 mask \
+    && useradd --uid 1000 --gid mask --create-home --home-dir /home/mask --shell /usr/sbin/nologin mask \
+    && mkdir -p /assets && chown mask:mask /assets
+
 # Faces are mounted here; the image ships none.
 ENV ARGUS_MASK_ASSETS_DIR=/assets
 VOLUME /assets
@@ -35,5 +42,6 @@ VOLUME /assets
 EXPOSE 8109
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8109/health?checks=0', timeout=4)"
+USER mask
 # 0.0.0.0 inside the container; which host address it is published on is compose's choice.
 CMD ["argus-mask", "serve", "--host", "0.0.0.0", "--port", "8109"]
