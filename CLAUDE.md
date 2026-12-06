@@ -53,7 +53,7 @@ builds every fixture in code.
 - **Splat heads have renderer traps**: read [docs/splat-heads.md](docs/splat-heads.md) before touching `viewer/splat.js`.
 - **`editor/lam_build.py`'s tests use stand-in scripts**: after changing it, run a real build (`lam/README.md`).
 - **`lam/`**: the tracker's landmarks and `landmarks/embedding.json` come from the same `ibug68` map: change one, re-measure the other.
-- **The demo's `vendor/dh/` is vendored**: don't edit it. `pages.yml` deploys `dev`'s HEAD with full history (the version and the drift check need it).
+- **The demo's `vendor/dh/` is vendored**: don't edit it (`pages.yml` runs `sync-shared.mjs --check`). That workflow deploys `dev`'s HEAD with full history (the version and the drift check need it).
 - Template-managed files (`Makefile`, `Dockerfile`, workflows) have local edits; `copier update` will ask about them.
 
 ## Branches
