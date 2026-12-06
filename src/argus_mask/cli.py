@@ -728,10 +728,16 @@ def consent_revoke(
     typer.echo(
         f"recordings already made: {done.record.on_revoke} (as the release agreed); recordings are not tracked here"
     )
+    for folder, why in done.unreadable.items():
+        typer.echo(f"{folder}: {why}: whether it was made under this release is unknown", err=True)
     if done.voices_failed:
         for voice_id, why in done.voices_failed.items():
             typer.echo(f"voice {voice_id}: {why}", err=True)
         raise _fail("some voices are still on their TTS service (refused here, being revoked): run this again")
+    if done.unreadable:
+        raise _fail(
+            "some folders could not be read, so may hold what was made under this release: fix or remove them, then run this again"
+        )
 
 
 # ── plates ────────────────────────────────────────────────────────────────────

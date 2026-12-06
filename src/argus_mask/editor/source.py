@@ -712,7 +712,8 @@ class SourceJobs:
     ) -> StepResult:
         started = started or self.clock()
         kept_path = file or f"candidates/{candidate}/portrait.png"
-        portrait = self.store.keep(build_id, PORTRAIT, kept_path, image)
+        # Named now, put in place with the record below: a refusal before then leaves the old portrait as recorded.
+        portrait = self.store.artifact(PORTRAIT, kept_path, image)
         tools: list[Tool] = []
         generator: dict[str, Any] | None = None
         if record is not None:
@@ -766,6 +767,7 @@ class SourceJobs:
                 started=started,
                 finished=self.clock(),
             ),
+            {kept_path: image},
         )
 
     def _same_source(self, build_id: str, candidate: str, source: StepResult) -> None:

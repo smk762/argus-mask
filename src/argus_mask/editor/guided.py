@@ -609,12 +609,20 @@ class GuidedStore:
             raise GuidedError(str(exc)) from exc
 
     def keep(self, build_id: str, name: str, file: str, data: bytes) -> Artifact:
-        """Write a work file into the build's directory and say what it is: for a step's inputs or outputs.
+        """Write a work file into the build's directory and say what it is: a step's input, kept before it runs.
+
+        A step's outputs go through :meth:`put` instead, with the result that names them. A file a recorded result
+        names is refused here: overwriting it would leave the record naming a sha256 the file no longer has.
 
         Put in place under the build's lock, as :meth:`put` puts its files: a keep that landed during a put would
         be undone by the put's rollback, or change a file under the record being written."""
         path = self.path(build_id, file)
         kept = self.artifact(name, file, data)
+        recorded = self._recorded(build_id, file)
+        if recorded is not None and recorded.sha256 != kept.sha256:
+            raise GuidedError(
+                f"{file} is {recorded.name!r} of a recorded step: it changes only with a new result (put)"
+            )
         self._folder(build_id, path)
         tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
         try:
@@ -625,6 +633,14 @@ class GuidedStore:
         finally:
             tmp.unlink(missing_ok=True)
         return kept
+
+    def _recorded(self, build_id: str, file: str) -> Artifact | None:
+        """The artifact a recorded result names at *file*, if any."""
+        for result in self.load(build_id).results:
+            for artifact in (*result.inputs, *result.outputs):
+                if artifact.file == file:
+                    return artifact
+        return None
 
     def _folder(self, build_id: str, path: Path) -> None:
         """Make the folders *path* is in, below the build's own directory and never it: a build removed meanwhile

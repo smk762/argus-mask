@@ -461,6 +461,22 @@ def test_a_file_in_the_way_of_a_folder_is_refused_in_the_store_s_own_words(tmp_p
     assert left == ["build.json", "c1"] and store.load("guide").get("source", "c1") is None
 
 
+def test_keep_never_overwrites_a_file_a_recorded_result_names(tmp_path: Path) -> None:
+    """A recorded output changes only with a new result (put, all or nothing): keep() overwriting it would leave the
+    record naming a sha256 the file no longer has."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    portrait = store.artifact("portrait", "c1/portrait.png", b"recorded")
+    store.put("guide", result("source", outputs=[portrait]), {"c1/portrait.png": b"recorded"})
+    with pytest.raises(GuidedError, match="recorded step"):
+        store.keep("guide", "portrait", "c1/portrait.png", b"another picture")
+    assert (tmp_path / GUIDED_DIR / "guide" / "c1" / "portrait.png").read_bytes() == b"recorded"
+    assert store.keep("guide", "portrait", "c1/portrait.png", b"recorded").sha256 == portrait.sha256  # the same
+    store.put("guide", result("source", outputs=[store.artifact("portrait", "c1/portrait.png", b"new")]),
+              {"c1/portrait.png": b"new"})  # fmt: skip
+    assert (tmp_path / GUIDED_DIR / "guide" / "c1" / "portrait.png").read_bytes() == b"new"
+
+
 def test_settled_is_a_standing_a_step_can_have() -> None:
     """``overruled`` is a step's standing, never a check's verdict: SETTLED is typed by and drawn from Standing."""
     from argus_mask.editor.guided import SETTLED, Standing, Verdict  # noqa: PLC0415

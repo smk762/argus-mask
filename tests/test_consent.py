@@ -443,6 +443,53 @@ def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     assert ConsentStore(tmp_path).get(RELEASE).revocation.by == "B"  # the record stays, revoked
 
 
+def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> None:
+    """A voice.json or manifest.json that will not parse may be one made under the release: it is named, and the
+    CLI fails so the person fixes or removes it and runs revoke again."""
+    from typer.testing import CliRunner
+
+    from argus_mask.cli import app as cli
+
+    voices = tmp_path / "voices"
+    make_voice(voices)
+    (voices / "garbled").mkdir()
+    (voices / "garbled" / "voice.json").write_text("{not json")
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "broken" / "manifest.json").write_text("")
+    write_consent(tmp_path)
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.voices_removed == ["a-person-warm"] and done.faces_trashed == ["agreed"]
+    assert sorted(f.rsplit("/", 1)[-1] for f in done.unreadable) == ["broken", "garbled"]
+    assert "voice.json could not be read" in done.unreadable[str(voices / "garbled")]
+
+    (tmp_path / "voices2" / "garbled").mkdir(parents=True)
+    (tmp_path / "voices2" / "garbled" / "voice.json").write_text("{")
+    again = CliRunner().invoke(
+        cli,
+        [
+            "consent",
+            "revoke",
+            RELEASE[:10],
+            "--by",
+            "B",
+            "--assets",
+            str(tmp_path),
+            "--voices",
+            str(tmp_path / "voices2"),
+        ],
+    )
+    assert again.exit_code == 1 and "could not be read" in again.output and "run this again" in again.output
+
+
 def test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id(tmp_path) -> None:
     """A service may give a voice its own id (echo's grok engine: xAI's) and list it by that. The record is found by
     it, so the consent check still applies, and revoking deletes that id: ours would be a 404, read as "gone", and

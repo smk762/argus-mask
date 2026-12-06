@@ -237,6 +237,37 @@ def test_compose_mounts_the_suite_directory_where_cortex_reads_it() -> None:
     assert f"{directory}:{directory}:ro" in mask["volumes"]
     assert [str(g) for g in mask["group_add"]] == [str(settings.SUITE_GID)]
     legacy = {"ARGUS_GPU_COORDINATOR", "ARGUS_GPU_BROKER_FALLBACK", "ARGUS_GPU_TENANT_MANIFEST"}
-    assert not legacy & set(mask["environment"])
-    example = (REPO / ".env.example").read_text()
-    assert not [name for name in legacy if f"\n{name}=" in example]
+    assert not legacy & _compose_names(mask["environment"])
+    assert not legacy & _env_file_names((REPO / ".env.example").read_text())
+
+
+def _compose_names(environment: dict | list) -> set[str]:
+    """The variables a compose service sets: its ``environment`` as a mapping or as a list of ``KEY=value``."""
+    if isinstance(environment, dict):
+        return set(environment)
+    return {str(entry).split("=", 1)[0].strip() for entry in environment}
+
+
+def _env_file_names(text: str) -> set[str]:
+    """The variables an env file assigns, on any line (the first included), ``export`` or not; comments are not."""
+    names = set()
+    for line in text.splitlines():
+        line = line.strip().removeprefix("export ").strip()
+        if line and not line.startswith("#") and "=" in line:
+            names.add(line.split("=", 1)[0].strip())
+    return names
+
+
+@pytest.mark.parametrize(
+    ("environment", "text"),
+    [
+        ({"ARGUS_GPU_COORDINATOR": "1"}, ""),
+        (["ARGUS_PEER=mask", "ARGUS_GPU_COORDINATOR=1"], ""),  # compose's list form
+        (["ARGUS_GPU_COORDINATOR"], ""),  # a bare name passes the host's value through
+        ({}, "ARGUS_GPU_COORDINATOR=1\n# more\n"),  # the env file's first line
+        ({}, "# x\nexport ARGUS_GPU_COORDINATOR = 1\n"),
+    ],
+)
+def test_the_legacy_variable_check_sees_every_spelling(environment: dict | list, text: str) -> None:
+    assert "ARGUS_GPU_COORDINATOR" in _compose_names(environment) | _env_file_names(text)
+    assert "ARGUS_GPU_COORDINATOR" not in _env_file_names("# ARGUS_GPU_COORDINATOR=1 is gone\n")

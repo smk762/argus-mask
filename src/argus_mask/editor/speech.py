@@ -202,7 +202,8 @@ class SpeechJobs:
         head_art, head_path, rest_data = await asyncio.to_thread(self._inputs, record, job.build_id, job.candidate)
         if self.analyze is not None:
             report = await asyncio.to_thread(self.analyze, job.build_id, job.candidate, head_path)
-            return await asyncio.to_thread(self._collect, job, head_art, report, None, started)
+            reference = {"face": None, "measured": False, "why": "a stand-in analysis scored it"}
+            return await asyncio.to_thread(self._collect, job, head_art, report, None, started, reference)
         work = (self.store.root / ".work" / f"speech-{job.id}").resolve()
         serve = work / "serve"
         face_dir = serve / FACE
@@ -227,9 +228,9 @@ class SpeechJobs:
             job.stage = "drawing the take"
             ran = await self._script(job, server.url, FACE, out)
             cand = self._metrics_from_file(out)
-            ref = await self._reference_metrics(job)
+            ref, reference = await self._reference_metrics(job)
             report = score(cand, ref)
-            return await asyncio.to_thread(self._collect, job, head_art, report, ran, started)
+            return await asyncio.to_thread(self._collect, job, head_art, report, ran, started, reference)
         finally:
             if server is not None:
                 await asyncio.to_thread(server.stop)
@@ -255,6 +256,7 @@ class SpeechJobs:
         report: SpeechReport,
         ran: dict | None,
         started: datetime,
+        reference: dict[str, Any],
     ) -> StepResult:
         checks: list[Check] = []
         if report.stutter:
@@ -303,7 +305,7 @@ class SpeechJobs:
                 "ref_reversals": float(report.reference.reversals),
                 "ref_opening_p95": report.reference.opening_p95,
             },
-            data=report.as_data(),
+            data={**report.as_data(), "reference": reference},  # what the scores were compared against
             run=ran or {},
             started=started,
             finished=self.clock(),
@@ -325,12 +327,14 @@ class SpeechJobs:
         rest_data = dict(rest.data) if rest is not None and isinstance(rest.data, dict) else {}
         return head, path, rest_data
 
-    async def _reference_metrics(self, job: SpeechJob) -> LipMetrics:
-        """Measure splat-01 when it is under assets; else #161's after baseline."""
+    async def _reference_metrics(self, job: SpeechJob) -> tuple[LipMetrics, dict[str, Any]]:
+        """Measure the reference head (splat-01) when it is under assets; else #161's after baseline. Returns the
+        metrics and what they are (``{"face", "measured", "why"}``), which the result keeps: a score compared
+        against the baseline must not read as compared against the head."""
         ref_id = self.settings.reference
         root = self.assets
         if root is None or not (root / ref_id).is_dir():
-            return reference_baseline()
+            return reference_baseline(), {"face": None, "measured": False, "why": f"{ref_id} is not under assets"}
         work = (self.store.root / ".work" / f"speech-ref-{uuid.uuid4().hex[:8]}").resolve()
         out = work / "ref.json"
         server = None
@@ -341,10 +345,11 @@ class SpeechJobs:
             if not await asyncio.to_thread(server.start):
                 raise SpeechError("the speech server did not start")
             await self._script(job, server.url, ref_id, out)
-            return self._metrics_from_file(out)
-        except Exception as exc:  # noqa: BLE001
+            return self._metrics_from_file(out), {"face": ref_id, "measured": True, "why": ""}
+        except Exception as exc:  # noqa: BLE001 - any failure falls back, and the result says so
             log.warning("speech_reference_failed", face=ref_id, reason=str(exc))
-            return reference_baseline()
+            why = f"{ref_id} could not be measured ({str(exc)[:200]}): #161's baseline instead"
+            return reference_baseline(), {"face": None, "measured": False, "why": why}
         finally:
             if server is not None:
                 await asyncio.to_thread(server.stop)

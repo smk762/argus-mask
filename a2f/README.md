@@ -56,6 +56,8 @@ There is no authentication. Publish the port on `127.0.0.1` or a private network
  "ready": true, "model": "Audio2Face-3D-v2.3-Mark", "fps": 30, "gpu_solver": false, "busy": false, "streams": 3}
 ```
 
+`busy` is true while a stream is running (one at a time); `streams` counts the streams served since the server started, not those running now.
+
 `status` is `ok` once the model is loaded and `starting` until then; `ready` says the same as a boolean. When `ready` is false there is a `reason`: downloading (with file and megabytes), building the engine, loading the model, or the failure it is retrying after. It stays 200 while starting (where cortex's `install_health` would answer 503), so the image's healthcheck and argus-iris's container resident, which read any answer as up, see a server building its engine as up; the suite directory reads `status` from the body.
 
 The image has no argus-cortex, so `server.py` builds the body by hand (`health_body`); `tests/test_a2f_health.py` validates it with cortex's `ServiceHealth`. `version` and `build` come from the build args `VERSION` and `GIT_SHA` (`0.0.0+unknown` and null when not passed), `peer` from `ARGUS_PEER`, which `compose.yaml` sets with the `argus.peer: a2f` label that lists the server in the suite directory.

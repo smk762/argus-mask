@@ -19,7 +19,7 @@ from argus_mask.backgrounds import Darkroom
 from argus_mask.config import EditorSettings, Settings, SourceSettings
 from argus_mask.consent import ConsentStore, Revocation
 from argus_mask.editor.app import create_editor_app
-from argus_mask.editor.guided import GuidedStore
+from argus_mask.editor.guided import GuidedError, GuidedStore
 from argus_mask.editor.source import SourceError, SourceJobs
 from argus_mask.portraits import CHECKPOINT, prompt_for, subject_line
 from tests.helpers import live_server, write_consent
@@ -208,6 +208,25 @@ def test_upload_consented_with_a_malformed_release_hash_is_refused_not_a_crash(t
         jobs = _jobs(tmp_path / "assets", url)
         with pytest.raises(SourceError, match="may not be used"):
             jobs.upload("guide", "c1", picture, kind="consented", subject="A. Person", release_sha256=release)
+
+
+def test_a_source_whose_result_is_refused_leaves_the_recorded_portrait(tmp_path: Path, monkeypatch) -> None:
+    """The portrait goes into place with its result (put), never before: a put that refuses leaves the file the
+    record names as it was."""
+    picture, other = png(32, 40), png(40, 48)
+    with fake_portrait_darkroom(image=picture) as (url, _c, _s):
+        jobs = _jobs(tmp_path / "assets", url)
+        jobs.upload("guide", "c1", picture, kind="personal")
+        path = jobs.store.path("guide", "candidates/c1/portrait.png")
+        before = path.read_bytes()
+
+        def refuse(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+            raise GuidedError("refused")
+
+        monkeypatch.setattr(jobs.store, "put", refuse)
+        with pytest.raises(GuidedError):
+            jobs.upload("guide", "c1", other, kind="personal")
+    assert path.read_bytes() == before
 
 
 def test_upload_over_size_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

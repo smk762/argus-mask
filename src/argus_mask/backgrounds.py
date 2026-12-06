@@ -192,11 +192,14 @@ class Darkroom:
     sleep: Callable[[float], None] = field(default=time.sleep, repr=False)
 
     def _open(self, method: str, path: str, body: dict | None = None):  # noqa: ANN202 - an http.client response
+        # urllib also reads file:// (and others): only darkroom's http(s) address is ever opened.
+        if not self.url.lower().startswith(("http://", "https://")):
+            raise PlateError(f"darkroom {self.url!r} is not an http(s) URL: set ARGUS_MASK_DARKROOM_URL or --darkroom")
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(f"{self.url.rstrip('/')}{path}", data=data, method=method)
         if data is not None:
             request.add_header("Content-Type", "application/json")
-        return urllib.request.urlopen(request, timeout=self.timeout)  # noqa: S310 - the URL is the operator's
+        return urllib.request.urlopen(request, timeout=self.timeout)  # noqa: S310 - http(s) only, checked above
 
     def _call(self, method: str, path: str, body: dict | None = None) -> bytes:
         deadline = time.monotonic() + self.busy_timeout

@@ -288,6 +288,9 @@ class VoiceClip(BaseModel):
     name: str = Field("clip.wav", max_length=200)
     transcript: str = Field(..., min_length=1, max_length=3000)
     generated: bool = False
+    # What made a generated candidate (the TTS service, speaker or description, temperature), kept on its clip:
+    # the voice's own generator field is one line, and candidates of one voice may come from different settings.
+    generator: str = Field("", max_length=300)
 
 
 class VoiceCreate(BaseModel):
@@ -1560,6 +1563,7 @@ def create_editor_app(
                     "transcript": c.transcript,
                     "seconds": r["metrics"]["seconds"],
                     "verdict": r["verdict"],
+                    **({"generator": c.generator.strip()} if c.generated and c.generator.strip() else {}),
                 }  # fmt: skip
                 for i, (c, r) in enumerate(zip(req.clips, reports, strict=True))
             ],
