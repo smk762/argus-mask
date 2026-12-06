@@ -181,6 +181,11 @@ def _busy(detail: bytes) -> bool:
     return any(marker in detail for marker in _BUSY)
 
 
+def _segment(record_id: str) -> str:
+    """*record_id* as one path segment: a ``/``, ``..``, ``?`` or ``#`` in it must not reach another darkroom route."""
+    return urllib.parse.quote(record_id, safe="")
+
+
 @dataclass
 class Darkroom:
     """The few argus-darkroom routes a plate needs. Waits while darkroom is busy with another generation."""
@@ -240,11 +245,11 @@ class Darkroom:
                 raise PlateError(f"darkroom is unreachable at {self.url}: {exc}") from exc
 
     def image(self, record_id: str) -> bytes:
-        return self._call("GET", f"/image/{record_id}")
+        return self._call("GET", f"/image/{_segment(record_id)}")
 
     def record(self, record_id: str) -> dict:
         """One generation record by id (``GET /record/{id}``)."""
-        return json.loads(self._call("GET", f"/record/{record_id}"))
+        return json.loads(self._call("GET", f"/record/{_segment(record_id)}"))
 
     def records(self, *, outcome: str = "passed", page: int = 1, page_size: int = 50) -> dict:
         """Darkroom's record list (``GET /records``): ``records``, ``total``, ``page``, ``page_size``."""
@@ -252,10 +257,10 @@ class Darkroom:
         return json.loads(self._call("GET", f"/records?{query}"))
 
     def make_depth(self, record_id: str) -> dict:
-        return json.loads(self._call("POST", f"/depth/{record_id}"))
+        return json.loads(self._call("POST", f"/depth/{_segment(record_id)}"))
 
     def depth(self, record_id: str) -> bytes:
-        return self._call("GET", f"/depth/{record_id}")
+        return self._call("GET", f"/depth/{_segment(record_id)}")
 
 
 def _detail(body: bytes) -> str:
