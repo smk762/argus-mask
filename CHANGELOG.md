@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
 - **The suite file is mounted by default** (#219, cortex 0.17's ADR-0009): `compose.yaml` mounts the directory
   `/etc/argus` read-only and adds group `argus` (gid 8120), so a root-owned, mode 640 `/etc/argus/suite.env` reads
   whatever user the image runs as; a host without the directory still starts. `ARGUS_GPU_COORDINATOR` and
