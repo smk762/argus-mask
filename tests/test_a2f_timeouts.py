@@ -13,17 +13,42 @@ import asyncio
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 SERVER = Path(__file__).parent.parent / "a2f" / "server.py"
 
 
 def test_every_timeout_is_caught_as_both_classes() -> None:
-    tree = ast.parse(SERVER.read_text())
-    bare = [
+    bare = _lone_timeouts(SERVER.read_text())
+    assert bare == [], f"a2f/server.py names one TimeoutError class alone on lines {bare}: catch TIMEOUT"
+
+
+def _lone_timeouts(source: str) -> list[int]:
+    """Lines naming a TimeoutError class outside the TIMEOUT tuple: bare (``TimeoutError``) or qualified
+    (``asyncio.TimeoutError``, ``builtins.TimeoutError``), each of which is only one of the two classes on 3.10."""
+    tree = ast.parse(source)
+    return [
         node.lineno
         for node in ast.walk(tree)
-        if isinstance(node, ast.Name) and node.id == "TimeoutError" and not _is_the_timeout_tuple(tree, node)
+        if (
+            (isinstance(node, ast.Name) and node.id == "TimeoutError")
+            or (isinstance(node, ast.Attribute) and node.attr == "TimeoutError")
+        )
+        and not _is_the_timeout_tuple(tree, node)
     ]
-    assert bare == [], f"a2f/server.py names the builtin TimeoutError alone on lines {bare}: catch TIMEOUT"
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("import asyncio\nTIMEOUT = (TimeoutError, asyncio.TimeoutError)\n", []),
+        ("try:\n    pass\nexcept TimeoutError:\n    pass\n", [3]),
+        ("import asyncio\ntry:\n    pass\nexcept asyncio.TimeoutError:\n    pass\n", [4]),
+        ("import builtins\ntry:\n    pass\nexcept (builtins.TimeoutError, OSError):\n    pass\n", [4]),
+    ],
+)
+def test_the_guard_sees_a_qualified_timeout_too(source: str, lines: list[int]) -> None:
+    assert _lone_timeouts(source) == lines
 
 
 def test_the_timeout_tuple_holds_asyncio_s_class() -> None:
@@ -35,7 +60,7 @@ def test_the_timeout_tuple_holds_asyncio_s_class() -> None:
     assert TimeoutError in server.TIMEOUT
 
 
-def _is_the_timeout_tuple(tree: ast.Module, name: ast.Name) -> bool:
+def _is_the_timeout_tuple(tree: ast.Module, name: ast.AST) -> bool:
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TIMEOUT" for t in node.targets):
             return any(child is name for child in ast.walk(node.value))
