@@ -199,6 +199,17 @@ def test_upload_consented_needs_covering_record(tmp_path: Path) -> None:
     assert result.data["kind"] == "consented"
 
 
+@pytest.mark.parametrize("release", ["not-a-hash", "ab" * 31, "AB" * 32 + "00"])
+def test_upload_consented_with_a_malformed_release_hash_is_refused_not_a_crash(tmp_path: Path, release: str) -> None:
+    """The caller's sha256 is checked as _consented() checks a stored one: a SourceError (422), never a raw
+    ValidationError (500)."""
+    picture = png(32, 40)
+    with fake_portrait_darkroom(image=picture) as (url, _c, _s):
+        jobs = _jobs(tmp_path / "assets", url)
+        with pytest.raises(SourceError, match="may not be used"):
+            jobs.upload("guide", "c1", picture, kind="consented", subject="A. Person", release_sha256=release)
+
+
 def test_upload_over_size_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from argus_mask import portraits as portraits_mod
     from argus_mask.editor import source as source_mod
