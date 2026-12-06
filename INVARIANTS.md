@@ -43,6 +43,7 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | A LAM archive is unpacked to disk, or past its caps | `test_splat::test_an_archive_that_breaks_a_rule_is_refused`, `::test_size_caps_hold_for_each_member_all_of_them_and_the_count` |
 | A mesh's bound splats are served that don't match it (files, sha256, parts, SPZ length, triangles) | `test_bound_splats::test_splats_that_break_a_rule_refuse_the_face`, `::test_splats_ride_only_a_mesh_and_only_the_build_they_were_bound_to` |
 | Demo clips made by an older engine are deployed | `test_demo::test_the_committed_clips_were_made_by_the_engine_at_head` (re-record with `demo/make_clips.py`) |
+| A vendored file under `demo/vendor/dh/` is edited | `pages.yml` (`sync-shared.mjs --check`) |
 | A demo or docs page runs an inline script the CSP doesn't hash | `test_demo::test_the_page_pastes_the_strip_and_allows_its_import_map_by_hash`, `::test_a_docs_page_is_csp_neutral_and_links_stay_on_site` |
 | A file Blender loads by path imports the package | `must_never::test_what_blender_loads_by_path_imports_nothing_from_the_package` |
 | LAM or VHAP code is copied into the repo | `must_never::test_no_file_carries_a_lam_or_vhap_licence_header`, `::test_no_lam_or_vhap_package_is_in_the_repo_or_imported_outside_the_head_builder` |
