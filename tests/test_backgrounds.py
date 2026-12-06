@@ -605,3 +605,15 @@ def test_none_is_never_a_plate(assets: Path) -> None:
     (assets / "backgrounds" / "rain").rename(assets / "backgrounds" / "none")
     with pytest.raises(PlateError, match="built-in"):
         backgrounds.PlateStore(assets).load("none")
+
+
+@pytest.mark.parametrize("url", ["file:///etc", "ftp://darkroom", "darkroom:8106"])
+def test_darkroom_is_only_ever_asked_over_http(monkeypatch, url: str) -> None:
+    """urllib reads file:// too: a darkroom URL that is not http(s) is refused before anything is opened."""
+    import urllib.request
+
+    opened = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: opened.append(a))
+    with pytest.raises(PlateError, match="not an http"):
+        Darkroom(url)._open("GET", "/health")
+    assert opened == []
