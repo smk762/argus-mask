@@ -7,6 +7,7 @@ import json
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
@@ -17,6 +18,7 @@ from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import (
     GUIDED_DIR,
     RECORD_NAME,
+    SETTLED,
     STEPS,
     Artifact,
     CannotOverrule,
@@ -26,8 +28,10 @@ from argus_mask.editor.guided import (
     GuidedStore,
     NoSuchBuild,
     NotReady,
+    Standing,
     StepResult,
     Tool,
+    Verdict,
 )
 from argus_mask.faces import FaceStore
 from tests.helpers import make_face
@@ -443,6 +447,27 @@ def test_a_build_removed_while_a_file_is_kept_is_not_made_again(tmp_path: Path, 
     with pytest.raises(NoSuchBuild):
         store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
     assert not (tmp_path / GUIDED_DIR / "guide").exists()
+
+
+def test_a_file_in_the_way_of_a_folder_is_refused_in_the_store_s_own_words(tmp_path: Path) -> None:
+    """A build holding file ``c1`` cannot keep ``c1/portrait.png``: a GuidedError, not a raw OSError, and nothing
+    half-written is left behind (put stages its files first)."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    store.keep("guide", "portrait", "c1", b"a file where a folder would go")
+    with pytest.raises(GuidedError, match="c1 is a file in build 'guide', not a folder") as kept:
+        store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
+    assert not isinstance(kept.value, NoSuchBuild)
+    with pytest.raises(GuidedError, match="not a folder"):
+        store.put("guide", result("source"), {"a.png": b"first", "c1/b.png": b"second"})
+    left = sorted(p.name for p in (tmp_path / GUIDED_DIR / "guide").iterdir())
+    assert left == ["build.json", "c1"] and store.load("guide").get("source", "c1") is None
+
+
+def test_settled_is_a_standing_a_step_can_have() -> None:
+    """``overruled`` is a step's standing, never a check's verdict: SETTLED is typed by and drawn from Standing."""
+    assert SETTLED.issubset(get_args(Standing))
+    assert "overruled" not in get_args(Verdict) and "overruled" in get_args(Standing)
 
 
 @pytest.mark.parametrize("build_id", ["../guide", "Guide", ".guided", "a/b", "", "x" * 65])

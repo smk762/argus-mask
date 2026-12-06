@@ -106,8 +106,11 @@ STEPS: dict[str, Step] = {
 }
 
 Verdict = Literal["passed", "advisory", "refused", "failed", "not_checked"]
+# Where a step stands (GuidedBuild.status): its checks' worst verdict, or "overruled" (every advisory was), or the
+# record's own "missing" and "stale". A check's Verdict is never "overruled"; a step's standing can be.
+Standing = Literal["passed", "overruled", "advisory", "refused", "failed", "not_checked", "missing", "stale"]
 # What a later step may run on. Anything else blocks it.
-SETTLED: frozenset[str] = frozenset({"passed", "overruled"})
+SETTLED: frozenset[Standing] = frozenset({"passed", "overruled"})
 
 Finite = Annotated[float, Field(allow_inf_nan=False)]  # a score is a number: no face found is a check, not inf
 
@@ -233,7 +236,7 @@ class StepResult(BaseModel):
         return self
 
     @property
-    def standing(self) -> str:
+    def standing(self) -> Standing:
         """Where the result stands by its own checks: the worst of them. Staleness is the record's to say."""
         if any(c.verdict == "failed" for c in self.checks):
             return "failed"
@@ -310,7 +313,7 @@ class GuidedBuild(_Record):
                 return True
         return False
 
-    def status(self, step: str, candidate: str | None = None) -> str:
+    def status(self, step: str, candidate: str | None = None) -> Standing:
         """``missing``, ``stale``, or the result's own standing."""
         found = self.get(step, candidate)
         if found is None:
@@ -635,6 +638,11 @@ class GuidedStore:
                 folder.mkdir(exist_ok=True)
         except FileNotFoundError as exc:
             raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
+        except (FileExistsError, NotADirectoryError) as exc:
+            rel = folder.relative_to(self.directory(build_id).resolve())
+            raise GuidedError(
+                f"{rel} is a file in build {build_id!r}, not a folder: keep this file under another path"
+            ) from exc
 
     @staticmethod
     def _write(directory: Path, record: GuidedBuild) -> None:
