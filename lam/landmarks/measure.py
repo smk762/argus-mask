@@ -23,7 +23,6 @@ The output is `embedding.json` (`embedding.py` turns it into LAM's `.npy`).
 from __future__ import annotations
 
 import math
-import pickle
 import sys
 from pathlib import Path
 
@@ -34,6 +33,7 @@ from pytorch3d.ops import knn_points
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import flame_core  # noqa: E402
+import preflight  # noqa: E402
 from ibug68 import MEDIAPIPE_68  # noqa: E402
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -57,8 +57,7 @@ class Flame:
     """FLAME 2023 Open: template, components, skinning; forward with identity, expression and jaw."""
 
     def __init__(self, path: str):
-        with open(path, "rb") as fh:
-            m = flame_core.Struct(**pickle.load(fh, encoding="latin1"))
+        m = flame_core.Struct(**preflight.load_flame_open(path))  # sha256-checked before it is unpickled
         t = lambda a, dt=DT: flame_core.to_tensor(flame_core.to_np(a, np.float64), dt).to(DEVICE)  # noqa: E731
         self.template = t(m.v_template)
         self.faces = t(m.f, torch.long)

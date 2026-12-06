@@ -83,6 +83,36 @@ def test_the_preflight_refuses_a_flame_model_that_is_not_flame_open(lam, tmp_pat
     assert any("is missing" in r for r in preflight.problems(tmp_path))
 
 
+class _Planted:
+    """A pickle that runs code as it loads: what an unchecked FLAME file could hold."""
+
+    def __init__(self, marker: Path) -> None:
+        self.marker = marker
+
+    def __reduce__(self):  # noqa: ANN204
+        return (Path.write_text, (self.marker, "ran"))
+
+
+def test_only_flame_open_itself_is_ever_unpickled(lam, tmp_path) -> None:
+    """landmarks/measure.py loads FLAME through load_flame_open: a file whose sha256 is not FLAME 2023 Open's is
+    refused before pickle sees it, so nothing in it runs."""
+    import pickle  # noqa: PLC0415
+
+    import preflight  # noqa: PLC0415
+
+    marker = tmp_path / "ran"
+    planted = tmp_path / "flame2023.pkl"
+    planted.write_bytes(pickle.dumps({"v_template": _Planted(marker)}))
+    with pytest.raises(ValueError, match="is not FLAME 2023 Open"):
+        preflight.load_flame_open(planted)
+    assert not marker.exists()
+    model = tmp_path / "flame.pkl"
+    model.write_bytes(pickle.dumps({"v_template": [[0.0, 0.0, 0.0]]}, protocol=2))
+    digest = hashlib.sha256(model.read_bytes()).hexdigest()
+    assert preflight.load_flame_open(model, flame_sha256=digest) == {"v_template": [[0.0, 0.0, 0.0]]}
+    assert "pickle.load" not in (LAM / "landmarks" / "measure.py").read_text(encoding="utf-8")
+
+
 def _shifted(path: Path) -> None:
     from landmarks import embedding  # noqa: PLC0415
 
