@@ -130,6 +130,24 @@ def test_a_personal_voice_records_where_it_came_from_and_is_not_cleared(voices_p
         assert made.json()["source"] == {"kind": "personal", "origin": "a game character", "cleared": False}
 
 
+def test_each_generated_clip_keeps_what_made_it(voices_page) -> None:
+    """Candidates from different speakers or descriptions: the record keeps each clip's own generator, beside the
+    voice's one-line generator, so the provenance matches what produced each clip's audio."""
+    with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, _), voices_page(tts) as c:
+        a, b = check(c, speechlike())["sha"], check(c, speechlike(f0=180.0))["sha"]
+        clips = [
+            {"sha": a, "name": "candidate-1.wav", "transcript": TEXT, "generated": True, "generator": "tts speaker 3"},
+            {"sha": b, "name": "candidate-2.wav", "transcript": TEXT, "generated": True, "generator": "tts speaker 9"},
+        ]
+        source = {"kind": "generated", "confirmed": True, "generator": "tts speaker 3"}
+        made = c.post("/voice/create", json=make_body(a, clips=clips, source=source))
+        assert made.status_code == 200, made.text
+        assert [clip.get("generator") for clip in made.json()["clips"]] == ["tts speaker 3", "tts speaker 9"]
+        own = c.post("/voice/create", json=make_body(a, id="mine", clips=[{"sha": a, "transcript": TEXT}]))
+        assert own.status_code == 200, own.text
+        assert "generator" not in own.json()["clips"][0]
+
+
 def test_a_voice_is_made_recorded_tried_and_deleted(voices_page, tmp_path) -> None:
     clones = {"clones": [{"companion_id": "inara-nobility", "name": "Inara"}]}
     write_consent(tmp_path / "assets")

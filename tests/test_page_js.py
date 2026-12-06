@@ -1336,6 +1336,28 @@ console.log(JSON.stringify({{ lost, errors, ended: {{ state: job.state, buttons:
     }
 
 
+def test_making_a_voice_sends_each_generated_candidate_s_generator() -> None:
+    """The record keeps what made each generated clip only if the page sends it (and sends none for a recorded one)."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const sent = [];
+const post = async (url, body) => {{ sent.push(body); return {{ id: body.id, check: {{ speech_seconds: 1, verdict: 'good' }} }}; }};
+const refresh = async () => {{}};
+const source = () => ({{ kind: 'generated' }});
+const clips = [
+  {{ sha: 'a', name: 'candidate-1.wav', transcript: 't', generated: true, generator: 'http://tts speaker 3', use: true, report: {{}} }},
+  {{ sha: 'b', name: 'me.wav', transcript: 't', generated: false, use: true, report: {{}} }},
+];
+{_function(source, "async function make(")}
+$('v-id').value = 'v';
+await make();
+console.log(JSON.stringify(sent[0].clips.map((c) => c.generator ?? null)));
+""")
+    assert out == ["http://tts speaker 3", None]
+
+
 def _command_line(text: str, file_name: str) -> list[str]:
     source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
     return _node(f"""

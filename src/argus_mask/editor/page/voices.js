@@ -258,7 +258,9 @@ async function make() {
   try {
     const done = await post('/voice/create', {
       id: $('v-id').value, name: $('v-name').value.trim(), delivery: $('v-delivery').value, source: source(),
-      clips: used.map((c) => ({ sha: c.sha, name: c.name, transcript: c.transcript, generated: Boolean(c.generated) })),
+      // A generated candidate says what made it, so the record keeps each clip's own generator.
+      clips: used.map((c) => ({ sha: c.sha, name: c.name, transcript: c.transcript, generated: Boolean(c.generated),
+        ...(c.generated && c.generator ? { generator: c.generator } : {}) })),
     });
     $('v-note').textContent = `Made ${done.id}: ${done.check.speech_seconds}s of speech, ${done.check.verdict}. Try it on the left, or pick it on the Broadcast page.`;
     await refresh();
