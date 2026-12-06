@@ -78,6 +78,8 @@ class RestJob:
     asked: float = field(default_factory=time.monotonic)
     ended: float | None = None
     task: asyncio.Task | None = None
+    # The work files the result names, by path: put in place by the store's put, with the record, never before.
+    files: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     @property
     def live(self) -> bool:
@@ -170,7 +172,7 @@ class RestFits:
             async with self._one:
                 job.state, job.stage = "running", "fitting"
                 result = await self._fit(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result)
+                kept = await asyncio.to_thread(self.store.put, job.build_id, result, job.files)
             job.status = kept.standing
             if kept.standing == "passed":
                 job.state, job.stage = "done", "done"
@@ -385,18 +387,14 @@ class RestFits:
                 if isinstance(value, (int, float)) and math.isfinite(value):
                     scores[name] = float(value)
             kept = f"candidates/{job.candidate}/rest.json"
-            outputs.append(self.store.keep(job.build_id, "rest", kept, out.read_bytes()))
+            job.files[kept] = out.read_bytes()
+            outputs.append(self.store.artifact("rest", kept, job.files[kept]))
             for label in ("warm", "fit"):
                 shot = out.with_suffix(f".{label}.png")
                 if shot.is_file():
-                    outputs.append(
-                        self.store.keep(
-                            job.build_id,
-                            f"rest-{label}",
-                            f"candidates/{job.candidate}/rest.{label}.png",
-                            shot.read_bytes(),
-                        )
-                    )
+                    file = f"candidates/{job.candidate}/rest.{label}.png"
+                    job.files[file] = shot.read_bytes()
+                    outputs.append(self.store.artifact(f"rest-{label}", file, job.files[file]))
             checks.append(Check(name="rest", verdict="passed"))
         return StepResult(
             step="rest",

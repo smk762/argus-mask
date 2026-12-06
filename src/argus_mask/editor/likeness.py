@@ -63,6 +63,8 @@ class LikenessJob:
     asked: float = field(default_factory=time.monotonic)
     ended: float | None = None
     task: asyncio.Task | None = None
+    # The work files the result names, by path: put in place by the store's put, with the record, never before.
+    files: dict[str, bytes] = field(default_factory=dict, repr=False)
 
     @property
     def live(self) -> bool:
@@ -155,7 +157,7 @@ class LikenessJobs:
             async with self._one:
                 job.state, job.stage = "running", "scoring"
                 result = await self._score(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result)
+                kept = await asyncio.to_thread(self.store.put, job.build_id, result, job.files)
             job.status = kept.standing
             if kept.standing == "passed":
                 job.state, job.stage = "done", "done"
@@ -394,7 +396,8 @@ class LikenessJobs:
             if shape := raw.get("shape"):
                 data["shape"] = shape
             kept = f"candidates/{job.candidate}/likeness.json"
-            outputs.append(self.store.keep(job.build_id, "likeness", kept, out.read_bytes()))
+            job.files[kept] = out.read_bytes()
+            outputs.append(self.store.artifact("likeness", kept, job.files[kept]))
             checks.append(Check(name="likeness", verdict="passed"))
         return StepResult(
             step="likeness",
