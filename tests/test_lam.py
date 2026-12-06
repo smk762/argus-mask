@@ -406,6 +406,25 @@ def test_a_portrait_darkroom_did_not_pass_or_made_with_a_lora_is_not_a_cleared_s
         sys.modules.pop("portraits", None)
 
 
+def test_a_bare_data_line_after_the_record_does_not_lose_it(lam) -> None:
+    """A keepalive or terminator (``data:`` with nothing after it) is no event: the record before it stands."""
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    stream = [b'data: {"record": {"id": "r1"}}\n', b"data:\n", b"data:   \n", b"\n"]
+    assert portraits.last_event(stream) == {"record": {"id": "r1"}}
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://darkroom", "localhost:8106"])
+def test_portraits_hand_urllib_only_darkroom_s_http_url(lam, url: str) -> None:
+    import argparse  # noqa: PLC0415
+
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    with pytest.raises(argparse.ArgumentTypeError, match="http"):
+        portraits.generate(url, "a prompt", 1, 64, 64, "default")
+    assert portraits.darkroom_base("HTTPS://darkroom:8106/") == "HTTPS://darkroom:8106"
+
+
 def test_every_portrait_style_frames_the_subject_square_on_and_neutral(lam) -> None:
     """Each --style (#151) is a text prompt around the subject, asking for what LAM needs: square on, neutral, lit flat."""
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
