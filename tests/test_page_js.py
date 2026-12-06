@@ -1395,3 +1395,18 @@ def test_the_copied_say_and_push_commands_keep_text_and_file_starting_with_a_das
     push = shlex.split(push_line)
     params = commands["push"].make_context("push", push[2:]).params
     assert (str(params["audio"]), params["face_id"]) == ("-take.wav", "holly")
+
+
+def test_the_viewer_s_backdrop_warning_keeps_a_scene_name_out_of_its_format_string() -> None:
+    """A scene named with %c or %s is shown as text: console.warn's first argument is a constant."""
+    source = (Path(__file__).resolve().parent.parent / "src" / "argus_mask" / "viewer" / "viewer.js").read_text(
+        encoding="utf-8"
+    )
+    out = _node(f"""
+const SCENE = '%c%s evil'; const ASKED_SCENE = null; const state = {{}};
+const warned = []; console.warn = (...args) => warned.push(args);
+{_function(source, "async function showScene(")}
+await showScene(async () => {{ throw new Error('gone'); }});
+console.log(JSON.stringify(warned[0]));
+""")
+    assert "%c" not in out[0] and out[1:] == ["%c%s evil", "gone"]
