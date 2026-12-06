@@ -384,6 +384,9 @@ class Withdrawal:
     voices_removed: list[str] = field(default_factory=list)
     voices_failed: dict[str, str] = field(default_factory=dict)  # voice id -> why it is still here
     faces_trashed: list[str] = field(default_factory=list)
+    # A voice.json or manifest.json that could not be read: whether it was made under this release cannot be told,
+    # so it is neither removed nor passed over in silence (folder -> why).
+    unreadable: dict[str, str] = field(default_factory=dict)
 
 
 def _trash(folder: Path, bin_: Path, stamp: str) -> None:
@@ -420,7 +423,8 @@ def withdraw(
     for path in sorted(voices.glob("*/voice.json")) if voices.is_dir() else []:
         try:
             voice = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            done.unreadable[str(path.parent)] = f"voice.json could not be read ({exc})"
             continue
         source = voice.get("source") if isinstance(voice, dict) else None
         if not isinstance(source, dict) or source.get("release_sha256") != record.release_sha256:
@@ -443,7 +447,8 @@ def withdraw(
             continue
         try:
             manifest = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            done.unreadable[str(path.parent)] = f"manifest.json could not be read ({exc})"
             continue
         provenance = manifest.get("provenance") if isinstance(manifest, dict) else None
         if isinstance(provenance, dict) and provenance.get("release_sha256") == record.release_sha256:
