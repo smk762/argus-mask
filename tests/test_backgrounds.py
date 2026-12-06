@@ -617,3 +617,20 @@ def test_darkroom_is_only_ever_asked_over_http(monkeypatch, url: str) -> None:
     with pytest.raises(PlateError, match="not an http"):
         Darkroom(url)._open("GET", "/health")
     assert opened == []
+
+
+@pytest.mark.parametrize("call", ["image", "record", "make_depth", "depth"])
+def test_a_record_id_stays_one_path_segment(call: str) -> None:
+    """A record id with ``/``, ``..`` or ``?`` in it is escaped: it cannot reach another darkroom route or add a query."""
+    seen: list[tuple[bytes, bytes]] = []
+    app = FastAPI()
+
+    @app.api_route("/{rest:path}", methods=["GET", "POST"])
+    def anything(request: Request, rest: str):
+        seen.append((request.scope["raw_path"], request.scope["query_string"]))
+        return JSONResponse({})
+
+    with live_server(app) as url:
+        getattr(Darkroom(url), call)("../records?outcome=blocked")
+    route = {"image": "image", "record": "record", "make_depth": "depth", "depth": "depth"}[call]
+    assert seen == [(f"/{route}/..%2Frecords%3Foutcome%3Dblocked".encode(), b"")]

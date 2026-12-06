@@ -78,13 +78,14 @@ def load_flame_open(path: str | Path, flame_sha256: str = FLAME_OPEN_SHA256) -> 
     """FLAME 2023 Open's model dict. The model ships only as a pickle, and unpickling runs whatever the file names,
     so only the file whose sha256 we checked is unpickled: anything else is refused unread."""
     path = Path(path)
-    if (digest := _sha256(path)) != flame_sha256:
+    # Read once and unpickle the bytes that were hashed: reopening by path would let a file swapped in between run.
+    data = path.read_bytes()
+    if (digest := hashlib.sha256(data).hexdigest()) != flame_sha256:
         raise ValueError(
             f"{path.name} is not FLAME 2023 Open (sha256 {digest[:12]}…): download flame2023_Open.pkl from "
             "flame.is.tue.mpg.de and pass that"
         )
-    with path.open("rb") as fh:
-        return pickle.load(fh, encoding="latin1")  # noqa: S301 - the one file whose sha256 is checked above
+    return pickle.loads(data, encoding="latin1")  # noqa: S301 - the very bytes whose sha256 is checked above
 
 def problems(root: Path = Path(), flame_sha256: str = FLAME_OPEN_SHA256) -> list[str]:
     """Why a head must not be made from the checkout at *root*: empty when every file is the one we checked."""
