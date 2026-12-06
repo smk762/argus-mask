@@ -774,6 +774,53 @@ def test_refine_ply_round_trip_keeps_count_order_and_floats(lam) -> None:
     assert all(np.array_equal(rg.read_ply(again)[1][n], attrs2[n]) for n in names2)
 
 
+def test_refine_aims_so_the_head_s_bounding_sphere_fits_the_frame(lam) -> None:
+    """A sphere of radius r subtends asin(r / d): the camera stands at FRAME_MARGIN * r / sin(fov/2), never closer
+    (tan(fov/2) would put the sphere's edge past the frame before the margin)."""
+    import math  # noqa: PLC0415
+
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    turns = np.linspace(0, 2 * np.pi, 64, endpoint=False)
+    centre, r = np.array([0.1, -0.2, 0.3]), 0.12
+    ring = np.stack([np.cos(turns), np.sin(turns), np.zeros_like(turns)], axis=1) * r + centre
+    attrs = {"x": ring[:, 0], "y": ring[:, 1], "z": ring[:, 2]}
+    got, distance = rg._aim_from_attrs(attrs)
+    assert np.allclose(got, centre, atol=1e-6)
+    half_fov = math.radians(rg.FOV_DEG) / 2
+    assert math.isclose(distance, rg.FRAME_MARGIN * r / math.sin(half_fov), rel_tol=1e-6)
+    assert math.asin(r / distance) <= half_fov
+
+
+def test_refine_reads_a_portrait_upright_whatever_its_exif_orientation(lam, tmp_path) -> None:
+    """Phones store the pixels sideways with an orientation flag: the refine compares against the face as shown."""
+    import refine_gaussians as rg  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    stored = Image.new("RGB", (40, 20), (0, 0, 255))
+    stored.paste((255, 0, 0), (0, 0, 40, 10))  # red on top as stored
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: rotate 90° clockwise to show
+    path = tmp_path / "portrait.jpg"
+    stored.save(path, exif=exif, quality=95)
+    pixels = rg.portrait_pixels(path, 16)
+    assert pixels.shape == (16, 16, 3) and pixels.dtype == np.float32
+    right, left = pixels[8, 13], pixels[8, 2]
+    assert right[0] > 0.8 > right[2] and left[2] > 0.8 > left[0], "the top as stored is the right as shown"
+
+
+def test_refine_colour_gradient_flows_past_the_clamp(lam) -> None:
+    """A Gaussian whose colour is past 0..1 still gets a gradient (a hard clamp's is zero), and the raster sees 0..1."""
+    torch = torch_or_skip()
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    f_dc = torch.tensor([[5.0, -5.0, 0.0]], requires_grad=True)
+    shown = rg.shown_colours(f_dc)
+    assert shown.min() >= 0 and shown.max() <= 1
+    shown.sum().backward()
+    assert torch.all(f_dc.grad != 0)
+
+
 def test_refine_pull_and_zero_steps_leave_attrs_alone(lam) -> None:
     """#173: infinite pull / zero motion keeps LAM's attributes (numpy helpers, no CUDA)."""
     import refine_gaussians as rg  # noqa: PLC0415
