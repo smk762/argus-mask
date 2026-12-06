@@ -26,6 +26,7 @@ Rules no check fully covers yet. Give a rule a check, then move its row to INVAR
 | Must never happen | Enforced by |
 |---|---|
 | The viewer reads `Math.random` or the clock in record mode | **Partial**: `test_record::test_a_real_head_records_the_same_twice`, local only (needs `assets/stock-01` and a browser; skipped in CI). Run it after touching `look.js` or the viewer |
+| The disclosure label is hidden on screen by `?hud` or kiosk | **Partial**: the source's shape in CI (`must_never::test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches`, INVARIANTS.md); the label as drawn only by `must_never::test_a_consented_face_is_labelled_with_the_hud_off`, local only (needs a browser: the record extra). Run it after touching the viewer's HUD or kiosk |
 | A version is hand-edited | Structural: `hatch-vcs` writes `_version.py` (gitignored) from the tag |
 
 ## Layout
