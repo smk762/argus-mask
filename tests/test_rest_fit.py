@@ -233,3 +233,15 @@ async def test_asking_for_a_fit_hashes_nothing_on_the_event_loop(rig: Rig, monke
     job = await finished(rig.fits().start("guide", "c1"))
     assert on_loop and not any(on_loop)
     assert job.state == "failed" and "changed since it was recorded" in job.error
+
+
+async def test_a_head_changed_after_it_was_hashed_is_not_fitted(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The head changes between the job's hash and the copy it serves: the copy is checked, and nothing is fitted."""
+    from argus_mask.editor import scripts
+
+    rig.built()
+    monkeypatch.setattr(scripts.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
+    job, found = await fit(rig)
+    assert job.state == "failed" and "head changed" in job.error
+    assert not list(rig.fake.iterdir())  # the fit script never ran
+    assert found is None or found.standing == "failed"

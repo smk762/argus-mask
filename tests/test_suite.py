@@ -295,6 +295,7 @@ def test_the_legacy_variable_check_sees_every_spelling(environment: dict | list,
 def test_no_test_skips_for_want_of_yaml() -> None:
     """PyYAML comes with argus-cortex[yaml], which mask requires: a test that skips without it (the compose
     contract checks, say) would report green while checking nothing, so none may."""
-    needle = "importorskip(" + '"yaml")'  # split, so this file does not name it
-    skipping = [p.name for p in sorted(REPO.joinpath("tests").glob("*.py")) if needle in p.read_text()]
+    needle = re.compile("importorskip" + r"""\(\s*["']yaml["']""")  # split, so this file does not match it
+    tests = REPO.joinpath("tests")
+    skipping = [str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if needle.search(p.read_text())]
     assert skipping == [], f"import yaml instead in {skipping}"

@@ -4,6 +4,7 @@ import asyncio
 import json
 import struct
 
+import anyio
 import numpy as np
 import pytest
 from starlette.testclient import TestClient
@@ -34,11 +35,27 @@ def pcm(seconds: float = 0.5) -> bytes:
     return tone(seconds).astype("<f4").tobytes()
 
 
+def receive(viewer, seconds: float = 10.0) -> dict:
+    """The viewer socket's next message, or a failure after *seconds*: a server that stops sending fails the test
+    rather than hanging the suite. A stand-in with no portal is asked directly."""
+    if not hasattr(viewer, "portal"):
+        return viewer.receive()
+
+    async def next_message() -> dict:
+        with anyio.fail_after(seconds):
+            return await viewer._send_rx.receive()
+
+    try:
+        return viewer.portal.call(next_message)
+    except TimeoutError:
+        raise AssertionError(f"the viewer socket sent nothing for {seconds:g} s") from None
+
+
 def drain(viewer) -> tuple[list[dict], list[bytes]]:
     """Read a viewer socket up to the end message: its JSON messages, and its audio chunks."""
     notes, audio = [], []
     while True:
-        message = viewer.receive()
+        message = receive(viewer)
         if message.get("bytes") is not None:
             audio.append(message["bytes"])
             continue
@@ -165,7 +182,7 @@ def until_frame(viewer, seq: int) -> None:
     """Read a viewer socket until it has had frame *seq*: the server has made every frame up to it."""
     last = -1
     while True:
-        message = viewer.receive()
+        message = receive(viewer)
         if message.get("type") in ("websocket.close", "websocket.disconnect"):
             raise AssertionError(f"viewer socket closed before frame {seq} (last seq {last})")
         if message.get("text") is not None:
@@ -218,7 +235,9 @@ def test_two_viewers_see_the_same_motion(client) -> None:
         source.send_bytes(pcm(0.5))
         source.send_text(json.dumps({"type": "end"}))
         source.receive_json()
-        assert drain(one) == drain(two)
+        notes, audio = drain(one)
+        assert [n for n in notes if n["type"] == "frame"] and audio, "the viewers were sent no motion"
+        assert drain(two) == (notes, audio)
 
 
 def test_a_source_that_just_disconnects_still_ends_the_stream(client) -> None:
@@ -373,7 +392,7 @@ def test_audio_is_held_until_the_frames_for_it_exist(assets) -> None:
         covered_ms = 0.0
         chunks = 0
         while True:
-            message = viewer.receive()
+            message = receive(viewer)
             if message.get("bytes") is not None:
                 chunks += 1
                 start_ms = struct.unpack_from("<d", message["bytes"])[0]

@@ -448,11 +448,16 @@ LOCKS = 64
 
 def _hold(path: Path, before: Path) -> None:
     """Keep what is at *path* under *before* too, with *path* never missing meanwhile: a link, or a copy where the
-    filesystem has no links."""
+    filesystem has no links. A link is safe because a build's files are only ever replaced by rename, never written
+    in place. Something already at *before* is never overwritten: that is an error, not a reason to copy."""
     try:
         os.link(path, before)
+    except FileExistsError:
+        raise
     except OSError:
-        shutil.copy2(path, before)
+        with path.open("rb") as src, before.open("xb") as out:  # "x": refuse, as the link did, rather than overwrite
+            shutil.copyfileobj(src, out)
+        shutil.copystat(path, before)
 
 
 def _write_synced(path: Path, data: bytes) -> None:
@@ -568,6 +573,7 @@ class GuidedStore:
         record that names them."""
         staged: list[tuple[Path, Path]] = []
         held: list[tuple[Path, Path | None]] = []  # each file put in place, and where the one it replaced is held
+        committed = threading.Event()  # set once the record that names the new files has been renamed into place
         try:
             for file, data in (files or {}).items():
                 path = self.path(build_id, file)
@@ -587,8 +593,10 @@ class GuidedStore:
                         os.replace(tmp, path)
                     for folder in {path.parent for _, path in staged}:
                         _sync_dir(folder)  # the files are in place on disk before the record that names them
-                    self._write(self.directory(build_id), record)
+                    self._write(self.directory(build_id), record, replaced=committed.set)
                 except BaseException as exc:
+                    if committed.is_set():
+                        raise  # the record naming the new files is in place: they stay, only the sync is in doubt
                     stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
                     for path, before in reversed(held):
                         try:
@@ -713,11 +721,15 @@ class GuidedStore:
             ) from exc
 
     @staticmethod
-    def _write(directory: Path, record: GuidedBuild) -> None:
+    def _write(directory: Path, record: GuidedBuild, replaced: Callable[[], object] | None = None) -> None:
+        """Write *record* whole under another name and rename it into place; *replaced* is called once the rename has
+        happened, so a caller knows the record is committed even if the folder sync after it fails."""
         tmp = directory / f".{RECORD_NAME}.{uuid.uuid4().hex}.part"
         try:
             _write_synced(tmp, (record.model_dump_json(indent=2) + "\n").encode("utf-8"))
             os.replace(tmp, directory / RECORD_NAME)
+            if replaced is not None:
+                replaced()
             _sync_dir(directory)
         finally:
             tmp.unlink(missing_ok=True)

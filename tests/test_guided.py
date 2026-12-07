@@ -787,7 +787,9 @@ def test_a_result_that_cannot_be_kept_leaves_the_files_as_they_were(
     second = result("source", outputs=[store.artifact(Path(f).stem, f, d) for f, d in new.items()])
     with monkeypatch.context() as patch:
         if fails == "record":
-            patch.setattr(store, "_write", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+            patch.setattr(
+                store, "_write", lambda *_, **__: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+            )
         else:
             replace = os.replace
 
@@ -830,10 +832,60 @@ def test_an_original_that_cannot_be_put_back_is_kept_and_named(tmp_path: Path, m
         replace(src, dst)
 
     with monkeypatch.context() as patch:
-        patch.setattr(store, "_write", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        patch.setattr(store, "_write", lambda *_, **__: (_ for _ in ()).throw(OSError(28, "No space left on device")))
         patch.setattr(guided.os, "replace", stuck)
         with pytest.raises(GuidedError, match="could not be put back") as caught:
             store.put("guide", second, new)
     held = list((store.root / "guide" / "candidates" / "c1").glob(".portrait.png.*.was"))
     assert len(held) == 1 and held[0].read_bytes() == b"old portrait"
     assert str(held[0]) in str(caught.value)
+
+
+def test_a_failure_after_the_record_is_committed_does_not_roll_the_files_back(tmp_path: Path, monkeypatch) -> None:
+    """Once the record naming the new files is renamed into place, they stay: a failure after that (the folder sync)
+    must not put the old files back under a record that names the new ones."""
+    from argus_mask.editor import guided
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait"}
+    second = result("source", outputs=[store.artifact("portrait", f, d) for f, d in new.items()])
+    home = store.directory("guide")
+    synced = guided._sync_dir
+
+    def fails_on_the_record(directory: Path) -> None:
+        if Path(directory) == home:
+            raise RuntimeError("the disk went away after the rename")
+        synced(directory)
+
+    monkeypatch.setattr(guided, "_sync_dir", fails_on_the_record)
+    with pytest.raises(RuntimeError, match="after the rename"):
+        store.put("guide", second, new)
+    monkeypatch.undo()
+    for art in store.load("guide").get("source", "c1").outputs:  # the record and the files agree
+        assert hashlib.sha256(store.path("guide", art.file).read_bytes()).hexdigest() == art.sha256
+    assert store.path("guide", "candidates/c1/portrait.png").read_bytes() == b"new portrait"
+    assert not list(home.rglob("*.was"))  # nothing held is left behind
+
+
+@pytest.mark.parametrize("links", [True, False], ids=["link", "copy"])
+def test_holding_a_file_never_overwrites_what_is_already_at_the_backup_name(tmp_path: Path, monkeypatch, links) -> None:
+    import errno
+    import os
+
+    from argus_mask.editor import guided
+
+    path, before = tmp_path / "portrait.png", tmp_path / ".portrait.png.x.was"
+    path.write_bytes(b"current")
+    before.write_bytes(b"someone else's")
+    if not links:  # a filesystem with no hard links: the copy must refuse too
+        monkeypatch.setattr(guided.os, "link", lambda *_: (_ for _ in ()).throw(OSError(errno.EPERM, "no links")))
+    with pytest.raises(FileExistsError):
+        guided._hold(path, before)
+    assert before.read_bytes() == b"someone else's" and path.read_bytes() == b"current"
+    before.unlink()
+    guided._hold(path, before)
+    assert before.read_bytes() == b"current"
+    assert os.path.samefile(path, before) is links

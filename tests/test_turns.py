@@ -163,7 +163,7 @@ async def test_a_head_changed_after_it_was_hashed_is_not_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The head changes between the job's hash and the copy it serves: the copy is checked, and nothing is measured."""
-    from argus_mask.editor import turns
+    from argus_mask.editor import scripts
 
     store = GuidedStore(tmp_path / "assets")
     _seed_build(store)
@@ -177,7 +177,7 @@ async def test_a_head_changed_after_it_was_hashed_is_not_measured(
         return {}
 
     monkeypatch.setattr(jobs, "_script", never)
-    monkeypatch.setattr(turns.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
+    monkeypatch.setattr(scripts.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
     job = jobs.start("guide", "c1")
     await settle(job)
     assert job.state == "failed" and "head changed" in job.error
@@ -185,11 +185,12 @@ async def test_a_head_changed_after_it_was_hashed_is_not_measured(
 
 
 def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
-    """The script was asked for one threshold: the report uses it even when the script's output leaves it out, and a
-    script that says it measured at another is refused rather than judged against the wrong one."""
+    """The script was asked for one threshold: a report that says it measured at another, or does not say, is refused
+    rather than judged against a threshold nobody asked for."""
     pose = {"label": "left", "yaw": 30, "pitch": 0, "gap": 0.2, "region": "temple"}
     raw = {"poses": [pose], "limits": {}}
-    assert report_from(raw, 0.25).threshold == 0.25  # not DEFAULT_GAP (0.18), at which a 0.2 gap would fail
+    with pytest.raises(TurnsError, match="did not say"):
+        report_from(raw, 0.25)
     assert report_from({**raw, "threshold": 0.25}, 0.25).threshold == 0.25
     with pytest.raises(TurnsError, match="threshold 0.18"):
         report_from({**raw, "threshold": 0.18}, 0.25)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import shutil
 import signal
 import socket
 import threading
@@ -18,10 +19,20 @@ from pathlib import Path
 import uvicorn
 
 from argus_mask.config import Settings
+from argus_mask.editor.guided import Artifact, GuidedError
+from argus_mask.faces import sha256_file
 from argus_mask.server.app import create_app
 
 START_S = 15.0
 JOIN_S = 5.0
+
+
+def copy_head(head: Artifact, path: Path, model: Path, candidate: str) -> None:
+    """Copy the build's head to where a job serves it, and check the copy: the head measured is the one recorded,
+    even if the build's file changed after the job hashed it."""
+    shutil.copyfile(path, model)
+    if sha256_file(model) != head.sha256:
+        raise GuidedError(f"{candidate}'s head changed since its build was recorded: build it again, then retry")
 
 
 def browsers_env() -> dict[str, str]:
