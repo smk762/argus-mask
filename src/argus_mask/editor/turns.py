@@ -23,7 +23,7 @@ from argus_cortex import utc_now
 
 from argus_mask.config import TurnsSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
-from argus_mask.editor.scripts import HeadServer, browsers_env, run_script
+from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Limits, Provenance, is_face_id
 from argus_mask.turns import DEFAULT_GAP, PoseScore, TurnReport, measure_limits, synthetic_pose
@@ -194,7 +194,7 @@ class TurnsJobs:
         try:
             face_dir.mkdir(parents=True)
             model = face_dir / f"{FACE}.zip"
-            await asyncio.to_thread(self._serve_copy, head_art, head_path, model, job.candidate)
+            await asyncio.to_thread(copy_head, head_art, head_path, model, job.candidate)
             manifest = build_manifest(
                 model,
                 face_id=FACE,
@@ -278,14 +278,6 @@ class TurnsJobs:
             finished=self.clock(),
         )
 
-    @staticmethod
-    def _serve_copy(head: Artifact, path: Path, model: Path, candidate: str) -> None:
-        """Copy the head to where it is served, and check the copy: the one measured is the one recorded, even if the
-        build's file changed after :meth:`_inputs` hashed it."""
-        shutil.copyfile(path, model)
-        if sha256_file(model) != head.sha256:
-            raise GuidedError(f"{candidate}'s head changed since its build was recorded: build it again, then retry")
-
     def _inputs(self, record: Any, build_id: str, candidate: str, *, verify: bool = True) -> tuple[Artifact, Path]:
         build = record.get("build", candidate)
         head = next((a for a in (build.outputs if build else []) if a.name == HEAD and a.file), None)
@@ -337,8 +329,13 @@ def _degrees(limit: float | None) -> str:
 
 def report_from(raw: dict, threshold: float) -> TurnReport:
     """measure_turns.py's output as a report judged at *threshold*, the one it was asked to use. A script that says
-    it measured at another is refused: its limits and the hairline advisory would answer a question nobody asked."""
-    said = raw.get("threshold", threshold)
+    it measured at another, or does not say, is refused: its limits and the hairline advisory would answer a question
+    nobody asked."""
+    if "threshold" not in raw:
+        raise TurnsError(
+            "the turns script did not say which threshold it measured at: update measure_turns.py, then retry"
+        )
+    said = raw["threshold"]
     if not isinstance(said, (int, float)) or not math.isclose(float(said), threshold):
         raise TurnsError(f"the turns script measured at threshold {said!r}, not the configured {threshold:g}")
     return TurnReport(

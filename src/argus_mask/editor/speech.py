@@ -23,7 +23,7 @@ from argus_cortex import utc_now
 
 from argus_mask.config import SpeechSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
-from argus_mask.editor.scripts import HeadServer, browsers_env, run_script
+from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
 from argus_mask.speech_eval import (
@@ -212,7 +212,7 @@ class SpeechJobs:
         try:
             face_dir.mkdir(parents=True)
             model = face_dir / f"{FACE}.zip"
-            shutil.copyfile(head_path, model)
+            await asyncio.to_thread(copy_head, head_art, head_path, model, job.candidate)
             manifest = build_manifest(
                 model,
                 face_id=FACE,

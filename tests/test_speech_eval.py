@@ -261,3 +261,29 @@ async def test_asking_for_speech_hashes_nothing_on_the_event_loop(
     store.path("guide", "candidates/c1/head.zip").unlink()
     with pytest.raises(GuidedError, match="not where its build kept it"):
         jobs.start("guide", "c1")
+
+
+@pytest.mark.asyncio
+async def test_a_head_changed_after_it_was_hashed_is_not_measured(tmp_path: Path, monkeypatch) -> None:
+    """The head changes between the job's hash and the copy it serves: the copy is checked, and nothing is measured."""
+    from argus_mask.editor import scripts
+
+    store = GuidedStore(tmp_path / "assets")
+    _seed(store)
+    script, take, landmarker = (tmp_path / name for name in ("measure_speech.py", "talk.json", "face_landmarker.task"))
+    script.write_text("raise SystemExit('not run')\n", encoding="utf-8")
+    take.write_text("{}", encoding="utf-8")
+    landmarker.write_bytes(b"landmarker")
+    jobs = SpeechJobs(store, SpeechSettings(script=script, take=take, landmarker=landmarker))
+    measured: list[str] = []
+
+    async def never(*_: object) -> dict:
+        measured.append("ran")
+        return {}
+
+    monkeypatch.setattr(jobs, "_script", never)
+    monkeypatch.setattr(scripts.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
+    job = jobs.start("guide", "c1")
+    await settle(job)
+    assert job.state == "failed" and "head changed" in job.error
+    assert measured == [] and store.load("guide").get("speech", "c1") is None
