@@ -8,6 +8,7 @@ build and sets ``ARGUS_MASK_LAM_TESTS=1``, so there a missing torch fails instea
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import sys
 import types
@@ -547,6 +548,44 @@ def test_portraits_hand_urllib_only_darkroom_s_http_url(lam, url: str) -> None:
     with pytest.raises(argparse.ArgumentTypeError, match="http"):
         portraits.generate(url, "a prompt", 1, 64, 64, "default")
     assert portraits.darkroom_base("HTTPS://darkroom:8106/") == "HTTPS://darkroom:8106"
+
+
+@pytest.mark.parametrize("body", [b"", b"\x89PNG\r\n\x1a\n half an ima"], ids=["empty", "cut-short"])
+def test_a_portrait_download_cut_short_is_refused_and_writes_nothing(lam, monkeypatch, tmp_path, body: bytes) -> None:
+    """A body with no Content-Length that drops early reads as complete: the record's sha256 is what says it is not."""
+    import contextlib  # noqa: PLC0415
+    import io  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    whole = b"\x89PNG\r\n\x1a\n the whole image"
+    record = {"id": "r1", "image": {"sha256": hashlib.sha256(whole).hexdigest()}}
+    reply = [body]
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: contextlib.nullcontext(io.BytesIO(reply[0])))
+    with pytest.raises(portraits.DarkroomError, match="not the image darkroom recorded"):
+        portraits.save("http://darkroom:8106", 7, record, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+    with pytest.raises(portraits.DarkroomError, match="no image sha256"):
+        portraits.save("http://darkroom:8106", 7, {"id": "r1"}, tmp_path)
+    reply[0] = whole
+    assert portraits.save("http://darkroom:8106", 7, record, tmp_path).read_bytes() == whole
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["7.generation.json", "7.png"]
+
+
+def test_a_stream_that_trickles_past_its_budget_is_given_up(lam, monkeypatch) -> None:
+    """urlopen's timeout bounds one read: a darkroom that keeps sending keepalives still ends at the stream budget."""
+    import contextlib  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    clock = itertools.count(0, 600)  # each keepalive arrives ten minutes after the last
+    monkeypatch.setattr(portraits.time, "monotonic", lambda: float(next(clock)))
+    keepalives = itertools.repeat(b"data:\n", 100)  # finite, so a reader with no budget ends ("cut short") not hangs
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: contextlib.nullcontext(keepalives))
+    with pytest.raises(portraits.DarkroomError, match="time budget"):
+        portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")
 
 
 def test_every_portrait_style_frames_the_subject_square_on_and_neutral(lam) -> None:

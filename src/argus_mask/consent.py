@@ -25,7 +25,9 @@ The checks are pure: the caller passes the time. Cortex reads a record's dates a
 from __future__ import annotations
 
 import contextlib
+import errno
 import fcntl
+import itertools
 import json
 import os
 import re
@@ -392,14 +394,29 @@ class Withdrawal:
 
 def _trash(folder: Path, bin_: Path, stamp: str) -> None:
     """Move *folder* into *bin_*: a rename where they share a filesystem, else a copy then a delete (a bin mounted
-    on its own volume), so a revocation never fails on where the bin lives. Always to a name of its own: onto one
-    already in the bin, ``shutil.move`` would put the folder inside it, where nobody looks for it."""
+    on its own volume), so a revocation never fails on where the bin lives. Always to a name of its own, never into
+    an entry already there (where nobody would look for it): the name is reserved by creating it, which only one
+    caller can do, and the folder is renamed onto that empty directory, which replaces it rather than going inside."""
     bin_.mkdir(parents=True, exist_ok=True)
-    to, n = bin_ / f"{folder.name}-{stamp}", 1
-    while to.exists() or to.is_symlink():
-        n += 1
-        to = bin_ / f"{folder.name}-{stamp}-{n}"
-    shutil.move(folder, to)
+    for n in itertools.count(1):
+        to = bin_ / (f"{folder.name}-{stamp}" if n == 1 else f"{folder.name}-{stamp}-{n}")
+        try:
+            to.mkdir()
+        except FileExistsError:
+            continue  # taken (a directory, file or link): the next name
+        try:
+            os.rename(folder, to)
+        except OSError as exc:
+            if exc.errno == errno.EXDEV:  # the bin is on another filesystem: copy into the reserved name, then delete
+                shutil.copytree(folder, to, symlinks=True, dirs_exist_ok=True)
+                shutil.rmtree(folder)
+                return
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+                continue  # something was put in the reserved name meanwhile: leave it, take the next
+            with contextlib.suppress(OSError):
+                to.rmdir()
+            raise
+        return
 
 
 def withdraw(

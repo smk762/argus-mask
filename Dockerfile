@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 # Two stages: the builder has the source tree and its .git (hatch-vcs needs the history) and builds the wheel; the
 # runtime stage gets only the wheel, so no source or repository history is in the published image.
-FROM python:3.11-slim AS build
+# Every image is pinned by digest (the tag says which, the digest makes it so); dependabot proposes updates.
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS build
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /bin/
 
 WORKDIR /src
 
@@ -28,9 +29,9 @@ ARG VERSION=""
 RUN if [ -n "$VERSION" ]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION"; fi \
     && uv build --wheel --out-dir /dist
 
-FROM python:3.11-slim
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff /uv /uvx /bin/
 
 # Only the wheel crosses over, by a bind mount, so it is not left in a layer either.
 RUN --mount=type=bind,from=build,source=/dist,target=/dist \

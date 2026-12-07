@@ -31,21 +31,48 @@ def test_the_image_is_checked_before_any_tag_is_pushed() -> None:
     pushes = [i for i, s in enumerate(steps) if "docker push" in str(s.get("run", ""))]
     assert pushes and all(builds[0] < check < i for i in pushes)
     assert all("if" not in steps[i] for i in pushes)  # a failed check stops the job: no always() past it
+    # ...and the check can fail it: it is not skipped or forgiven, and a wrong version or an error reply fails it.
+    job = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))["jobs"]["publish-image"]
+    assert "continue-on-error" not in job and not ({"if", "continue-on-error"} & set(steps[check])), steps[check]
+    run = steps[check]["run"]
+    assert "curl -f" in run, "an HTTP error from /health must not read as a reply"
+    last = run.strip().splitlines()
+    assert "exit(V(os.environ['GOT']) != V(os.environ['WANT']))" in last[-1], "the version comparison is not last"
+    assert steps[check].get("shell", "bash") == "bash"  # the runner's bash -e: a failed command fails the step
 
 
 def _stages(dockerfile: str) -> list[str]:
-    return re.split(r"(?m)^FROM ", dockerfile)[1:]
+    """Each stage, from its FROM (instructions are case-insensitive, may be indented or tab-separated) to the next."""
+    return re.split(r"(?im)^[ \t]*FROM[ \t]+", dockerfile)[1:]
 
 
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     """hatch-vcs needs .git to build, so it is in the context: only the build stage may copy the context in."""
-    stages = _stages((ROOT / "Dockerfile").read_text(encoding="utf-8"))
-    assert len(stages) >= 2
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    stages = _stages(dockerfile)
+    # every FROM is a stage: one written in a way the split missed would leave a stage unchecked
+    assert len(stages) == len(re.findall(r"(?im)^\s*FROM\s", dockerfile)) >= 2
     *_, runtime = stages
-    copies = re.findall(r"(?m)^COPY .*$", runtime)
+    # COPY and ADD (any case) bring files in; so does a bind mount. In the runtime stage, only from the build stage.
+    copies = re.findall(r"(?im)^\s*(?:COPY|ADD)\s.*$", runtime)
     assert copies and all("--from=" in line for line in copies), copies
+    assert all("from=build" in m for m in re.findall(r"--mount=\S*type=bind\S*", runtime))
     assert "from=build" in runtime and "/dist" in runtime  # the wheel, and only the wheel, crosses over
-    assert "COPY . ." in stages[0]
+    build = [st for st in stages if re.match(r"\S+\s+AS\s+build\b", st, re.I)]
+    assert len(build) == 1 and build[0] is not runtime, "no single stage named build"
+    assert "COPY . ." in build[0]
+
+
+def test_every_image_the_release_builds_from_is_pinned_by_digest() -> None:
+    """A tag moves: the base and the uv binary copied into the published image are what the digest says, and change
+    only by a commit (dependabot proposes one)."""
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    stages = set(re.findall(r"(?im)^\s*FROM\s+\S+\s+AS\s+(\S+)", dockerfile))
+    images = re.findall(r"(?im)^\s*FROM\s+(\S+)", dockerfile) + re.findall(r"(?i)--from=(\S+)", dockerfile)
+    outside = [i for i in images if i not in stages]
+    assert outside and all(re.search(r":[^/@]+@sha256:[0-9a-f]{64}$", i) for i in outside), outside
+    ecosystems = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
+    assert any(u["package-ecosystem"] == "docker" and u["directory"] == "/" for u in ecosystems)
 
 
 def _requirements() -> dict[str, str]:
@@ -62,13 +89,20 @@ def _requirements() -> dict[str, str]:
 
 def test_the_demo_deploy_installs_only_hashed_pins() -> None:
     """The deploy job holds OPSEC_DENYLIST: nothing it installs may be whatever a range resolves to on the day."""
-    installs = [s["run"] for s in _steps("pages.yml", "deploy") if "pip install" in str(s.get("run", ""))]
+    installer = re.compile(
+        r"\b(?:pip3?|uv|uvx|pipx|poetry|pdm|conda|mamba|npm|npx|yarn|pnpm|apt(?:-get)?|easy_install)\b"
+        r"|setup\.py\s+(?:install|develop)"
+    )
+    installs = [s["run"] for s in _steps("pages.yml", "deploy") if installer.search(str(s.get("run", "")))]
     assert installs == ["python3 -m pip install --require-hashes --no-deps -r demo/requirements.txt"]
+    for spelling in ("pip3 install x", "uv pip install x", "python3 -m pip3 install x", "uv sync", "npx x", "uvx x"):
+        assert installer.search(spelling), spelling
     pins = _requirements()
     assert {"markdown-it-py", "argus-cortex"} <= set(pins)
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    cortex = next(p["version"] for p in lock["package"] if p["name"] == "argus-cortex")
-    assert pins["argus-cortex"] == cortex, "demo/requirements.txt is behind uv.lock's argus-cortex: regenerate it"
+    cortex = [p["version"] for p in lock["package"] if p["name"] == "argus-cortex"]
+    assert len(cortex) == 1, f"uv.lock holds argus-cortex {cortex}: the demo pins one, so which is ambiguous"
+    assert pins["argus-cortex"] == cortex[0], "demo/requirements.txt is behind uv.lock's argus-cortex: regenerate it"
 
 
 def _wait_for_ci(tmp_path: Path, replies: list[str]) -> subprocess.CompletedProcess:

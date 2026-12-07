@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import http.client
 import itertools
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -35,6 +37,7 @@ from argus_mask.portraits import (
     TEMPLATE,
     TEMPLATES,
     generate_body,
+    image_sha256,
     prompt_for,
     refusal,
     seeds,
@@ -53,14 +56,22 @@ __all__ = [
 ]
 
 
-def last_event(reply) -> dict:
+# The whole generate stream, not one read: urlopen's timeout bounds each socket read only, so a darkroom that keeps
+# trickling progress or keepalives could otherwise hold a seed for ever.
+STREAM_BUDGET_S = 1800.0
+
+
+def last_event(reply, deadline: float | None = None) -> dict:
     """The last JSON event of darkroom's stream: the one that carries the record. An event's ``data:`` lines are
     joined, as server-sent events say, and it ends at a blank line. A bare ``data:`` (a keepalive or terminator)
     carries nothing, so it never stands in for the event before it; nor does one that is not a JSON object (a
-    ``[DONE]`` sentinel, or an event cut short)."""
+    ``[DONE]`` sentinel, or an event cut short). Past *deadline* (``time.monotonic()``), the stream is given up with
+    TimeoutError."""
     last: dict = {}
     data: list[str] = []
     for raw in itertools.chain(reply, [b""]):
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("the stream ran past its time budget")
         line = raw.decode().rstrip("\r\n")
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
@@ -94,7 +105,7 @@ def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, pol
     )
     try:
         with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
-            event = last_event(reply)
+            event = last_event(reply, deadline=time.monotonic() + STREAM_BUDGET_S)
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise DarkroomError(f"darkroom's stream failed for seed {seed} ({exc}): is darkroom up at {darkroom}?") from exc
     record = event.get("record")
@@ -110,13 +121,25 @@ def save(darkroom: str, seed: int, record: dict, out: Path) -> Path:
     record_id = record.get("id")
     if not isinstance(record_id, str) or not record_id:
         raise DarkroomError(f"darkroom's record for seed {seed} has no id: see darkroom's log")
+    want = image_sha256(record)
+    if want is None:
+        raise DarkroomError(f"darkroom's record for seed {seed} has no image sha256: see darkroom's log")
     image = f"{darkroom_base(darkroom)}/image/{urllib.parse.quote(record_id, safe='')}"
     png, partial = out / f"{seed}.png", out / f".{seed}.png.part"
     try:
         with urllib.request.urlopen(image, timeout=120) as reply:  # noqa: S310 - http(s) only: darkroom_base
-            partial.write_bytes(reply.read())
-    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+            data = reply.read()
+        # A body with no Content-Length that is cut short reads as complete: only the record's sha256 says it is.
+        if hashlib.sha256(data).hexdigest() != want:
+            raise DarkroomError(
+                f"{image} is not the image darkroom recorded ({len(data)} bytes, sha256 does not match): cut short or "
+                f"changed. Re-run with --seeds {seed}"
+            )
+        partial.write_bytes(data)
+    except (urllib.error.URLError, http.client.HTTPException, OSError, DarkroomError) as exc:
         partial.unlink(missing_ok=True)
+        if isinstance(exc, DarkroomError):
+            raise
         raise DarkroomError(f"could not fetch {image} ({exc}): is darkroom up? Re-run with --seeds {seed}") from exc
     os.replace(partial, png)
     (out / f"{seed}.generation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
