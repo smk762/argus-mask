@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -151,6 +152,25 @@ def test_the_broker_and_a_peer_are_read_from_the_suite_file_and_the_environment_
     monkeypatch.setenv("ARGUS_MASK_CURATOR_URL", "http://own-curator.test:8101")
     assert isinstance(gpu.live_coordinator(), NullCoordinator)
     assert PortraitSettings.from_env().curator_url == "http://own-curator.test:8101"
+
+
+def test_a_broker_token_line_the_suite_file_skips_refuses_startup(monkeypatch, tmp_path) -> None:
+    """Cortex skips a line with no closing quote and warns: mask would run tokenless. It refuses, naming the line."""
+    from argus_mask.config import ConfigError
+
+    suite = tmp_path / "suite.env"
+    suite.write_text('ARGUS_GPU_BROKER_URL=http://127.0.0.1:9\nexport ARGUS_GPU_BROKER_TOKEN="abc\n')
+    suite.chmod(0o600)
+    monkeypatch.chdir(REPO)
+    monkeypatch.setenv("ARGUS_ENV_FILE", str(suite))
+    monkeypatch.delenv("ARGUS_GPU_BROKER_TOKEN", raising=False)  # a developer's shell may export one
+    with pytest.raises(ConfigError, match=rf"ARGUS_GPU_BROKER_TOKEN is set at {re.escape(str(suite))}:2"):
+        gpu.live_coordinator()
+    monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "from-the-environment")  # the environment wins: nothing is missing
+    assert gpu.live_coordinator().name == "broker"
+    monkeypatch.delenv("ARGUS_GPU_BROKER_TOKEN")
+    suite.write_text("ARGUS_GPU_BROKER_URL=http://127.0.0.1:9\n")  # a broker with no token at all is cortex's call
+    assert gpu.live_coordinator().name == "broker"
 
 
 # ---- /health: cortex's ServiceHealth, with every field mask's own had ------------------------------

@@ -181,16 +181,21 @@ def test_the_video_check_refuses_when_the_server_cannot_check(monkeypatch) -> No
     import io
     import urllib.error
 
-    def fail(code: int):  # noqa: ANN202 - stands in for urlopen
+    def fail(code: int, body: bytes = b""):  # noqa: ANN202 - stands in for urlopen
         def urlopen(url, timeout):  # noqa: ANN001, ANN202
-            raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b""))
+            raise urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(body))
 
         return urlopen
 
     monkeypatch.setattr(record.urllib.request, "urlopen", fail(500))
     assert "could not check" in record.video_refusal("http://127.0.0.1:9", "someone")
-    monkeypatch.setattr(record.urllib.request, "urlopen", fail(404))
+    # The server's own "no such face" is left for the capture to report.
+    monkeypatch.setattr(record.urllib.request, "urlopen", fail(404, b'{"detail": "no face \'someone\'"}'))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None
+    # Any other 404 (a proxy, a wrong base path, a server without the route) is not an answer: it refuses.
+    for body in (b"", b'{"detail": "Not Found"}', b"<html>404</html>", b'{"detail": "no face \'someone-else\'"}'):
+        monkeypatch.setattr(record.urllib.request, "urlopen", fail(404, body))
+        assert "has no consent check" in record.video_refusal("http://127.0.0.1:9", "someone")
 
 
 @pytest.mark.parametrize("base", ["file:///etc", "ftp://host", "host:8109"])

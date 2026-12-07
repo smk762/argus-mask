@@ -166,12 +166,14 @@ async def test_the_result_says_what_the_scores_were_compared_against(tmp_path: P
     _, measured = await jobs._reference_metrics(None)
     assert measured == {"face": "splat-01", "measured": True, "why": ""}
 
+    # A stand-in analysis measures no reference head (no server, no script): the result says so.
     _seed(store)
     stand_in = SpeechJobs(store, SpeechSettings(script=None), analyze=analyze_synthetic(stutter=False))
     job = stand_in.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
-    assert store.load("guide").get("speech", "c1").data["reference"]["measured"] is False
+    await asyncio.wait_for(asyncio.gather(job.task, return_exceptions=True), 30)
+    assert not job.live, job.public()
+    reference = store.load("guide").get("speech", "c1").data["reference"]
+    assert reference == {"face": None, "measured": False, "why": "a stand-in analysis scored it"}
 
 
 def test_speech_needs_rest(tmp_path: Path) -> None:

@@ -8,6 +8,8 @@ Run from the LAM checkout: the paths are where LAM and VHAP look for their files
 from __future__ import annotations
 
 import hashlib
+import math
+import os
 import pickle
 from pathlib import Path
 
@@ -68,7 +70,15 @@ def _load_embedding(path: Path) -> object:
         if dtype.hasobject:
             array = _ArraysOnly(f, encoding="latin1").load()
         else:
-            count = 1 if len(shape) == 0 else int(np.multiply.reduce(shape, dtype=np.int64))
+            # The header's shape is the file's word: checked against the bytes it holds (in Python ints, which do
+            # not overflow) before anything is allocated, so a tiny file cannot ask for terabytes.
+            count = math.prod(shape)
+            held = os.fstat(f.fileno()).st_size - f.tell()
+            if count * dtype.itemsize != held:
+                raise ValueError(
+                    f"{path.name}: its header says {shape} of {dtype} ({count * dtype.itemsize} bytes) but it holds "
+                    f"{held} bytes: it is truncated or not the embedding; restore it from the LAM checkout"
+                )
             array = np.fromfile(f, dtype, count)
             array = array.reshape(shape[::-1]).transpose() if fortran_order else array.reshape(shape)
     return array[()]

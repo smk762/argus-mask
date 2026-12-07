@@ -74,6 +74,26 @@ def coordinator() -> Any:  # noqa: ANN401 - a cortex GpuCoordinator; cortex.gpu 
     return coordinator_from_env()
 
 
+def _skipped_suite_line(name: str) -> str | None:
+    """Where the suite file sets *name* on a line cortex skipped as unparseable (``<file>:<line>``), if it does."""
+    from argus_cortex import settings  # noqa: PLC0415
+
+    path = settings.suite_file()
+    if path is None:
+        return None
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):  # cortex reports an unreadable file itself
+        return None
+    _, bad = settings.parse_env(text)
+    lines = text.splitlines()
+    for number in bad:
+        line = lines[number - 1].strip().removeprefix("export ").lstrip()
+        if line.partition("=")[0].strip() == name:
+            return f"{path}:{number}"
+    return None
+
+
 def live_coordinator() -> Any:  # noqa: ANN401
     """The broker, with no fallback, when the environment selects it as cortex does (``ARGUS_GPU_BROKER_URL`` with
     ``ARGUS_GPU_COORDINATOR`` unset, or ``ARGUS_GPU_COORDINATOR=broker``); otherwise one that does nothing."""
@@ -87,6 +107,15 @@ def live_coordinator() -> Any:  # noqa: ANN401
     url = env("ARGUS_GPU_BROKER_URL") or None
     if (env("ARGUS_GPU_COORDINATOR").lower() or ("broker" if url else "none")) != "broker":
         return NullCoordinator()
+    if not env("ARGUS_GPU_BROKER_TOKEN") and (where := _skipped_suite_line("ARGUS_GPU_BROKER_TOKEN")):
+        # Cortex skips a line it cannot parse with only a warning: mask would run with no broker credential and
+        # learn it at the first lease. Refused here, where the operator is looking.
+        from argus_mask.config import ConfigError  # noqa: PLC0415
+
+        raise ConfigError(
+            f"ARGUS_GPU_BROKER_TOKEN is set at {where} but that line does not parse (an unclosed quote?), so the "
+            "broker would be asked with no token: fix the line, or set ARGUS_GPU_BROKER_TOKEN in the environment"
+        )
     # find_tenant_manifest is only on newer cortex; import it only on the broker path.
     from argus_cortex.gpu import find_tenant_manifest  # noqa: PLC0415
 

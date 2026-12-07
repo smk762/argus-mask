@@ -207,6 +207,19 @@ def test_a_fortran_ordered_npy_loads_unscrambled(lam, tmp_path) -> None:
     assert loaded.shape == values.shape and np.array_equal(loaded, values)
 
 
+@pytest.mark.parametrize(("shape", "data"), [((2**50,), b"\x00" * 8), ((4,), b"\x00" * 8), ((1,), b"\x00" * 16)])
+def test_an_npy_whose_header_disagrees_with_its_size_is_refused_before_allocating(lam, tmp_path, shape, data) -> None:
+    """The shape comes from the file: a tiny file claiming 2**50 floats is refused, not allocated (or half-read)."""
+    import preflight  # noqa: PLC0415
+
+    path = tmp_path / "embedding.npy"
+    with path.open("wb") as handle:
+        np.lib.format.write_array_header_1_0(handle, {"descr": "<f8", "fortran_order": False, "shape": shape})
+        handle.write(data)
+    with pytest.raises(ValueError, match="its header says"):
+        preflight._load_embedding(path)
+
+
 def test_an_unknown_npy_version_is_refused(lam, tmp_path) -> None:
     import preflight  # noqa: PLC0415
 
@@ -464,6 +477,34 @@ def test_a_bare_data_line_after_the_record_does_not_lose_it(lam) -> None:
 
     stream = [b'data: {"record": {"id": "r1"}}\n', b"data:\n", b"data:   \n", b"\n"]
     assert portraits.last_event(stream) == {"record": {"id": "r1"}}
+
+
+def test_a_record_sent_over_several_data_lines_is_read_whole(lam) -> None:
+    """Server-sent events join an event's ``data:`` lines: a record split across them is one event, not its tail."""
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    stream = [b'data: {"record":\n', b'data: {"id": "r1"}}\n', b"\n", b"data:\n"]
+    assert portraits.last_event(stream) == {"record": {"id": "r1"}}
+
+
+@pytest.mark.parametrize(
+    ("stream", "why"),
+    [
+        ([b"event: error\n", b'data: {"detail": "refused by policy"}\n', b"\n"], "refused by policy"),
+        ([b'data: {"step": 3}\n', b"\n"], "cut short"),
+        ([], "cut short"),
+    ],
+)
+def test_a_stream_with_no_record_is_an_error_not_an_empty_record(lam, monkeypatch, stream, why: str) -> None:
+    """A failed, refused or truncated generation says why; it never comes back as an empty record."""
+    import contextlib  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: contextlib.nullcontext(iter(stream)))
+    with pytest.raises(portraits.DarkroomError, match=why):
+        portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")
 
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://darkroom", "localhost:8106"])

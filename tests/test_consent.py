@@ -417,7 +417,7 @@ def test_say_refuses_a_voice_out_of_scope(tmp_path, monkeypatch) -> None:
 def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     voices = tmp_path / "voices"
     make_voice(voices)
-    make_voice(voices, "a-person-neutral", delivery="neutral", tts="")  # made nowhere reachable: just trashed
+    make_voice(voices, "a-person-neutral", delivery="neutral", tts="")  # no service named: kept, to delete by hand
     make_voice(voices, "made-up", kind="generated").joinpath("voice.json").write_text(
         json.dumps({"source": {"kind": "generated", "generator": "x"}})
     )
@@ -435,9 +435,10 @@ def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
         delete_clone=lambda url, voice_id: deleted.append((url, voice_id)),
     )
     assert deleted == [("http://127.0.0.1:9/synthesise", "a-person-warm")]
-    assert sorted(done.voices_removed) == ["a-person-neutral", "a-person-warm"] and done.voices_failed == {}
+    assert done.voices_removed == ["a-person-warm"] and list(done.voices_failed) == ["a-person-neutral"]
+    assert "names no TTS service" in done.voices_failed["a-person-neutral"] and (voices / "a-person-neutral").is_dir()
     assert done.faces_trashed == ["agreed"] and not done.pending
-    assert sorted(p.name for p in (voices / ".trash").iterdir()) == ["a-person-neutral-t", "a-person-warm-t"]
+    assert sorted(p.name for p in (voices / ".trash").iterdir()) == ["a-person-warm-t"]
     assert (tmp_path / ".trash" / "agreed-t" / "manifest.json").is_file()
     assert (voices / "made-up").is_dir() and (tmp_path / "test-head").is_dir()
     assert ConsentStore(tmp_path).get(RELEASE).revocation.by == "B"  # the record stays, revoked
