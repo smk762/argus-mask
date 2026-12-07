@@ -77,8 +77,10 @@ jobs:
               echo "CI passed on $SHA."
               exit 0
             fi
-            echo "$runs" | jq -e 'any(.[]; .status != "completed")' > /dev/null || break
-            echo "CI is still running on $SHA: waiting."
+            # Every run finished and none passed: no point waiting. No run at all is CI not queued yet (a tag
+            # pushed right after its commit), so that keeps polling until the loop runs out.
+            echo "$runs" | jq -e 'length > 0 and all(.[]; .status == "completed")' > /dev/null && break
+            echo "CI is queued, running or not started yet on $SHA: waiting."
             sleep 30
           done
           echo "::error::$GITHUB_REF_NAME ($SHA) has no CI run that passed, so it is not deployed. Tag a commit CI passed on (a release fast-forwards main to one), or run CI on it and then re-run this workflow."
@@ -103,7 +105,8 @@ jobs:
       - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         run: node demo/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
       - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
-        run: python3 -m pip install markdown-it-py==4.2.0 "argus-cortex>=0.19,<0.20"  # demo/docs_page.py: sha256_hex; the range pyproject.toml pins
+        # demo/docs_page.py needs markdown-it-py and cortex (sha256_hex). Hashed pins: this job holds OPSEC_DENYLIST.
+        run: python3 -m pip install --require-hashes --no-deps -r demo/requirements.txt
       - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         run: python3 demo/build.py
         env:

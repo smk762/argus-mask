@@ -392,9 +392,14 @@ class Withdrawal:
 
 def _trash(folder: Path, bin_: Path, stamp: str) -> None:
     """Move *folder* into *bin_*: a rename where they share a filesystem, else a copy then a delete (a bin mounted
-    on its own volume), so a revocation never fails on where the bin lives."""
+    on its own volume), so a revocation never fails on where the bin lives. Always to a name of its own: onto one
+    already in the bin, ``shutil.move`` would put the folder inside it, where nobody looks for it."""
     bin_.mkdir(parents=True, exist_ok=True)
-    shutil.move(folder, bin_ / f"{folder.name}-{stamp}")
+    to, n = bin_ / f"{folder.name}-{stamp}", 1
+    while to.exists() or to.is_symlink():
+        n += 1
+        to = bin_ / f"{folder.name}-{stamp}-{n}"
+    shutil.move(folder, to)
 
 
 def withdraw(

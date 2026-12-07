@@ -444,6 +444,28 @@ def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     assert ConsentStore(tmp_path).get(RELEASE).revocation.by == "B"  # the record stays, revoked
 
 
+def test_a_revocation_never_trashes_into_an_earlier_one(tmp_path) -> None:
+    """Two revocations within one stamp (the CLI's is to the second) that trash folders of the same name: each gets
+    its own place in the bin, never the inside of the other's."""
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    write_consent(tmp_path)
+    earlier = tmp_path / ".trash" / "agreed-t"
+    earlier.mkdir(parents=True)
+    (earlier / "manifest.json").write_text("{}")
+    done = withdraw(
+        tmp_path,
+        tmp_path / "voices",
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.faces_trashed == ["agreed"]
+    assert sorted(p.name for p in earlier.iterdir()) == ["manifest.json"]  # the earlier one, untouched
+    assert (tmp_path / ".trash" / "agreed-t-2" / "manifest.json").is_file()
+
+
 def test_revoking_trashes_into_a_bin_on_another_filesystem(tmp_path, monkeypatch) -> None:
     """A bin on its own volume cannot be renamed into (EXDEV): the folder is copied there and removed instead."""
     import errno

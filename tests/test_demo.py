@@ -291,9 +291,16 @@ def test_every_page_but_the_404_carries_a_share_card(docs_site: tuple[Path, dict
 
 
 def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
-    """pages.yml installs argus-cortex for demo/docs_page.py on its own; it stays on pyproject.toml's range (#228)."""
+    """pages.yml installs argus-cortex for demo/docs_page.py on its own, from demo/requirements.txt's hashed pin; the
+    pinned version stays in pyproject.toml's range (#228)."""
+    from packaging.specifiers import SpecifierSet  # noqa: PLC0415
+    from packaging.version import Version  # noqa: PLC0415
+
     root = Path(__file__).resolve().parent.parent
     pinned = re.search(r'"argus-cortex(>=[^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"))
     assert pinned
     pages = (root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    assert re.findall(r"argus-cortex\S*?([=<>][^\"\s]+)", pages) == [pinned.group(1)]
+    assert "argus-cortex" not in pages and "-r demo/requirements.txt" in pages
+    requirements = (root / "demo" / "requirements.txt").read_text(encoding="utf-8")
+    version = re.search(r"(?m)^argus-cortex==(\S+)", requirements)
+    assert version and Version(version.group(1)) in SpecifierSet(pinned.group(1))

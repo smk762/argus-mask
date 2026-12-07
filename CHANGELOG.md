@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`record` refuses when the consent check fails TLS or answers in something other than HTTP**: an untrusted
+  certificate or a non-HTTP reply used to count as "unreachable" and skip the check. A broken plate listing refuses
+  the scene with a reason instead of crashing.
+- **The release checks the image's `/health` version before pushing any tag**, so a broken build never replaces
+  `latest` on GHCR. The image is built in two stages and no longer carries the source tree or its `.git` history.
+- The demo deploy installs hashed, exact pins (`demo/requirements.txt`), and a tag pushed before its CI run is queued
+  waits for that run instead of failing.
+- A restyle that falls from synthetic to personal records the new darkroom record as its source, with its generator.
+- A revoked consent folder is never moved inside an earlier one that shares its name and second.
+- A LAM build whose watch fails for any reason halts its container and script; a non-numeric Audio2Face weight is a
+  `DriverError`, so the stream ends cleanly. `lam/portraits.py` skips a seed whose image download fails and goes on.
+- The a2f README and ADR 0008 state the real exposure (the Origin check is not access control) and the supported
+  broker topologies.
 - **`consent revoke` keeps a voice whose record names no TTS service** and reports it, instead of trashing the record
   while the clone may still be on the service. Delete that clone by hand, then the folder.
 - **`record` refuses a 404 from the consent check unless it is the server's own "no face"**: a proxy, a wrong base path

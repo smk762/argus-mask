@@ -656,6 +656,9 @@ class SourceJobs:
             kind = "synthetic"
         else:
             kind = "personal"
+        # A synthetic source's restyle is judged by the new record alone, synthetic or (with a LoRA) personal: the
+        # provenance names that record and its generator, never the old one the image no longer comes from.
+        from_record = prior_kind == "synthetic"
         licence = prior_license
         if kind == "synthetic":
             licence = license_for_checkpoint(CHECKPOINT, prior_license)
@@ -669,9 +672,9 @@ class SourceJobs:
                 candidate,
                 image,
                 kind=kind,
-                source=prior_source if kind != "synthetic" else f"argus-darkroom record {record['id']}",
+                source=f"argus-darkroom record {record['id']}" if from_record else prior_source,
                 license=licence if kind != "personal" else "",
-                record=record if kind == "synthetic" else None,
+                record=record if from_record else None,
                 seed=seed,
                 data={
                     "way": "restyle",

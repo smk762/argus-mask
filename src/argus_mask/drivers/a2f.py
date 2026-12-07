@@ -71,6 +71,10 @@ class A2FSession:
         raw = message.get("weights")
         if not isinstance(raw, list) or len(raw) != len(self._order):
             raise DriverError("a2f sent a frame whose weights do not match its blendshape list")
+        # A weight that is not a number ("x", None, a list) would raise ValueError or TypeError below, which
+        # perform() does not read as a failed stream: refuse it here as the driver error it is.
+        if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in raw):
+            raise DriverError("a2f sent a frame with a weight that is not a number")
         self._next += 1
         out = np.zeros(len(ARKIT_52), dtype=np.float32)
         for value, index in zip(raw, self._order, strict=True):

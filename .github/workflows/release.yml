@@ -161,11 +161,13 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.release-tag.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-tag.outputs.tag }}
             type=raw,value=latest,enable=${{ needs.release-tag.outputs.latest == 'true' }}
+      # Built into the runner's docker, not pushed: the image is checked below first, and only the image that passed
+      # is pushed, so a broken build never replaces `latest` or a version tag on GHCR.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
-          push: true
+          load: true
           # The version the image reports, from the tag rather than from git
           # inside the build (#88).
           build-args: |
@@ -177,7 +179,7 @@ jobs:
           no-cache: ${{ github.event_name == 'repository_dispatch' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: The pushed image reports the tag at /health
+      - name: The built image reports the tag at /health
         # Compared as PEP 440 versions: a v0.3.0-rc1 tag reports 0.3.0rc1.
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/argus-mask:${{ steps.meta.outputs.version }}
@@ -195,6 +197,11 @@ jobs:
           echo "image reports ${got:-nothing}, tag is $WANT"
           docker exec -e GOT="$got" -e WANT="$WANT" mask python -c \
             "import os; from pip._vendor.packaging.version import Version as V; exit(V(os.environ['GOT']) != V(os.environ['WANT']))"
+      - name: Push the checked image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for tag in $TAGS; do docker push "$tag"; done
 
   github-release:
     # The GitHub Release is the last step, so it only appears once the version is
