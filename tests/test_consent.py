@@ -466,6 +466,44 @@ def test_a_revocation_never_trashes_into_an_earlier_one(tmp_path) -> None:
     assert (tmp_path / ".trash" / "agreed-t-2" / "manifest.json").is_file()
 
 
+def test_a_bin_entry_made_between_the_check_and_the_move_is_never_moved_into(tmp_path, monkeypatch) -> None:
+    """Another revocation takes the bin name just before this one moves there: the folder still gets a name of its
+    own, never the inside of the other's entry, which is left as it was."""
+    import os
+    import shutil
+    from pathlib import Path
+
+    from argus_mask import consent
+
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    write_consent(tmp_path)
+    other = tmp_path / ".trash" / "agreed-t"
+
+    def racing(move):  # noqa: ANN001, ANN202 - shutil.move / os.rename, with the other revocation landing first
+        def raced(src, dst, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+            if Path(dst) == other and not (other / "manifest.json").exists():
+                other.mkdir(parents=True, exist_ok=True)
+                (other / "manifest.json").write_text("{}")
+            return move(src, dst, *args, **kwargs)
+
+        return raced
+
+    monkeypatch.setattr(consent.shutil, "move", racing(shutil.move))
+    monkeypatch.setattr(consent.os, "rename", racing(os.rename))
+    done = withdraw(
+        tmp_path,
+        tmp_path / "voices",
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.faces_trashed == ["agreed"]
+    assert sorted(p.name for p in other.iterdir()) == ["manifest.json"]  # the other's entry, untouched
+    assert (tmp_path / ".trash" / "agreed-t-2" / "manifest.json").is_file()
+
+
 def test_revoking_trashes_into_a_bin_on_another_filesystem(tmp_path, monkeypatch) -> None:
     """A bin on its own volume cannot be renamed into (EXDEV): the folder is copied there and removed instead."""
     import errno

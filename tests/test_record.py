@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.client
 import json
 import re
@@ -11,6 +12,7 @@ import ssl
 import subprocess
 import urllib.error
 import wave
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import numpy as np
@@ -42,11 +44,25 @@ async def _push_after(url: str, delay: float, seconds: float, face: str = "test-
     return await client.send(url, face, AudioFormat(sample_rate=16000), chunks())
 
 
+@contextlib.asynccontextmanager
+async def _pushing(url: str, delay: float, seconds: float, face: str = "test-head") -> AsyncIterator[None]:
+    """A push alongside the block: awaited when the block ends, and cancelled, never left pending with its error
+    lost, when the block raises."""
+    pushed = asyncio.create_task(_push_after(url, delay, seconds, face=face))
+    try:
+        yield
+    except BaseException:
+        pushed.cancel()
+        with contextlib.suppress(BaseException):
+            await pushed
+        raise
+    await pushed
+
+
 def test_capture_keeps_the_next_whole_session(server) -> None:
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.3, 1.0))
-        captured = await record.capture(server, "test-head")
-        await pushed
+        async with _pushing(server, 0.3, 1.0):
+            captured = await record.capture(server, "test-head")
         return captured
 
     rec = asyncio.run(run())
@@ -58,9 +74,8 @@ def test_capture_keeps_the_next_whole_session(server) -> None:
 
 def test_wav_and_take_are_laid_out_on_the_timeline(server, tmp_path: Path) -> None:
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.3, 0.5))
-        captured = await record.capture(server, "test-head")
-        await pushed
+        async with _pushing(server, 0.3, 0.5):
+            captured = await record.capture(server, "test-head")
         return captured
 
     rec = asyncio.run(run())
@@ -94,14 +109,13 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
     out = tmp_path / "clips" / "test.mp4"
 
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.5, 0.2))
-        try:
-            rec = await record.record(server, "test-head", out, width=160, height=120, keep=True)
-        except record.RecordError as exc:
-            if "no browser" in str(exc):
-                pytest.skip(str(exc))
-            raise
-        await pushed
+        async with _pushing(server, 0.5, 0.2):
+            try:
+                rec = await record.record(server, "test-head", out, width=160, height=120, keep=True)
+            except record.RecordError as exc:
+                if "no browser" in str(exc):
+                    pytest.skip(str(exc))
+                raise
         return rec
 
     rec = asyncio.run(run())
@@ -109,17 +123,10 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
     assert out.exists() and out.stat().st_size > 0
     assert sorted(p.name for p in (tmp_path / "clips" / "test.frames").iterdir()) == [f"{i:06d}.png" for i in range(6)]
     assert (tmp_path / "clips" / "test.wav").exists() and (tmp_path / "clips" / "test.take.ndjson").exists()
-    probe = shutil.which("ffprobe")
-    if probe:
-        import subprocess  # noqa: PLC0415
-
-        streams = subprocess.run(
-            [probe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(out)],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-        assert sorted(streams) == ["audio", "video"]
+    # ffmpeg itself (the skip already needs it) lists the streams: no ffprobe to be missing and skip this silently.
+    listed = subprocess.run([record.find_ffmpeg(), "-hide_banner", "-i", str(out)], capture_output=True, text=True)
+    streams = re.findall(r"Stream #\d+:\d+.*?: (Video|Audio):", listed.stderr)
+    assert sorted(streams) == ["Audio", "Video"], listed.stderr
 
 
 def test_an_unknown_quality_is_refused_before_waiting(tmp_path: Path) -> None:
@@ -139,9 +146,8 @@ def test_the_viewer_is_asked_for_the_look(server, tmp_path: Path, monkeypatch, g
     monkeypatch.setattr(record, "mux", lambda *a, **k: None)
 
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.5, 0.2))
-        await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, **given)
-        await pushed
+        async with _pushing(server, 0.5, 0.2):
+            await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, **given)
 
     asyncio.run(run())
     assert f"quality={sent}" in urls[0] and "record=1" in urls[0]
@@ -172,9 +178,8 @@ def test_the_viewer_is_asked_for_the_scene(server, tmp_path: Path, monkeypatch, 
     monkeypatch.setattr(record, "mux", lambda *a, **k: None)
 
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.5, 0.2))
-        await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, scene=scene)
-        await pushed
+        async with _pushing(server, 0.5, 0.2):
+            await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, scene=scene)
 
     asyncio.run(run())
     assert f"scene={scene}" in urls[0]
@@ -318,9 +323,8 @@ def test_two_recordings_of_one_take_match_at_high(server, tmp_path: Path, scene:
     # high adds film grain, whose noise once followed the composer's wall clock: how long the browser took (#81).
     # A backdrop runs on the posed frame's time too, a plate's images loaded before the first pose.
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.5, 0.2))
-        rec = await record.capture(server, "test-head")
-        await pushed
+        async with _pushing(server, 0.5, 0.2):
+            rec = await record.capture(server, "test-head")
         page = f"{server}/?face=test-head&record=1&hud=0&display=flat&quality=high" + (
             f"&scene={scene}" if scene else ""
         )
@@ -350,9 +354,8 @@ def test_the_viewer_is_asked_for_the_framing(server, tmp_path: Path, monkeypatch
     monkeypatch.setattr(record, "mux", lambda *a, **k: None)
 
     async def run():
-        pushed = asyncio.create_task(_push_after(server, 0.5, 0.2))
-        await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, framing="waist")
-        await pushed
+        async with _pushing(server, 0.5, 0.2):
+            await record.record(server, "test-head", tmp_path / "c.mp4", width=160, height=120, framing="waist")
 
     asyncio.run(run())
     assert "framing=waist" in urls[0]
@@ -378,9 +381,8 @@ def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> Non
     with live_server(create_app(Settings(assets_dir=assets))) as url:
 
         async def run():
-            pushed = asyncio.create_task(_push_after(url, 0.5, 1.2, face="stock-01"))
-            rec = await record.capture(url, "stock-01")
-            await pushed
+            async with _pushing(url, 0.5, 1.2, face="stock-01"):
+                rec = await record.capture(url, "stock-01")
             page = f"{url}/?face=stock-01&record=1&hud=0&display=flat&quality=high&framing={framing}"
             try:
                 for n in ("a", "b"):
@@ -401,6 +403,7 @@ def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> Non
         ).stdout
         return np.frombuffer(raw, np.uint8).reshape(480, 640, 3).astype(int)
 
+    assert rec.frames, "nothing was recorded: there is nothing to compare"
     for frame in rec.frames:
         name = f"{frame.seq:06d}.png"
         diff = np.abs(pixels(tmp_path / "a" / name) - pixels(tmp_path / "b" / name)).max(axis=2)
@@ -560,3 +563,23 @@ def test_a_plate_list_that_breaks_off_refuses_the_scene(monkeypatch, exc: BaseEx
 
     monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
     assert "could not list its plates" in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
+
+
+@pytest.mark.parametrize(
+    ("listing", "why"),
+    [
+        (b'[{"name": 7}]', "could not list its plates: a plate name that is not text: [7]"),
+        (b'[{"name": null}, {"name": "lake"}]', "could not list its plates: a plate name that is not text: [None]"),
+        (b"[]", "the server serves no plates"),
+    ],
+    ids=["a-number", "a-null", "none-listed"],
+)
+def test_a_plate_list_with_names_that_are_not_text_refuses_with_a_reason(monkeypatch, listing: bytes, why: str) -> None:
+    """A name that is not a string is a broken listing, said as one; an empty listing says there are none."""
+    import contextlib
+    import io
+
+    monkeypatch.setattr(
+        record.urllib.request, "urlopen", lambda url, timeout: contextlib.nullcontext(io.BytesIO(listing))
+    )
+    assert why in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")

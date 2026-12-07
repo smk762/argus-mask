@@ -1,4 +1,5 @@
-# Keeps the SHA-pinned actions in .github/workflows current, the suite's own argus-ci releases included.
+# Keeps the SHA-pinned actions in .github/workflows current, the suite's own argus-ci releases included, and the
+# digest-pinned images in the Dockerfile.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -7,5 +8,12 @@ updates:
       interval: monthly
     target-branch: dev
     # A release is proposed only once it is a week old: a hijacked or broken one is usually pulled by then.
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    target-branch: dev
     cooldown:
       default-days: 7

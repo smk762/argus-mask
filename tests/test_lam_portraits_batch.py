@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import sys
 import urllib.error
@@ -12,7 +13,8 @@ from pathlib import Path
 import pytest
 
 LAM = Path(__file__).resolve().parents[1] / "lam"
-PASSED = {"outcome": "passed", "request": {"loras": []}}
+# What darkroom records for a passed image, its sha256 included: save() checks the download against it.
+PASSED = {"outcome": "passed", "request": {"loras": []}, "image": {"sha256": hashlib.sha256(b"png").hexdigest()}}
 
 
 @pytest.fixture
@@ -49,7 +51,9 @@ def test_a_failed_image_download_skips_that_seed_and_the_batch_goes_on(portraits
 def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, tmp_path) -> None:
     fetched: list[str] = []
     monkeypatch.setattr(
-        urllib.request, "urlopen", lambda url, timeout: fetched.append(url) or contextlib.nullcontext(io.BytesIO(b""))
+        urllib.request,
+        "urlopen",
+        lambda url, timeout: fetched.append(url) or contextlib.nullcontext(io.BytesIO(b"png")),
     )
     portraits.save("http://darkroom:8106", 1, {**PASSED, "id": "../../x?y"}, tmp_path)
     assert fetched == ["http://darkroom:8106/image/..%2F..%2Fx%3Fy"]

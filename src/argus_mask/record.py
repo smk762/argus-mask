@@ -289,10 +289,17 @@ def scene_refusal(base: str, scene: str) -> str | None:
     try:
         with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
             names = [s["name"] for s in _read_json(reply)]
+        if not all(isinstance(name, str) for name in names):
+            raise ValueError(f"a plate name that is not text: {[n for n in names if not isinstance(n, str)]!r}")
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
         return f"scene {scene!r}: not built in ({', '.join(SCENES)}), and the server could not list its plates: {exc}"
     if scene in names:
         return None
+    if not names:
+        return (
+            f"scene {scene!r}: not built in ({', '.join(SCENES)}), and the server serves no plates "
+            "(a plate the server refuses is not listed: plate check)"
+        )
     return f"scene {scene!r}: choose from {', '.join(names)} (a plate the server refuses is not listed: plate check)"
 
 

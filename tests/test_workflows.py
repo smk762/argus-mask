@@ -47,12 +47,38 @@ def test_staging_deploys_only_the_commit_at_dev_s_tip() -> None:
     assert steps[tip]["if"] == "steps.plan.outputs.go == 'true' && github.event_name == 'workflow_run'"
     assert steps[tip]["env"]["SHA"] == "${{ github.event.workflow_run.head_sha }}"
     assert 'repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha' in steps[tip]["run"]
-    assert (
-        'if [ "$tip" != "$SHA" ]' in steps[tip]["run"] and 'echo "stale=true" >> "$GITHUB_OUTPUT"' in steps[tip]["run"]
-    )
-    later = [s for s in steps[tip + 1 :] if s.get("name") != "The commit passed CI"]
     gate = "steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'"
-    assert later and all(s.get("if") == gate for s in later), "a step deploys a stale commit"
+    later = steps[tip + 1 :]
+    # The one step not behind the gate is the CI wait, which never runs on a workflow_run (the only trigger the tip
+    # check runs on) and deploys nothing. Anything else, whatever its name, is behind the gate.
+    ungated = [s for s in later if s.get("if") != gate]
+    assert ungated == [next(s for s in steps if s.get("name") == "The commit passed CI")], ungated
+    assert ungated[0]["if"] == "steps.plan.outputs.go == 'true' && github.event_name != 'workflow_run'"
+    assert "uses" not in ungated[0] and not any(w in ungated[0]["run"] for w in ("wrangler", "build.py", "pages"))
+    assert len(later) - len(ungated) >= 5, "a step deploys a stale commit"
+
+
+def _tip(tmp_path: Path, tip: str, sha: str) -> dict[str, str]:
+    """Run pages.yml's tip check, with gh answering that dev's tip is *tip*; return the step's outputs."""
+    step = next(s for s in _steps("pages.yml", "deploy") if s.get("id") == "tip")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "gh").write_text(f"#!/bin/sh\necho {tip}\n", encoding="utf-8")
+    (bin_ / "gh").chmod(0o755)
+    out = tmp_path / "output"
+    out.touch()
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "SHA": sha, "GITHUB_REPOSITORY": "o/r"}
+    env["GITHUB_OUTPUT"] = str(out)
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True, check=True)
+    return dict(line.split("=", 1) for line in out.read_text(encoding="utf-8").splitlines() if "=" in line)
+
+
+def test_the_tip_check_marks_stale_only_a_commit_dev_has_moved_past(tmp_path: Path) -> None:
+    """The script itself, not its text: an older commit is stale, the commit at the tip is not."""
+    (tmp_path / "old").mkdir()
+    (tmp_path / "current").mkdir()
+    assert _tip(tmp_path / "old", tip="new", sha="old") == {"stale": "true"}
+    assert _tip(tmp_path / "current", tip="abc", sha="abc") == {}
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
