@@ -562,13 +562,26 @@ class GuidedStore:
                         held.append((path, before))
                         os.replace(tmp, path)
                     self._write(self.directory(build_id), record)
-                except BaseException:
+                except BaseException as exc:
+                    stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
                     for path, before in reversed(held):
-                        with contextlib.suppress(OSError):
+                        try:
                             if before is None:
                                 path.unlink(missing_ok=True)
                             else:
                                 os.replace(before, path)
+                        except OSError:
+                            if before is not None:
+                                stranded.append((path, before))
+                    if stranded:
+                        held[:] = [(p, b) for p, b in held if (p, b) not in stranded]
+                        if isinstance(exc, Exception):
+                            moves = "; ".join(f"mv {b} {p}" for p, b in stranded)
+                            raise GuidedError(
+                                f"{build_id}: keeping the step failed ({exc}), and the files it replaced could not "
+                                f"be put back: they are kept beside them. Put each back by hand ({moves}), then "
+                                "run the step again"
+                            ) from exc
                     raise
             return kept
         finally:

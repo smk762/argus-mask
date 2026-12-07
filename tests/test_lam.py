@@ -123,15 +123,26 @@ def test_a_file_swapped_after_its_check_is_never_unpickled(lam, tmp_path, monkey
     model = tmp_path / "flame.pkl"
     model.write_bytes(pickle.dumps({"v_template": [[0.0, 0.0, 0.0]]}, protocol=2))
     digest = hashlib.sha256(model.read_bytes()).hexdigest()
-    hashed = preflight._sha256
+    planted = pickle.dumps({"v_template": _Planted(marker)})
+    swaps: list[bytes] = []
 
-    def then_swapped(path: Path) -> str:
-        found = hashed(path)
-        path.write_bytes(pickle.dumps({"v_template": _Planted(marker)}))
-        return found
+    class SwapOnHash:
+        """preflight's hashlib: the moment the check hashes, the file on disk is replaced by a planted pickle."""
 
-    monkeypatch.setattr(preflight, "_sha256", then_swapped)
+        def __getattr__(self, name: str) -> object:
+            return getattr(hashlib, name)
+
+        @staticmethod
+        def sha256(data: bytes = b"") -> object:
+            if data:
+                model.write_bytes(planted)
+                swaps.append(data)
+            return hashlib.sha256(data)
+
+    monkeypatch.setattr(preflight, "hashlib", SwapOnHash())
     assert preflight.load_flame_open(model, flame_sha256=digest) == {"v_template": [[0.0, 0.0, 0.0]]}
+    assert swaps, "the check never hashed: the swap this test is about did not happen"
+    assert model.read_bytes() == planted  # swapped between the check and the load, and still not run
     assert not marker.exists()
 
 
@@ -170,10 +181,9 @@ def test_the_preflight_never_runs_what_it_checks(lam, tmp_path) -> None:
         _shifted,  # another embedding: MPI's, or ours re-measured and not committed
         lambda path: path.write_bytes(b"not an array"),
         lambda path: np.save(path, np.zeros(3)),
-        lambda path: None,  # not mounted
         lambda path: _pickled(path, b"cchumpy.ch\nCh\n)\x81."),  # a class not importable here (chumpy's)
     ],
-    ids=["another", "garbage", "not-a-dict", "missing", "foreign-class"],
+    ids=["another", "garbage", "not-a-dict", "foreign-class"],
 )
 def test_the_preflight_refuses_an_embedding_that_is_not_ours(lam, tmp_path, embedding_of) -> None:
     import preflight  # noqa: PLC0415
@@ -182,6 +192,18 @@ def test_the_preflight_refuses_an_embedding_that_is_not_ours(lam, tmp_path, embe
     _checkout(tmp_path, model, embedding_of)
     refused = preflight.problems(tmp_path, flame_sha256=hashlib.sha256(model).hexdigest())
     assert len(refused) == 2 and all("not argus-mask's landmark embedding" in r for r in refused), refused
+
+
+def test_the_preflight_says_an_embedding_that_is_not_mounted_is_missing(lam, tmp_path) -> None:
+    """An empty path is not a wrong file: the operator is told to mount one there, not over one."""
+    import preflight  # noqa: PLC0415
+
+    model = b"stands in for flame2023_Open.pkl"
+    _checkout(tmp_path, model, lambda path: None)
+    refused = preflight.problems(tmp_path, flame_sha256=hashlib.sha256(model).hexdigest())
+    assert refused == [
+        f"{rel} is missing: mount the one embedding.py writes there" for rel in preflight.EMBEDDING_PATHS
+    ]
 
 
 def test_a_format_3_npy_keeps_unicode_field_names(lam, tmp_path) -> None:
@@ -853,6 +875,47 @@ def test_refine_aims_so_the_head_s_bounding_sphere_fits_the_frame(lam) -> None:
     half_fov = math.radians(rg.FOV_DEG) / 2
     assert math.isclose(distance, rg.FRAME_MARGIN * r / math.sin(half_fov), rel_tol=1e-6)
     assert math.asin(r / distance) <= half_fov
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_refine_refuses_to_aim_at_a_head_with_a_non_finite_position(lam, bad) -> None:
+    """A diverged Gaussian would make the camera distance NaN without a word (builtin max keeps NaN): refused."""
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    attrs = {"x": np.array([0.0, 0.1, bad]), "y": np.zeros(3), "z": np.zeros(3)}
+    with pytest.raises(ValueError, match="1 of 3 Gaussians have a NaN or infinite position"):
+        rg._aim_from_attrs(attrs)
+
+
+def test_refine_refuses_to_save_a_render_with_nan_pixels(lam, tmp_path) -> None:
+    """clamp keeps NaN and NaN cast to uint8 is arbitrary: a diverged render is refused, not written as an image."""
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    class Tensor:
+        """Just what save_render asks of a torch tensor, over numpy: the test needs no torch."""
+
+        def __init__(self, a: np.ndarray) -> None:
+            self.a = a
+
+        def detach(self) -> Tensor:
+            return self
+
+        def cpu(self) -> Tensor:
+            return self
+
+        def permute(self, *axes: int) -> Tensor:
+            return Tensor(self.a.transpose(axes))
+
+        def numpy(self) -> np.ndarray:
+            return self.a
+
+    rgb = np.full((3, 4, 4), 0.5, dtype=np.float32)
+    rgb[0, 1, 1] = np.nan
+    with pytest.raises(ValueError, match="NaN or infinite pixels"):
+        rg.save_render(Tensor(rgb), tmp_path / "best.png")
+    assert not (tmp_path / "best.png").exists()
+    rg.save_render(Tensor(np.full((3, 4, 4), 0.5, dtype=np.float32)), tmp_path / "best.png")
+    assert (tmp_path / "best.png").is_file()
 
 
 def test_refine_reads_a_portrait_upright_whatever_its_exif_orientation(lam, tmp_path) -> None:

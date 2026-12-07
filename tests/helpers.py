@@ -33,6 +33,16 @@ STOCK = Provenance(kind="stock", source="generated in tests/helpers.py", license
 RELEASE = "ab" * 32
 
 
+async def settle(job: object, seconds: float = 10.0) -> None:
+    """Wait for a background job (anything with ``live``) to end. One that never does fails the test with its
+    state, rather than hanging the run."""
+    deadline = time.monotonic() + seconds
+    while job.live:  # type: ignore[attr-defined]
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the job is still {getattr(job, 'state', 'live')} after {seconds:g} s")
+        await asyncio.sleep(0.02)
+
+
 def consent_record(**over: object) -> ConsentRecord:
     """A consent record for the placeholder release: face and voice (neutral, warm), avatar and video."""
     fields: dict = {

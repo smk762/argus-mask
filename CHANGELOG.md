@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A guided step that fails to keep its files never deletes the only copy of the one it replaced**: if a replaced
+  file cannot be put back, it stays beside its place and the error names it, with the move that restores it.
+- Turns measure the head they recorded: the copy served for measuring is hashed again, and a head changed meanwhile
+  fails the job instead of being measured under the old record.
+- The voice page's Make waits for what the chosen source must name (a generated voice's generator, a consenting
+  speaker and the release's sha256), as the server would refuse without it.
+- lam: the preflight says an embedding that is not mounted is missing, not wrong; the Gaussian refine refuses a
+  NaN or infinite position or pixel instead of aiming a NaN camera or saving arbitrary pixels.
 - **`record` refuses when the consent check fails TLS or answers in something other than HTTP**: an untrusted
   certificate or a non-HTTP reply used to count as "unreachable" and skip the check. A broken plate listing refuses
   the scene with a reason instead of crashing.

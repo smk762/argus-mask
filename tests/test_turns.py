@@ -14,6 +14,7 @@ from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import Check, GuidedError, GuidedStore, StepResult
 from argus_mask.editor.turns import TurnsJobs, analyze_synthetic
 from argus_mask.turns import DEFAULT_GAP, measure_limits, synthetic_pose
+from tests.helpers import settle
 
 
 def _report(weak: bool):
@@ -74,8 +75,7 @@ async def test_turns_job_writes_limits(tmp_path: Path) -> None:
     )
     assert jobs.check() is None
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert job.state == "done"
     assert job.limits is not None
     assert 8 <= float(job.limits["yaw"]) <= 14
@@ -151,10 +151,34 @@ async def test_asking_for_turns_hashes_nothing_on_the_event_loop(
     )
     store.path("guide", "candidates/c1/head.zip").write_bytes(b"another head")
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert on_loop and not any(on_loop)
     assert job.state == "failed" and "head changed" in job.error
     store.path("guide", "candidates/c1/head.zip").unlink()
     with pytest.raises(GuidedError, match="not where its build kept it"):
         jobs.start("guide", "c1")
+
+
+async def test_a_head_changed_after_it_was_hashed_is_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The head changes between the job's hash and the copy it serves: the copy is checked, and nothing is measured."""
+    from argus_mask.editor import turns
+
+    store = GuidedStore(tmp_path / "assets")
+    _seed_build(store)
+    script = tmp_path / "measure_turns.py"
+    script.write_text("raise SystemExit('not run')\n", encoding="utf-8")
+    jobs = TurnsJobs(store, TurnsSettings(script=script))
+    measured: list[str] = []
+
+    async def never(*_: object) -> dict:
+        measured.append("ran")
+        return {}
+
+    monkeypatch.setattr(jobs, "_script", never)
+    monkeypatch.setattr(turns.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
+    job = jobs.start("guide", "c1")
+    await settle(job)
+    assert job.state == "failed" and "head changed" in job.error
+    assert measured == [] and store.load("guide").get("turns", "c1") is None

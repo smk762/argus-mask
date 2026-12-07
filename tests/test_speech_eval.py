@@ -21,6 +21,7 @@ from argus_mask.speech_eval import (
     score,
     synthetic_gaps,
 )
+from tests.helpers import settle
 
 
 def test_stutter_series_matches_161_before() -> None:
@@ -96,8 +97,7 @@ async def test_speech_job_writes_scores(tmp_path: Path) -> None:
     )
     assert jobs.check() is None
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert job.state == "done"
     assert job.scores is not None and float(job.scores["closed_share"]) >= 0.55
     result = store.load("guide").get("speech", "c1")
@@ -116,8 +116,7 @@ async def test_speech_job_flags_stutter(tmp_path: Path) -> None:
         analyze=analyze_synthetic(stutter=True),
     )
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert job.state == "done"
     result = store.load("guide").get("speech", "c1")
     assert result is not None and result.standing == "advisory"
@@ -245,8 +244,7 @@ async def test_asking_for_speech_hashes_nothing_on_the_event_loop(
     )
     store.path("guide", "candidates/c1/head.zip").write_bytes(b"another head")
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert on_loop and not any(on_loop)
     assert job.state == "failed" and "head changed" in job.error
     store.path("guide", "candidates/c1/head.zip").unlink()

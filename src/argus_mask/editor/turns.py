@@ -193,7 +193,7 @@ class TurnsJobs:
         try:
             face_dir.mkdir(parents=True)
             model = face_dir / f"{FACE}.zip"
-            shutil.copyfile(head_path, model)
+            await asyncio.to_thread(self._serve_copy, head_art, head_path, model, job.candidate)
             manifest = build_manifest(
                 model,
                 face_id=FACE,
@@ -289,6 +289,14 @@ class TurnsJobs:
             started=started,
             finished=self.clock(),
         )
+
+    @staticmethod
+    def _serve_copy(head: Artifact, path: Path, model: Path, candidate: str) -> None:
+        """Copy the head to where it is served, and check the copy: the one measured is the one recorded, even if the
+        build's file changed after :meth:`_inputs` hashed it."""
+        shutil.copyfile(path, model)
+        if sha256_file(model) != head.sha256:
+            raise GuidedError(f"{candidate}'s head changed since its build was recorded: build it again, then retry")
 
     def _inputs(self, record: Any, build_id: str, candidate: str, *, verify: bool = True) -> tuple[Artifact, Path]:
         build = record.get("build", candidate)

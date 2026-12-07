@@ -601,25 +601,34 @@ def test_a_build_asked_for_during_an_export_runs_even_for_a_new_name() -> None:
     source = (PAGE / "editor.js").read_text(encoding="utf-8")
     at = source.index("$('export').addEventListener('click', async () =>")
     handler = "async () =>" + _block(source[at:].split("async () =>", 1)[1], 0)
+    # The page's own Build (the form's submit), pressed while the export holds busy: not a flag set by hand.
+    at = source.index("$('form').addEventListener('submit', (event) =>")
+    submit = "(event) =>" + _block(source[at:].split("(event) =>", 1)[1], 0)
     out = _node(f"""
 let shown = {{ id: 'f1', name: 'F' }};
 const made = new Map();
 const window = {{ confirm: () => true }};
-let busy = false; let again = false; let submitted = false;
-const scheduled = []; const builds = [];
-const schedule = (d) => scheduled.push(d); const runBuild = () => builds.push('build');
-const meta = () => {{}}; const status = () => {{}}; const openScreen = () => {{}}; const loadStarts = async () => {{}};
+let busy = false; let again = false; let submitted = false;   // editor.js's own flags, which both handlers share
+const scheduled = []; const builds = []; const said = [];
+const schedule = (d) => scheduled.push(d); const runBuild = () => builds.push(busy ? 'during the export' : 'build');
+const meta = () => {{}}; const status = (text) => said.push(text); const openScreen = () => {{}};
+const loadStarts = async () => {{}};
 const reply = later();
 const json = () => reply;
 const exportClick = {handler};
+const buildPressed = {submit};
 const done = exportClick();
 await tick();
-submitted = true;   // Build pressed during the export: only the name changed, so schedule() would skip it
+let prevented = false;
+buildPressed({{ preventDefault: () => {{ prevented = true; }} }});
+const queued = {{ builds: [...builds], submitted, prevented }};
 reply.resolve({{ path: 'assets/f1' }});
 await done;
-console.log(JSON.stringify({{ busy, builds, scheduled }}));
+console.log(JSON.stringify({{ queued, busy, builds, scheduled, waited: said.some((t) => t.includes('this one follows')) }}));
 """)
-    assert out == {"busy": False, "builds": ["build"], "scheduled": []}
+    assert out["queued"] == {"builds": [], "submitted": True, "prevented": True}  # held while the export runs
+    assert out["waited"] is True
+    assert {k: out[k] for k in ("busy", "builds", "scheduled")} == {"busy": False, "builds": ["build"], "scheduled": []}
 
 
 EDITOR = (PAGE / "editor.js").read_text(encoding="utf-8")
@@ -1097,6 +1106,7 @@ let state = {{ can_make: true }};
 let setReport = {{ verdict: 'good' }};
 const clips = [{{ use: true, transcript: 'One.', report: {{ verdict: 'good' }} }}];
 $('v-source').value = 'generated'; $('v-id').value = 'warm'; $('v-name').value = 'Warm'; $('v-confirm').checked = true;
+$('v-generator').value = 'miso speaker 1';
 {_function(VOICES, "function paintMake(")}
 const seen = [];
 paintMake(); seen.push($('v-make').disabled);
@@ -1105,6 +1115,29 @@ paintMake(); seen.push($('v-make').disabled, $('v-note').textContent);
 console.log(JSON.stringify(seen));
 """)
     assert out[:2] == [False, True] and "not assessed" in out[2]
+
+
+def test_make_asks_for_what_the_chosen_source_must_name() -> None:
+    """Generated names what made it; consented names the speaker and the release's sha256: Make waits for each, as
+    the server's provenance() would refuse without it."""
+    out = _node(f"""
+{VOICES_HELPERS}
+let state = {{ can_make: true }};
+let setReport = {{ verdict: 'good' }};
+const clips = [{{ use: true, transcript: 'One.', report: {{ verdict: 'good' }} }}];
+$('v-id').value = 'warm'; $('v-name').value = 'Warm'; $('v-confirm').checked = true;
+{_function(VOICES, "function paintMake(")}
+const seen = [];
+const look = () => seen.push([$('v-make').disabled, $('v-note').textContent]);
+$('v-source').value = 'generated'; paintMake(); look();
+$('v-generator').value = 'miso speaker 1'; paintMake(); look();
+$('v-source').value = 'consented'; paintMake(); look();
+$('v-speaker').value = 'A. Person'; paintMake(); look();
+$('v-release').value = 'ab'.repeat(32); paintMake(); look();
+console.log(JSON.stringify(seen));
+""")
+    assert [disabled for disabled, _ in out] == [True, False, True, True, False]
+    assert "what made the voice" in out[0][1] and "consenting speaker" in out[2][1] and "sha256" in out[3][1]
 
 
 def test_a_preview_of_a_candidate_without_a_rest_set_does_not_keep_another_build_s() -> None:
