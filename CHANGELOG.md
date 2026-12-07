@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The guided editor keeps a build it has committed**: a failure after a build's record is renamed into place no
+  longer rolls its files back under it, and holding a file for rollback never overwrites one already at the backup
+  name.
+- Speech, rest-fit and turns re-check the sha256 of the head they serve, so a head changed after its hash is refused
+  rather than measured; a turns report that does not say its threshold is refused.
 - **The release image's bases are pinned by digest**: `python:3.11-slim` and the `uv` binary copied into the image
   (now 0.13.5) change only by a commit; dependabot proposes updates.
 - A consent revocation reserves its name in the bin before moving there, so a revocation landing at the same moment
