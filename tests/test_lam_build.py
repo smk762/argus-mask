@@ -37,11 +37,11 @@ pair=$1; name=${pair%%=*}; img=${pair#*=}
 mkdir -p "$WORK" "$HEADS/$name"
 echo "$img|${FIT_SHAPE:-}|$LAM_CONTAINER" >> "$FAKE/runs"
 if [ -e "$FAKE/leased" ]; then echo held >> "$FAKE/lease"; else echo free >> "$FAKE/lease"; fi
-mkdir "$FAKE/lock" 2>/dev/null || echo overlap >> "$FAKE/overlaps"
+took=; if mkdir "$FAKE/lock" 2>/dev/null; then took=1; else echo overlap >> "$FAKE/overlaps"; fi
 cp "$img" "$WORK/$name.png"
 checked="FLAME core: argus-mask's; FLAME model: 2023 Open; painted texture: grey"
 BODY
-rmdir "$FAKE/lock"
+if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi  # never the lock another run holds
 """
 BUILDS = r"""
 printf '%s\n' "$checked" "DONE (519, 512, 512, 3) peak VRAM GB 8.68" "EXPORTED /work/out-$name/oac" > "$WORK/$name.log"

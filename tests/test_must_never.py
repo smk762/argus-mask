@@ -99,7 +99,7 @@ def test_no_route_serves_a_consent_record(apps) -> None:
                     continue
                 params = {"use": "video"} if route.path.endswith("/consent") else {}
                 reply = client.get(_path(route), params=params)
-                leaked = [f for f in record_only if f in reply.text]
+                leaked = [f for f in record_only if f.lower() in reply.text.lower()]
                 assert not leaked, f"GET {route.path} served {leaked}"
                 if "{face_id}" in route.path and route.path not in may_refuse:
                     assert reply.status_code < 300, f"GET {route.path} answered {reply.status_code}: never asked"
@@ -115,7 +115,7 @@ def test_no_route_serves_a_consent_record(apps) -> None:
                     continue
                 for method in sorted((route.methods or set()) & {"POST", "PUT", "PATCH", "DELETE"}):
                     reply = client.request(method, _path(route), content=b"{}")
-                    leaked = [f for f in record_only if f in reply.text]
+                    leaked = [f for f in record_only if f.lower() in reply.text.lower()]
                     assert not leaked, f"{method} {route.path} served {leaked}"
                     written += 1
     assert written > 20
