@@ -90,26 +90,33 @@ jobs:
 
   release-tag:
     # The tag the image jobs build: the pushed one, or on a cortex dispatch the
-    # newest final release. A pre-release never moved `latest`, so a dispatch
-    # does not rebuild one.
+    # newest final release. Only the newest final release (vX.Y.Z) moves
+    # `latest`: a pre-release, or a fix tagged on an older line after a newer
+    # release, never does. So a dispatch does not rebuild a pre-release.
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
+      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'repository_dispatch'
+        with:
+          persist-credentials: false # only ls-remote, on a public repo
       - id: tag
         env:
           CORTEX_VERSION: ${{ github.event.client_payload.version }}
         run: |
+          refs=$(git ls-remote --tags origin 'refs/tags/v*')
+          newest=$(echo "$refs" | sed -n 's|.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)\(\^{}\)\{0,1\}$|\1|p' | sort -uV | tail -n1)
           if [ "$GITHUB_EVENT_NAME" != repository_dispatch ]; then
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
             echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_REF_NAME" = "$newest" ]; then latest=true; else latest=false; fi
+            echo "latest=$latest" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_REF_NAME moves latest: $latest (the newest final release is ${newest:-none})."
             exit 0
           fi
-          refs=$(git ls-remote --tags origin 'refs/tags/v*')
-          tag=$(echo "$refs" | sed -n 's|.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)\(\^{}\)\{0,1\}$|\1|p' | sort -uV | tail -n1)
+          tag=$newest
           if [ -z "$tag" ]; then
             echo "::notice::No release tag yet, so no image to rebuild for cortex $CORTEX_VERSION."
             exit 0
@@ -119,6 +126,7 @@ jobs:
           echo "Rebuilding $tag ($sha) for cortex $CORTEX_VERSION."
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "latest=true" >> "$GITHUB_OUTPUT"
 
   publish-image:
     runs-on: ubuntu-latest
@@ -145,10 +153,14 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/argus-mask
           labels: org.opencontainers.image.revision=${{ needs.release-tag.outputs.sha }}
+          # `latest` only from release-tag's verdict, never metadata-action's own
+          # (which would move it for any final tag, an older line's included).
+          # {{major}}.{{minor}} is never emitted for a pre-release.
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}},value=${{ needs.release-tag.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-tag.outputs.tag }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ needs.release-tag.outputs.latest == 'true' }}
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
