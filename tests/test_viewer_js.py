@@ -53,6 +53,50 @@ console.log(JSON.stringify(out));
     assert times == pytest.approx([250, 250, 1250, 1250, 1750], abs=1e-6), times
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_stream_s_label_stays_until_its_delayed_playout_is_over() -> None:
+    """With external sound delayed (?delay=5000) the last words play seconds after 'end': the label stays for them."""
+    source = (VIEWER / "viewer.js").read_text(encoding="utf-8")
+    names = ("clockNow", "timelineNow", "clearStreamLabelAfter")
+    functions = "\n".join(_block(source, source.index(f"function {n}(")) for n in names)
+    script = f"""
+const page = {{ t: 100 }};
+const performance = {{ now: () => page.t * 1000 }};
+let audio = null;
+let anchor = null;
+let clockDomain = null;
+const LABEL_AFTER_MS = 4000;
+const labels = {{ stream: 'Voice of a real person' }};
+let shown = labels.stream;
+const showDisclosure = () => {{ shown = labels.stream; }};
+let labelTimer = null;
+let timers = [];
+const setTimeout = (fn, ms) => {{ timers.push({{ at: page.t + ms / 1000, fn }}); return timers.length; }};
+const clearTimeout = () => {{ timers = []; }};
+const advance = (s) => {{
+  page.t += s;
+  const due = timers.filter((t) => t.at <= page.t + 1e-9);
+  timers = timers.filter((t) => t.at > page.t + 1e-9);
+  due.forEach((t) => t.fn());
+}};
+{functions}
+const out = [];
+clockNow();
+anchor = {{ clock: 100 + 0.25 + 5, t: 0 }};   // BUFFER_S 0.25 and DELAY_S 5: position 0 plays 5.25 s from now
+page.t = 101;                                  // the stream's last frame (1000 ms) arrives and 'end' follows
+clearStreamLabelAfter(1000);
+advance(4); out.push(shown);                   // the old fixed 4 s: the last second has not played yet
+advance(5.24); out.push(shown);                // 1000 ms played at 106.25; 4 s more is 110.25
+advance(0.02); out.push(shown);
+console.log(JSON.stringify(out));
+"""
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(run.stdout) == ["Voice of a real person", "Voice of a real person", None]
+    end = _block(source, source.index("message.type === 'end'"))
+    assert "clearStreamLabelAfter(Math.max(playoutEndMs, last ? last.t_ms : -Infinity))" in end
+    assert "playoutEndMs = Math.max(playoutEndMs, startMs + (samples.length / sampleRate) * 1000)" in source
+
+
 def test_a_splat_head_that_fails_to_come_up_is_disposed() -> None:
     """Past ``head.r = r`` the renderer holds a canvas, a context and a worker: a throw there disposes the head."""
     source = (VIEWER / "splat.js").read_text(encoding="utf-8")
