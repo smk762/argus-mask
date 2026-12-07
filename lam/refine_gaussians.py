@@ -143,6 +143,13 @@ def _aim_from_attrs(attrs: dict[str, np.ndarray] | dict[str, torch.Tensor]) -> t
         return v.detach().float().cpu().numpy() if hasattr(v, "detach") else np.asarray(v)
 
     xyz = np.stack([np_of(attrs["x"]), np_of(attrs["y"]), np_of(attrs["z"])], axis=1)
+    # A NaN position would make the distance NaN (builtin max keeps it), and the camera with it: say so instead.
+    if not np.isfinite(xyz).all():
+        bad = int((~np.isfinite(xyz).all(axis=1)).sum())
+        raise ValueError(
+            f"{bad} of {len(xyz)} Gaussians have a NaN or infinite position: the refine diverged. Run it again from "
+            "the LAM head with a stronger --pull or a smaller --steps-scale"
+        )
     center = xyz.mean(axis=0).astype(np.float32)
     half = float(np.max(np.linalg.norm(xyz - center, axis=1)))
     distance = max(FRAME_MARGIN * half / math.sin(math.radians(FOV_DEG) / 2), 0.2)
@@ -399,7 +406,14 @@ def refine(
 def save_render(rgb: torch.Tensor, path: Path) -> None:
     from PIL import Image
 
-    arr = (rgb.detach().clamp(0, 1).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
+    # clamp keeps NaN, and NaN cast to uint8 is whatever the platform gives: a diverged render is refused, not saved.
+    pixels = rgb.detach().permute(1, 2, 0).cpu().numpy()
+    if not np.isfinite(pixels).all():
+        raise ValueError(
+            f"the render for {path.name} has NaN or infinite pixels: the refine diverged. Run it again from the LAM "
+            "head with a stronger --pull or a smaller --steps-scale"
+        )
+    arr = (np.clip(pixels, 0, 1) * 255).astype(np.uint8)
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(arr).save(path)
 

@@ -772,3 +772,33 @@ def test_a_result_that_cannot_be_kept_leaves_the_files_as_they_were(
         assert hashlib.sha256(store.path("guide", art.file).read_bytes()).hexdigest() == art.sha256
     assert store.put("guide", second, new).outputs == second.outputs  # and it can be kept once it can be written
     assert store.path("guide", "candidates/c1/crop.png").read_bytes() == b"new crop"
+
+
+def test_an_original_that_cannot_be_put_back_is_kept_and_named(tmp_path: Path, monkeypatch) -> None:
+    """The record cannot be written and a replaced file cannot go back: the only copy of it is not deleted, and the
+    error says where it is."""
+    import os
+
+    from argus_mask.editor import guided
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait"}
+    second = result("source", outputs=[store.artifact("portrait", f, d) for f, d in new.items()])
+    replace = os.replace
+
+    def stuck(src: object, dst: object) -> None:
+        if str(src).endswith(".was"):
+            raise PermissionError("no")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_write", lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        patch.setattr(guided.os, "replace", stuck)
+        with pytest.raises(GuidedError, match="could not be put back") as caught:
+            store.put("guide", second, new)
+    held = list((store.root / "guide" / "candidates" / "c1").glob(".portrait.png.*.was"))
+    assert len(held) == 1 and held[0].read_bytes() == b"old portrait"
+    assert str(held[0]) in str(caught.value)

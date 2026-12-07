@@ -248,7 +248,11 @@ function paintMake() {
               : !/^[a-z0-9][a-z0-9-]{0,62}$/.test($('v-id').value) ? 'An id: lower case letters, digits and dashes.'
                 : !$('v-name').value.trim() ? 'A name.'
                   : kind === 'personal' ? (!$('v-origin').value.trim() ? 'Say where the clips come from, for your own record.' : '')
-                    : !$('v-confirm').checked ? 'Confirm where the clips come from.' : '';
+                    // what the server's provenance() refuses without: asked for here, before the clips go up
+                    : kind === 'generated' && !$('v-generator').value.trim() ? 'Say what made the voice: the TTS model and speaker, or the description.'
+                      : kind === 'consented' && !$('v-speaker').value.trim() ? 'Name the consenting speaker, as the release does.'
+                        : kind === 'consented' && !/^[0-9a-f]{64}$/i.test($('v-release').value.trim()) ? 'The sha256 of the signed release (never the release).'
+                          : !$('v-confirm').checked ? 'Confirm where the clips come from.' : '';
   $('v-make').disabled = Boolean(why);
   $('v-note').textContent = why;
 }

@@ -18,6 +18,7 @@ from argus_mask.editor.age import AgeJobs, read_age_synthetic
 from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.curator import AgeReading, CuratorClient, CuratorError
 from argus_mask.editor.guided import Check, GuidedStore, StepResult
+from tests.helpers import settle
 
 
 def _png(colour: tuple[int, int, int] = (200, 180, 160)) -> bytes:
@@ -114,8 +115,7 @@ async def test_age_job_flags_photo_head(tmp_path: Path) -> None:
     )
     assert jobs.check() is None
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert job.state == "done"
     result = store.load("guide").get("age", "c1")
     assert result is not None and result.standing == "advisory"
@@ -130,8 +130,7 @@ async def test_age_job_passes_character_head(tmp_path: Path) -> None:
     _seed(store)
     jobs = AgeJobs(store, AgeSettings(), read_age=read_age_synthetic(28.0, 29.5))
     job = jobs.start("guide", "c1")
-    while job.live:
-        await asyncio.sleep(0.02)
+    await settle(job)
     assert job.state == "done"
     result = store.load("guide").get("age", "c1")
     assert result is not None and result.standing == "passed"

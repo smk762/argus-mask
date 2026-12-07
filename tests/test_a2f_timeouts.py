@@ -19,7 +19,7 @@ SERVER = Path(__file__).parent.parent / "a2f" / "server.py"
 
 
 def test_every_timeout_is_caught_as_both_classes() -> None:
-    bare = _lone_timeouts(SERVER.read_text())
+    bare = _lone_timeouts(SERVER.read_text(encoding="utf-8"))
     assert bare == [], f"a2f/server.py names one TimeoutError class alone on lines {bare}: catch TIMEOUT"
 
 

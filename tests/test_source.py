@@ -23,7 +23,7 @@ from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import GuidedError, GuidedStore
 from argus_mask.editor.source import SourceError, SourceJobs
 from argus_mask.portraits import CHECKPOINT, prompt_for, subject_line
-from tests.helpers import live_server, write_consent
+from tests.helpers import live_server, settle, write_consent
 from tests.test_backgrounds import png
 
 TODAY = datetime.now(UTC).date()
@@ -195,29 +195,34 @@ def test_upload_synthetic_lora_refused(tmp_path: Path) -> None:
             jobs.upload("guide", "c1", picture, kind="synthetic", record_id="rec-lora")
 
 
-def test_upload_consented_needs_covering_record(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("record", "why"),
+    [
+        (None, "no consent record for its release"),
+        ({"subject": "B. Other"}, "its subject is not the person its release's consent record names"),
+        ({"release_sha256": "cd" * 32}, "no consent record for its release"),
+    ],
+    ids=["no-record", "another-subject", "another-release"],
+)
+def test_upload_consented_needs_covering_record(tmp_path: Path, record: dict | None, why: str) -> None:
+    """A consent record exists only for someone else, or under another release: it does not cover this upload, and
+    nothing of the refused upload is kept. Once the record names this subject and release, the upload goes in."""
     assets = tmp_path / "assets"
     picture = png(32, 40)
+    asked = {"kind": "consented", "subject": "A. Person", "release_sha256": "ab" * 32}
     with fake_portrait_darkroom(image=picture) as (url, _c, _s):
         jobs = _jobs(assets, url)
-        with pytest.raises(SourceError, match="may not be used"):
-            jobs.upload(
-                "guide",
-                "c1",
-                picture,
-                kind="consented",
-                subject="A. Person",
-                release_sha256="ab" * 32,
-            )
-        write_consent(assets)
-        result = jobs.upload(
-            "guide",
-            "c1",
-            picture,
-            kind="consented",
-            subject="A. Person",
-            release_sha256="ab" * 32,
-        )
+        if record is not None:
+            write_consent(assets, **record)
+        with pytest.raises(SourceError, match=re.escape(f"this portrait may not be used: {why}")):
+            jobs.upload("guide", "c1", picture, **asked)
+        assert not jobs.store.path("guide", "candidates/c1/portrait.png").exists()
+        assert jobs.store.load("guide").get("source", "c1") is None
+        if record is not None and "subject" in record:
+            asked["subject"] = record["subject"]  # one record per release: upload as the subject it names
+        else:
+            write_consent(assets)  # A. Person, under release "ab" * 32
+        result = jobs.upload("guide", "c1", picture, **asked)
     assert result.data["kind"] == "consented"
 
 
@@ -259,7 +264,8 @@ def test_upload_over_size_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(source_mod, "MAX_PORTRAIT_BYTES", 20)
     with fake_portrait_darkroom() as (url, _c, _s):
         jobs = _jobs(tmp_path / "assets", url)
-        with pytest.raises(SourceError, match="at most|MB|bytes"):
+        # the size check's own words, and nothing else's: a decode or format error does not pass for it
+        with pytest.raises(SourceError, match=r"^send at most 0 MB$"):
             jobs.upload("guide", "c1", png(64, 80), kind="personal")
 
 
@@ -318,8 +324,7 @@ async def test_generate_batch_writes_candidates(tmp_path: Path) -> None:
         job = jobs.start_generate(
             "guide", age=30, hair="short dark", clothes="a crew-neck", style="character", seed_text="501-502"
         )
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "done"
         assert job.candidates == ["s501", "s502"]
         for cand in job.candidates:
@@ -336,8 +341,7 @@ async def test_generate_lora_refuses_synthetic(tmp_path: Path) -> None:
     with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
         jobs = _jobs(tmp_path / "assets", url)
         job = jobs.start_generate("guide", age=28, style="character", seed_text="7")
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "failed"
         source = jobs.store.load("guide").get("source", "s7")
         assert source is not None and source.standing == "refused"
@@ -351,8 +355,7 @@ async def test_restyle_never_raises_kind(tmp_path: Path) -> None:
         jobs = _jobs(tmp_path / "assets", url)
         jobs.upload("guide", "c1", picture, kind="personal", source="a photo of me")
         job = jobs.start_restyle("guide", "c1", style="character", seed=99)
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "done"
         source = jobs.store.load("guide").get("source", "c1")
         assert source is not None
@@ -393,8 +396,7 @@ async def test_restyle_synthetic_stays_when_cleared(tmp_path: Path) -> None:
             ),
         )
         job = jobs.start_restyle("guide", "c1", style="character", seed=3)
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "done"
         source = jobs.store.load("guide").get("source", "c1")
         # The restyle's own record cleared (no LoRA): the source is the restyle's, and it stays synthetic.
@@ -410,14 +412,12 @@ async def test_restyle_synthetic_falls_to_personal_when_not_cleared(tmp_path: Pa
     with fake_portrait_darkroom(image=picture) as (url, _c, _s):
         jobs = _jobs(assets, url)
         job = jobs.start_generate("guide", age=40, hair="grey", style="character", seed_text="3")
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert jobs.store.load("guide").get("source", "s3").data["kind"] == "synthetic"
     with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
         jobs = _jobs_on(jobs.store, url)
         job = jobs.start_restyle("guide", "s3", style="character", seed=4)
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "done"
         source = jobs.store.load("guide").get("source", "s3")
         assert source.data["way"] == "restyle" and source.data["prior_kind"] == "synthetic"
@@ -436,22 +436,19 @@ async def test_a_refused_retry_of_a_seed_keeps_the_source_it_made_before(tmp_pat
     with fake_portrait_darkroom(image=picture) as (url, _c, _s):
         jobs = _jobs(tmp_path / "assets", url)
         job = jobs.start_generate("guide", age=28, style="character", seed_text="7")
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         before = jobs.store.load("guide").get("source", "s7")
         assert before is not None and before.standing == "passed"
     with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
         jobs = _jobs_on(jobs.store, url)
         job = jobs.start_generate("guide", age=28, style="character", seed_text="7")
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert job.state == "failed" and "LoRA" in (job.error or "")  # the refusal is reported
         assert jobs.store.load("guide").get("source", "s7") == before  # but the passed source is still recorded
     with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
         jobs = _jobs_on(jobs.store, url)
         job = jobs.start_generate("guide", age=28, style="character", seed_text="8")
-        while job.live:
-            await asyncio_sleep()
+        await settle(job)
         assert jobs.store.load("guide").get("source", "s8").standing == "refused"  # a new seed's refusal is kept
 
 
@@ -533,35 +530,78 @@ def test_editor_routes(tmp_path: Path) -> None:
 
 
 def test_source_never_imports_a_gpu_lease() -> None:
-    """Must never: a LAM lease is held around darkroom (#178 / #155). Darkroom leases for itself."""
-    import ast
-    from pathlib import Path
+    """Must never: a LAM lease is held around darkroom (#178 / #155). Darkroom leases for itself.
 
-    tree = ast.parse((Path(__file__).resolve().parents[1] / "src/argus_mask/editor/source.py").read_text())
-    assert not _leases(tree), _leases(tree)
-    # Every way of importing one is seen.
+    Not in source.py, by any form of import, and not in any argus_mask module it imports, however deep."""
+    import ast
+
+    src = Path(__file__).resolve().parents[1] / "src"
+    seen, todo, found = set(), ["argus_mask.editor.source"], {}
+    while todo:
+        module = todo.pop()
+        path = src / (module.replace(".", "/") + ".py")
+        if module in seen or not path.is_file():
+            path = src / module.replace(".", "/") / "__init__.py"
+            if module in seen or not path.is_file():
+                continue
+        seen.add(module)
+        package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if hits := _leases(tree, package):
+            found[module] = hits
+        todo += [m for m in _imports(tree, package) if m.startswith("argus_mask.")]
+    assert "argus_mask.portraits" in seen and "argus_mask.editor.guided" in seen  # the walk does go through
+    assert not found, found
+    # Every way of importing one is seen, static or dynamic.
     for line in ("import argus_mask.gpu", "import argus_mask.lam.lease as x", "from . import gpu", "from .. import lease",
-                 "from argus_mask.gpu import lease", "from argus_cortex.gpu import GpuCoordinator"):  # fmt: skip
-        assert _leases(ast.parse(line)), line
+                 "from argus_mask.gpu import lease", "from argus_cortex.gpu import GpuCoordinator",
+                 "importlib.import_module('argus_mask.gpu')", "import_module('.lease', 'argus_mask.lam')",
+                 "__import__('argus_cortex.gpu')", "importlib.import_module(name)",
+                 "importlib.util.spec_from_file_location('x', 'src/argus_mask/lam/lease.py')"):  # fmt: skip
+        assert _leases(ast.parse(line), "argus_mask.editor"), line
+    assert not _leases(ast.parse("importlib.import_module('json')"), "argus_mask.editor")
 
 
-def _leases(tree) -> set[str]:  # noqa: ANN001
-    """The GPU leases a module imports, by any form of import."""
+_DYNAMIC = {"import_module", "__import__", "spec_from_file_location", "SourceFileLoader", "run_path", "run_module"}
+
+
+def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
+    """Every module name *tree* imports, relative ones resolved against *package*, dynamic ones by their string
+    arguments; ``<dynamic>`` for a dynamic import whose name is not a literal (which could be anything)."""
     import ast
+    import importlib.util
 
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             imported |= {name.name for name in node.names}
         elif isinstance(node, ast.ImportFrom):
-            imported |= {f"{node.module or ''}.{name.name}" for name in node.names}
-    return {m for m in imported if "gpu" in m or m.split(".")[-1] == "lease" or "LAM_HEAD" in m}
+            base = node.module or ""
+            if node.level:
+                base = importlib.util.resolve_name("." * node.level + base, package)
+            imported |= {base} | {f"{base}.{name.name}" for name in node.names}
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+            if name not in _DYNAMIC:
+                continue
+            words = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if not words:
+                imported.add("<dynamic>")
+            for word in words:
+                if word.startswith("."):
+                    word = importlib.util.resolve_name(word, words[1] if len(words) > 1 else package)
+                imported.add(word.removesuffix(".py").replace("/", "."))
+    return imported
 
 
-async def asyncio_sleep() -> None:
-    import asyncio
-
-    await asyncio.sleep(0.02)
+def _leases(tree, package: str = "argus_mask.editor") -> set[str]:  # noqa: ANN001
+    """The GPU leases a module imports, by any form of import (and any import that cannot be read)."""
+    return {
+        m
+        for m in _imports(tree, package)
+        if m == "<dynamic>" or "gpu" in m or m.split(".")[-1] == "lease" or "LAM_HEAD" in m
+    }
 
 
 # ---- restyle: never on another portrait, over its own input, or without the consent it needs ------------

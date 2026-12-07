@@ -531,6 +531,10 @@ def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> 
     assert sorted(f.rsplit("/", 1)[-1] for f in done.unreadable) == ["broken", "garbled"]
     assert "voice.json could not be read" in done.unreadable[str(voices / "garbled")]
 
+    # The CLI on assets with nothing unreadable: the garbled voice alone must fail it, and be the one it names.
+    assets = tmp_path / "assets2"
+    assets.mkdir()
+    write_consent(assets)
     (tmp_path / "voices2" / "garbled").mkdir(parents=True)
     (tmp_path / "voices2" / "garbled" / "voice.json").write_text("{")
     again = CliRunner().invoke(
@@ -542,12 +546,14 @@ def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> 
             "--by",
             "B",
             "--assets",
-            str(tmp_path),
+            str(assets),
             "--voices",
             str(tmp_path / "voices2"),
         ],
     )
     assert again.exit_code == 1 and "could not be read" in again.output and "run this again" in again.output
+    said = " ".join(again.output.split())  # however the console wrapped it
+    assert "garbled" in said and "voice.json could not be read" in said and "broken" not in said, again.output
 
 
 def test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id(tmp_path) -> None:

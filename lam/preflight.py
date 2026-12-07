@@ -109,6 +109,9 @@ def problems(root: Path = Path(), flame_sha256: str = FLAME_OPEN_SHA256) -> list
     ours = embedding.load()
     for rel in EMBEDDING_PATHS:
         path = root / rel
+        if not path.is_file():
+            found.append(f"{rel} is missing: mount the one embedding.py writes there")
+            continue
         try:
             theirs = _load_embedding(path)
             mine = isinstance(theirs, dict) and embedding.same(theirs, ours)

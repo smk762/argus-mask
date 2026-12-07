@@ -273,19 +273,45 @@ def _strip_comments(css: str) -> str:
     return "".join(out)
 
 
+def _own_declarations(body: str) -> str:
+    """*body* without the rules nested in it: a parent's own declarations, never its children's."""
+    out: list[str] = []
+    i = 0
+    while (brace := _next_outside_strings(body, i, "{")) >= 0:
+        # the nested rule's selector starts after the declaration (or the nested rule) before it
+        start = max(i, body.rfind(";", i, brace) + 1, body.rfind("}", i, brace) + 1)
+        out.append(body[i:start])
+        i = _block_end(body, brace) + 1
+    out.append(body[i:])
+    return "".join(out)
+
+
 def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
     """Every rule in *css* as (selector, declarations), braces in strings read as text. A nested rule's selector
-    carries its parent's, as CSS nesting means."""
+    carries its parent's, as CSS nesting means; a parent's declarations are its own, without its nested rules'."""
     found: list[tuple[str, str]] = []
     i = 0
     while (brace := _next_outside_strings(css, i, "{")) >= 0:
         close = _block_end(css, brace)
-        selector, body = f"{outer} {css[i:brace].strip()}".strip(), css[brace + 1 : close]
+        head = css[i:brace]
+        head = head[head.rfind(";") + 1 :]  # a nested rule follows its parent's declarations: not its selector
+        selector, body = f"{outer} {head.strip()}".strip(), css[brace + 1 : close]
         if _next_outside_strings(body, 0, "{") >= 0:
             found.extend(_rules(body, selector))
+            body = _own_declarations(body)
         found.append((selector, body))
         i = close + 1
     return found
+
+
+def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None:
+    """A nested child that hides itself does not make its parent hide: each rule keeps only its own declarations."""
+    css = '.disclosure { color: red; .x { display: none; } &:hover { opacity: 0 } content: "}"; }'
+    rules = dict(_rules(css))
+    assert set(rules) == {".disclosure", ".disclosure .x", ".disclosure &:hover"}
+    assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
+    assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
+    assert "display: none" in rules[".disclosure .x"]
 
 
 def _label_rules(css: str) -> list[tuple[str, str]]:

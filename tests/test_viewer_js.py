@@ -7,6 +7,7 @@ head's clean-up needs a WebGL renderer, so its shape is checked in the source in
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -235,8 +236,15 @@ def test_every_frame_a_splat_head_draws_ends_with_its_soft_edge() -> None:
     for method in ("step(t = 0)", "async exact(t = 0)"):
         body = _block(source, source.index(f"  {method} "))
         assert "this.veil();" in body, method
-        assert body.index("this.veil();") < body.index("this._drawAccessories();"), method
+        at = body.index("this.veil();")
+        assert at < body.index("this._drawAccessories();"), method
         assert body.rstrip("} \n").endswith("this._drawAccessories();"), method
+        # Unconditional: in the method's own block (no if, loop or callback around it), and nothing returns first.
+        opened = body[:at]
+        assert opened.count("{") - opened.count("}") == 1, f"{method}: veil() is nested in a block"
+        assert not re.search(r"\breturn\b", opened), f"{method}: a return before veil() can skip it"
+        line = body[body.rfind("\n", 0, at) + 1 : body.find("\n", at)]
+        assert line.strip() == "this.veil();", f"{method}: veil() shares its line with a condition: {line.strip()!r}"
     veil = _block(source, source.index("  veil() "))
     assert not any(word in veil for word in ("performance.now", "Date", "Math.random"))
 
