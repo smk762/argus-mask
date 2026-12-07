@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -65,6 +66,9 @@ def fake_portrait_darkroom(
 
     if records is not None:
         for rec in records:
+            # Generated ids are gen1, gen2, ...: a seeded one among them would be replaced by the first generate.
+            if re.fullmatch(r"gen\d+", str(rec["id"])):
+                raise ValueError(f"seeded record id {rec['id']!r} collides with a generated one: name it otherwise")
             state["by_id"][rec["id"]] = rec
 
     app = FastAPI()
@@ -121,6 +125,24 @@ def _jobs(assets: Path, url: str) -> SourceJobs:
         ConsentStore(assets),
         darkroom=Darkroom(url, sleep=lambda _s: None),
     )
+
+
+def _jobs_on(store: GuidedStore, url: str) -> SourceJobs:
+    """Source jobs for a build that already exists, asking another darkroom."""
+    return SourceJobs(
+        store,
+        SourceSettings(darkroom_url=url, policy="default"),
+        ConsentStore(store.root.parent),
+        darkroom=Darkroom(url, sleep=lambda _s: None),
+    )
+
+
+def test_a_seeded_record_may_not_take_a_generated_id() -> None:
+    with (
+        pytest.raises(ValueError, match="collides with a generated one"),
+        fake_portrait_darkroom(records=[{"id": "gen1", "outcome": "passed"}]),
+    ):
+        pass
 
 
 def test_upload_personal(tmp_path: Path) -> None:
@@ -353,7 +375,58 @@ async def test_restyle_synthetic_stays_when_cleared(tmp_path: Path) -> None:
             await asyncio_sleep()
         assert job.state == "done"
         source = jobs.store.load("guide").get("source", "c1")
-        assert source is not None and source.data["kind"] == "synthetic"
+        # The restyle's own record cleared (no LoRA): the source is the restyle's, and it stays synthetic.
+        assert source is not None and source.data["way"] == "restyle" and source.data["prior_kind"] == "synthetic"
+        assert source.data["kind"] == "synthetic" and source.data["record_id"] == "gen1"
+
+
+@pytest.mark.asyncio
+async def test_restyle_synthetic_falls_to_personal_when_not_cleared(tmp_path: Path) -> None:
+    """The counterpart: a restyle whose record names a LoRA does not clear, so the synthetic source becomes personal."""
+    picture = png(48, 60)
+    assets = tmp_path / "assets"
+    with fake_portrait_darkroom(image=picture) as (url, _c, _s):
+        jobs = _jobs(assets, url)
+        job = jobs.start_generate("guide", age=40, hair="grey", style="character", seed_text="3")
+        while job.live:
+            await asyncio_sleep()
+        assert jobs.store.load("guide").get("source", "s3").data["kind"] == "synthetic"
+    with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
+        jobs = _jobs_on(jobs.store, url)
+        job = jobs.start_restyle("guide", "s3", style="character", seed=4)
+        while job.live:
+            await asyncio_sleep()
+        assert job.state == "done"
+        source = jobs.store.load("guide").get("source", "s3")
+        assert source.data["way"] == "restyle" and source.data["prior_kind"] == "synthetic"
+        assert source.data["kind"] == "personal"
+
+
+@pytest.mark.asyncio
+async def test_a_refused_retry_of_a_seed_keeps_the_source_it_made_before(tmp_path: Path) -> None:
+    """Candidate ids come from the seed: asking a seed again is a retry, and darkroom refusing it this time must not
+    put a refusal over the passed portrait's record (the file would stay, its provenance lost)."""
+    picture = png(48, 60)
+    with fake_portrait_darkroom(image=picture) as (url, _c, _s):
+        jobs = _jobs(tmp_path / "assets", url)
+        job = jobs.start_generate("guide", age=28, style="character", seed_text="7")
+        while job.live:
+            await asyncio_sleep()
+        before = jobs.store.load("guide").get("source", "s7")
+        assert before is not None and before.standing == "passed"
+    with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
+        jobs = _jobs_on(jobs.store, url)
+        job = jobs.start_generate("guide", age=28, style="character", seed_text="7")
+        while job.live:
+            await asyncio_sleep()
+        assert job.state == "failed" and "LoRA" in (job.error or "")  # the refusal is reported
+        assert jobs.store.load("guide").get("source", "s7") == before  # but the passed source is still recorded
+    with fake_portrait_darkroom(image=picture, loras=[{"name": "char.safetensors"}]) as (url, _c, _s):
+        jobs = _jobs_on(jobs.store, url)
+        job = jobs.start_generate("guide", age=28, style="character", seed_text="8")
+        while job.live:
+            await asyncio_sleep()
+        assert jobs.store.load("guide").get("source", "s8").standing == "refused"  # a new seed's refusal is kept
 
 
 def test_editor_routes(tmp_path: Path) -> None:
