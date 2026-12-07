@@ -224,6 +224,18 @@ async def test_a_script_failure_fails_the_step_and_keeps_no_scores(rig: Rig) -> 
     assert found.scores == {} and found.outputs == []
 
 
+@pytest.mark.parametrize("changed", ["lam/likeness.py", "dinov2/model.safetensors"])
+async def test_a_tool_changed_while_it_ran_keeps_no_scores(rig: Rig, changed: str) -> None:
+    """The record names the tools' sha256: a script or checkpoint changed during the run would make it name bytes
+    other than the ones that scored, so the run is refused and nothing is kept."""
+    docker = Path(rig.settings.docker)
+    docker.write_text(DOCKER.replace("echo LIKENESS", f'echo "# changed" >> "$FAKE/../{changed}"\necho LIKENESS'))
+    rig.built()
+    job, found = await score(rig)
+    assert job.state == "failed" and "changed while likeness ran" in (job.error or "")
+    assert found is None
+
+
 def test_the_editor_scores_a_candidates_likeness(rig: Rig, tmp_path: Path) -> None:
     rig.built()
     app = create_editor_app(
