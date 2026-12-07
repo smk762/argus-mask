@@ -4,22 +4,22 @@
   "face": "splat-04",
   "framing": "head",
   "scene": "ftl",
-  "duration_ms": 12696,
-  "frames": 381,
+  "duration_ms": 12344,
+  "frames": 371,
   "captions": [
     {
       "start_ms": 0,
-      "end_ms": 2314,
+      "end_ms": 2410,
       "text": "At home, I run in real time."
     },
     {
-      "start_ms": 2614,
-      "end_ms": 7297,
+      "start_ms": 2710,
+      "end_ms": 7446,
       "text": "A speech service talks, and every screen on the network that shows me moves in step."
     },
     {
-      "start_ms": 7597,
-      "end_ms": 12696,
+      "start_ms": 7746,
+      "end_ms": 12344,
       "text": "Pick a face and a backdrop, and frame me close or as a floating head."
     }
   ],
@@ -40,7 +40,7 @@
     "life": 1.0
   },
   "made_with": {
-    "argus_mask": "v0.4.0-157-gb821eb0",
+    "argus_mask": "v0.4.0-165-g88f97ca",
     "driver": {
       "name": "a2f",
       "model": null
