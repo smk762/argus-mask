@@ -194,7 +194,7 @@ async def test_likeness_never_starts_before_the_build(rig: Rig) -> None:
 
 async def test_a_build_without_its_pictures_is_refused(rig: Rig) -> None:
     rig.built(with_pictures=False)
-    with pytest.raises(GuidedError, match="portrait-crop|render"):
+    with pytest.raises(GuidedError, match=r"build left no (portrait-crop|render) to score against"):
         rig.jobs().start("guide", "c1")
 
 

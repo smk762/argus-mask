@@ -57,4 +57,18 @@ def test_the_lam_image_imports_what_it_installs_without_deps() -> None:
     imported = re.search(r'python -c "import ([^"]+)"\s*$', step.strip())
     assert imported, "the --no-deps step imports nothing"
     assert {m.strip() for m in imported[1].split(",")} >= {"einops", "kornia.filters", "timm.layers", "transformers"}
-    assert '/opt/mediapipe/bin/python -c "import mediapipe"' in image
+    # The RUN that installs MediaPipe imports it, as one of its own commands: not a comment, nor another step.
+    runs = [_instruction(image, m.start()) for m in re.finditer(r"(?m)^RUN ", image)]
+    step = next(r for r in runs if "/opt/mediapipe/bin/pip install" in r)
+    commands = [c.strip() for c in step.split("&&")]
+    assert '/opt/mediapipe/bin/python -c "import mediapipe"' in commands, commands
+
+
+def _instruction(dockerfile: str, start: int) -> str:
+    """The instruction at *start*, its continuation lines joined: up to the first line not ending in a backslash."""
+    lines: list[str] = []
+    for line in dockerfile[start:].splitlines():
+        lines.append(line.rstrip().removesuffix("\\"))
+        if not line.rstrip().endswith("\\"):
+            break
+    return " ".join(lines)

@@ -256,6 +256,14 @@ def _next_outside_strings(css: str, i: int, chars: str) -> int:
     return -1
 
 
+def _last_outside_strings(css: str, lo: int, hi: int, chars: str) -> int:
+    """The last of *chars* in ``css[lo:hi]`` that is not inside a string, or -1."""
+    last, i = -1, lo
+    while 0 <= (found := _next_outside_strings(css, i, chars)) < hi:
+        last, i = found, found + 1
+    return last
+
+
 def _block_end(css: str, brace: int) -> int:
     """The ``}`` closing the block opened at *brace*, past strings; the end of *css* if it never closes."""
     depth, i = 0, brace
@@ -294,7 +302,7 @@ def _own_declarations(body: str) -> str:
     i = 0
     while (brace := _next_outside_strings(body, i, "{")) >= 0:
         # the nested rule's selector starts after the declaration (or the nested rule) before it
-        start = max(i, body.rfind(";", i, brace) + 1, body.rfind("}", i, brace) + 1)
+        start = max(i, _last_outside_strings(body, i, brace, ";}") + 1)
         out.append(body[i:start])
         i = _block_end(body, brace) + 1
     out.append(body[i:])
@@ -309,7 +317,8 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
     while (brace := _next_outside_strings(css, i, "{")) >= 0:
         close = _block_end(css, brace)
         head = css[i:brace]
-        head = head[head.rfind(";") + 1 :]  # a nested rule follows its parent's declarations: not its selector
+        # a nested rule follows its parent's declarations: not its selector (a ";" in a quoted selector is text)
+        head = head[_last_outside_strings(head, 0, len(head), ";") + 1 :]
         selector, body = f"{outer} {head.strip()}".strip(), css[brace + 1 : close]
         if _next_outside_strings(body, 0, "{") >= 0:
             found.extend(_rules(body, selector))
@@ -327,6 +336,15 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]
+
+
+def test_a_semicolon_in_a_quoted_selector_does_not_split_it() -> None:
+    """A ``;`` inside an attribute selector's string is text: the nested rule keeps its whole selector, and its
+    parent's declarations carry none of it."""
+    css = '.a { color: red; [title="x;y"].disclosure { display: none } }'
+    rules = dict(_rules(css))
+    assert set(rules) == {".a", '.a [title="x;y"].disclosure'}
+    assert rules[".a"].strip() == "color: red;"
 
 
 def _label_rules(css: str) -> list[tuple[str, str]]:

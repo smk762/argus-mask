@@ -803,8 +803,11 @@ console.log(JSON.stringify({{ scene: find('scene-name').value, shot: find('scene
     assert out == {"scene": "garden", "shot": "wide"}
 
 
-def test_another_build_opened_while_the_scenes_load_gets_no_preview_from_this_one() -> None:
-    """Build A's scene panel waits on /scenes; build B is opened: A's panel neither reads B's pick nor loads a head."""
+@pytest.mark.parametrize("switched", [True, False], ids=["another-build", "same-build"])
+def test_another_build_opened_while_the_scenes_load_gets_no_preview_from_this_one(switched: bool) -> None:
+    """Build A's scene panel waits on /scenes; build B is opened: A's panel neither reads B's pick nor loads a head.
+    Left on A, the same harness does load A's head: the empty answer is the guard's, not a path never reached."""
+    opened = "buildId = 'other'; record = { face: {}, candidates: {}, picked: 'b1' };" if switched else ""
     out = _node(f"""
 {_guided("scenePanel", "stepShell")}
 const stepMeta = () => ({{ about: '' }}); const checksList = () => null; const scoresLine = () => null;
@@ -815,12 +818,12 @@ const shown = [];
 const showHead = async (key, picked) => {{ shown.push(key); return null; }};
 record = {{ face: {{}}, candidates: {{}}, picked: 'a1' }};
 scenePanel();
-buildId = 'other'; record = {{ face: {{}}, candidates: {{}}, picked: 'b1' }};   // B opened meanwhile
+{opened}   // B opened meanwhile, or not
 scenes.resolve([]);
 await tick(); await tick();
 console.log(JSON.stringify(shown));
 """)
-    assert out == []
+    assert (out == []) is switched, out
 
 
 @pytest.mark.parametrize(

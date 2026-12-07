@@ -130,6 +130,11 @@ def test_size_caps_hold_for_each_member_all_of_them_and_the_count(tmp_path, monk
     monkeypatch.setattr(faces, "SPLAT_MAX_MEMBER", 1000)
     with pytest.raises(FaceError, match="skin.glb unpacks to over"):
         inspect_splat(path)
+    # Each member, not the first only: here skin.glb (1784 bytes) is under the cap and vertex_order.json is not.
+    monkeypatch.setattr(faces, "SPLAT_MAX_MEMBER", 2000)
+    order = make_splat_zip(tmp_path / "order.zip", GOOD | {"vertex_order.json": json.dumps(list(range(2000))).encode()})
+    with pytest.raises(FaceError, match=r"vertex_order\.json unpacks to over"):
+        inspect_splat(order)
     monkeypatch.setattr(faces, "SPLAT_MAX_MEMBER", 64 << 20)
     monkeypatch.setattr(faces, "SPLAT_MAX_TOTAL", 2000)
     with pytest.raises(FaceError, match="unpack to over 0 MiB together"):
@@ -362,14 +367,34 @@ def test_scans_at_once_inspect_an_archive_once(tmp_path, monkeypatch) -> None:
 
     make_splat_face(tmp_path)
     calls = []
+    store = FaceStore(tmp_path)
+
+    class Watched:
+        """The store's lock, counting who asks for it: the second ask is the other scan, arrived."""
+
+        def __init__(self, lock) -> None:  # noqa: ANN001
+            self.lock, self.asked, self.second = lock, 0, threading.Event()
+
+        def __enter__(self) -> None:
+            self.asked += 1
+            if self.asked == 2:
+                self.second.set()
+            self.lock.__enter__()
+
+        def __exit__(self, *exc: object) -> None:
+            self.lock.__exit__(*exc)
+
+    watched = Watched(store._splat_lock)
+    store._splat_lock = watched
 
     def slow(path):  # noqa: ANN001, ANN202
         calls.append(path)
-        time.sleep(0.2)  # long enough for the other scan to arrive while this one inspects
+        # Inspect only once the other scan is at the lock: the two overlap for certain, not by a sleep's timing.
+        assert watched.second.wait(10), "the second scan never asked"
+        time.sleep(0.05)  # and is waiting on it, not merely about to
         return inspect_splat(path)
 
     monkeypatch.setattr(faces, "inspect_splat", slow)
-    store = FaceStore(tmp_path)
     results = []
     threads = [threading.Thread(target=lambda: results.append(store.scan())) for _ in range(2)]
     for t in threads:

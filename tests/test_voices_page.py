@@ -103,7 +103,7 @@ def test_making_a_voice_needs_its_provenance(voices_page) -> None:
         ]:
             refused = c.post("/voice/create", json=make_body(sha, source=source))
             assert refused.status_code == 422 and why in refused.json()["detail"], (source, refused.text)
-        assert not [s for s in seen if "clone" in s]  # nothing reached the TTS service
+        assert seen == []  # nothing reached the TTS service
 
 
 def test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voice(voices_page, tmp_path) -> None:
@@ -117,7 +117,7 @@ def test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voic
         refused = c.post("/voice/create", json=make_body(sha, source=source))
         assert refused.status_code == 422 and "grok" in refused.json()["detail"]
         assert "XTTS" in refused.json()["detail"] and "ARGUS_XTTS_URL" in refused.json()["detail"]
-        assert not [s for s in seen if "clone" in s]  # nothing reached the service
+        assert seen == []  # nothing reached the service
         assert not list((tmp_path / "voices").glob("*/voice.json"))  # and no record of a voice that was not made
 
 
@@ -207,7 +207,7 @@ def test_an_unsuitable_clip_is_not_made_into_a_voice(voices_page) -> None:
         sha = check(c, speechlike(noise_db=-38.0))["sha"]
         refused = c.post("/voice/create", json=make_body(sha))
         assert refused.status_code == 422 and "Background noise" in refused.json()["detail"]
-        assert not [s for s in seen if "clone" in s]
+        assert seen == []
 
 
 def test_a_synthetic_candidate_is_generated_and_checked(voices_page) -> None:

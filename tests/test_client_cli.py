@@ -439,8 +439,17 @@ def test_a_wyoming_service_gets_no_context(server) -> None:
 
 def test_say_refuses_more_speech_than_it_will_buffer(server, monkeypatch) -> None:
     monkeypatch.setattr(client, "MAX_BUFFERED_S", 1.5)
+    played: list[str] = []
+    real_send = client.send
+
+    async def send(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        played.append(args[1])
+        return await real_send(*args, **kwargs)
+
+    monkeypatch.setattr(client, "send", send)
     text = "This is the first sentence here. And this is the second one."
-    with fake_tts(tone(1.0, 24000), 24000) as (tts_url, _):
+    with fake_tts(tone(1.0, 24000), 24000) as (tts_url, seen):
         result = runner.invoke(app, ["say", text, "--face", "test-head", "--url", server, "--tts-url", tts_url])
     # 1.0 s fits, the second 1.0 s passes the 1.5 s cap: refused before anything plays (#3)
     assert result.exit_code == 1 and "more than 0.025 minutes of speech" in result.output
+    assert len(seen) == 2 and played == []  # both sentences fetched, and nothing sent to the face

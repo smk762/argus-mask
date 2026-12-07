@@ -56,8 +56,17 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     # COPY and ADD (any case) bring files in; so does a bind mount. In the runtime stage, only from the build stage.
     copies = re.findall(r"(?im)^\s*(?:COPY|ADD)\s.*$", runtime)
     assert copies and all("--from=" in line for line in copies), copies
-    assert all("from=build" in m for m in re.findall(r"--mount=\S*type=bind\S*", runtime))
-    assert "from=build" in runtime and "/dist" in runtime  # the wheel, and only the wheel, crosses over
+    # A COPY --from names the build stage exactly, or an image pinned by digest (uv's): never another stage of
+    # the context, such as one named build-context or builder.
+    sources = [re.search(r"--from=(\S+)", line).group(1) for line in copies]
+    assert all(f == "build" or "@sha256:" in f for f in sources), sources
+    # Every bind mount is the build stage's /dist, read by its options, not a substring: the wheel, and only it.
+    binds = [
+        dict(kv.split("=", 1) for kv in m.split(",") if "=" in kv)
+        for m in re.findall(r"--mount=(\S+)", runtime)
+        if "type=bind" in m.split(",")
+    ]
+    assert binds and all(b.get("from") == "build" and b.get("source") == "/dist" for b in binds), binds
     build = [st for st in stages if re.match(r"\S+\s+AS\s+build\b", st, re.I)]
     assert len(build) == 1 and build[0] is not runtime, "no single stage named build"
     assert "COPY . ." in build[0]

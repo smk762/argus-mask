@@ -300,7 +300,16 @@ def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     pinned = re.search(r'"argus-cortex(>=[^"]+)"', (root / "pyproject.toml").read_text(encoding="utf-8"))
     assert pinned
     pages = (root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    assert "argus-cortex" not in pages and "-r demo/requirements.txt" in pages
+    assert "argus-cortex" not in pages
+    # A step that runs the hashed install, read as YAML: not a comment, nor a longer path that merely starts so.
+    import yaml  # noqa: PLC0415
+
+    steps = yaml.safe_load(pages)["jobs"]["deploy"]["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    install = r"(?m)^\s*python3 -m pip install --require-hashes --no-deps -r demo/requirements\.txt\s*$"
+    installs = [i for i, run in enumerate(runs) if re.search(install, run)]
+    builds = [i for i, run in enumerate(runs) if "demo/build.py" in run]
+    assert installs and builds and installs[0] < builds[0], runs
     requirements = (root / "demo" / "requirements.txt").read_text(encoding="utf-8")
     version = re.search(r"(?m)^argus-cortex==(\S+)", requirements)
     assert version and Version(version.group(1)) in SpecifierSet(pinned.group(1))
