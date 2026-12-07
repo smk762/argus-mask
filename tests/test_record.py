@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import re
 import shutil
@@ -221,6 +222,43 @@ def test_a_ws_base_is_checked_over_http(monkeypatch) -> None:
     monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
     assert record.video_refusal("WSS://host:8109/", "someone") is None
     assert opened == ["https://host:8109/face/someone/consent?use=video"]
+
+
+class _BrokenReply:
+    """A reply whose headers came but whose body does not: the server answered, then the connection went."""
+
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+
+    def __enter__(self) -> _BrokenReply:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    "exc", [ConnectionResetError("reset"), http.client.IncompleteRead(b'{"ok": tr'), OSError("tls")]
+)
+def test_the_video_check_refuses_a_reply_that_breaks_off(monkeypatch, exc: BaseException) -> None:
+    """Only a server that cannot be reached is left to the capture: one that started answering has been reached."""
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: _BrokenReply(exc))
+    assert "broke off" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: _BrokenReply(TimeoutError()))
+    assert "timed out" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
+
+
+def test_a_built_in_scene_needs_no_server(monkeypatch) -> None:
+    """A built-in scene is the viewer's own: neither a server that is down nor one whose list omits it refuses it."""
+    import io
+
+    for name in record.SCENES:
+        assert record.scene_refusal("http://127.0.0.1:9", name) is None
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b'[{"name": "rain"}]'))
+    assert record.scene_refusal("http://127.0.0.1:9", record.SCENES[0]) is None
 
 
 @pytest.mark.parametrize("reply", [b"null", b"[]", b'"ok"', b"{}", b'{"ok": "true"}', b'{"ok": 1}', b'{"error": "x"}'])
