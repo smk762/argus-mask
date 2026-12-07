@@ -444,6 +444,43 @@ def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     assert ConsentStore(tmp_path).get(RELEASE).revocation.by == "B"  # the record stays, revoked
 
 
+def test_revoking_trashes_into_a_bin_on_another_filesystem(tmp_path, monkeypatch) -> None:
+    """A bin on its own volume cannot be renamed into (EXDEV): the folder is copied there and removed instead."""
+    import errno
+    import os
+    from pathlib import Path
+
+    voices = tmp_path / "voices"
+    make_voice(voices)
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    write_consent(tmp_path)
+    moved = {voices / "a-person-warm", tmp_path / "agreed"}
+
+    def no_cross_device(rename):  # noqa: ANN001, ANN202 - os.rename / os.replace, refusing a move into a bin
+        def guarded(src, dst, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+            if Path(src) in moved:
+                raise OSError(errno.EXDEV, "Invalid cross-device link", str(src))
+            return rename(src, dst, *args, **kwargs)
+
+        return guarded
+
+    monkeypatch.setattr(os, "rename", no_cross_device(os.rename))
+    monkeypatch.setattr(os, "replace", no_cross_device(os.replace))
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.voices_removed == ["a-person-warm"] and done.faces_trashed == ["agreed"]
+    assert not any(path.exists() for path in moved)
+    assert (voices / ".trash" / "a-person-warm-t" / "voice.json").is_file()
+    assert (tmp_path / ".trash" / "agreed-t" / "manifest.json").is_file()
+
+
 def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> None:
     """A voice.json or manifest.json that will not parse may be one made under the release: it is named, and the
     CLI fails so the person fixes or removes it and runs revoke again."""

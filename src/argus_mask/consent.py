@@ -29,6 +29,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -390,8 +391,10 @@ class Withdrawal:
 
 
 def _trash(folder: Path, bin_: Path, stamp: str) -> None:
+    """Move *folder* into *bin_*: a rename where they share a filesystem, else a copy then a delete (a bin mounted
+    on its own volume), so a revocation never fails on where the bin lives."""
     bin_.mkdir(parents=True, exist_ok=True)
-    folder.replace(bin_ / f"{folder.name}-{stamp}")
+    shutil.move(folder, bin_ / f"{folder.name}-{stamp}")
 
 
 def withdraw(
