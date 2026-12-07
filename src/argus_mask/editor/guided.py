@@ -548,9 +548,7 @@ class GuidedStore:
             for file, data in (files or {}).items():
                 path = self.path(build_id, file)
                 self._folder(build_id, path)
-                tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
-                staged.append((tmp, path))
-                tmp.write_bytes(data)
+                staged.append((self._stage(build_id, path, data), path))
 
             with self._lock(build_id):
                 record = self.load(build_id)
@@ -615,24 +613,38 @@ class GuidedStore:
         names is refused here: overwriting it would leave the record naming a sha256 the file no longer has.
 
         Put in place under the build's lock, as :meth:`put` puts its files: a keep that landed during a put would
-        be undone by the put's rollback, or change a file under the record being written."""
+        be undone by the put's rollback, or change a file under the record being written. The record is read for
+        that refusal under the same lock, so a put cannot record the file between the check and the write."""
         path = self.path(build_id, file)
         kept = self.artifact(name, file, data)
-        recorded = self._recorded(build_id, file)
-        if recorded is not None and recorded.sha256 != kept.sha256:
-            raise GuidedError(
-                f"{file} is {recorded.name!r} of a recorded step: it changes only with a new result (put)"
-            )
         self._folder(build_id, path)
-        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
+        tmp = self._stage(build_id, path, data)
         try:
-            tmp.write_bytes(data)
             with self._lock(build_id):
+                recorded = self._recorded(build_id, file)
+                if recorded is not None and recorded.sha256 != kept.sha256:
+                    raise GuidedError(
+                        f"{file} is {recorded.name!r} of a recorded step: it changes only with a new result (put)"
+                    )
                 self._folder(build_id, path)
                 os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
         return kept
+
+    @staticmethod
+    def _stage(build_id: str, path: Path, data: bytes) -> Path:
+        """*data* written beside *path* under a name of its own, to be renamed into place: a build removed meanwhile
+        is refused in the store's words, as :meth:`_folder` refuses it, not with a raw FileNotFoundError."""
+        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
+        try:
+            tmp.write_bytes(data)
+        except FileNotFoundError as exc:
+            raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+        return tmp
 
     def _recorded(self, build_id: str, file: str) -> Artifact | None:
         """The artifact a recorded result names at *file*, if any."""
