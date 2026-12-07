@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The release image's bases are pinned by digest**: `python:3.11-slim` and the `uv` binary copied into the image
+  (now 0.13.5) change only by a commit; dependabot proposes updates.
+- A consent revocation reserves its name in the bin before moving there, so a revocation landing at the same moment
+  never puts one folder inside the other.
+- lam: a portrait download is checked against the image sha256 in darkroom's record (a body cut short with no
+  Content-Length used to be kept as the PNG), and a generate stream that trickles on is given up after 30 minutes.
+- `record` refuses a scene with a reason when the server's plate list holds a name that is not text, or no plates,
+  instead of crashing.
 - **A guided build survives a crash mid-write**: its record and work files are synced to disk before they are renamed
   into place, and their folder after, so a power loss cannot leave a completed build's record empty.
 - The Audio2Face server retires its worker after any failure in the worker's stream (a frame too short to unpack,
