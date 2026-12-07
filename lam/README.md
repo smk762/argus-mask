@@ -42,9 +42,9 @@ Across the six heads, landmarks agree with the consensus to a median of 0.6 mm (
 
 ```bash
 blender --background --python lam/landmarks/render_head.py -- assets/<head>/head.glb <dir>/<head>
-docker run --rm -v $PWD/lam:/argus:ro -v <dir>:/d argus-mask-lam \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v $PWD/lam:/argus:ro -v <dir>:/d argus-mask-lam \
   bash -c '/opt/mediapipe/bin/python /argus/landmarks/detect.py $ARGUS_LAM_MODELS/face_landmarker.task /d/<head>/mediapipe.npz /d/<head>/*.png'
-docker run --rm --gpus all -v $PWD/lam:/argus:ro -v <dir>:/d -v <flame dir>:/flame:ro argus-mask-lam \
+docker run --rm --gpus all -u "$(id -u):$(id -g)" -e HOME=/tmp -v $PWD/lam:/argus:ro -v <dir>:/d -v <flame dir>:/flame:ro argus-mask-lam \
   python /argus/landmarks/measure.py /flame/flame2023_Open.pkl /d/embedding.json /d/<head> ...
 ```
 
@@ -52,7 +52,7 @@ docker run --rm --gpus all -v $PWD/lam:/argus:ro -v <dir>:/d -v <flame dir>:/fla
 
 - **A LAM checkout** (`LAM_DIR`) with its `model_zoo` (weights and the VGGHeads model, from LAM's README: `LAM_human_model.tar`, `LAM_assets.tar`, `lam-20k`).
 - **FLAME 2023 Open** (`FLAME_OPEN`): `flame2023_Open.pkl` from [flame.is.tue.mpg.de](https://flame.is.tue.mpg.de/download.php) (sign in, then *FLAME 2023 Open*). It is mounted read-only over both of LAM's `flame2023.pkl`.
-- **The image** (`LAM_IMAGE`, default `argus-mask-lam`). `Dockerfile.base` is LAM's environment (CUDA 12.1, torch 2.3, LAM's requirements, pytorch3d, the rasterisers and the FBX SDK wheel, which you supply; about 25 GB). `Dockerfile` adds the front end's models on top, each pinned by revision or sha256:
+- **The image** (`LAM_IMAGE`, default `argus-mask-lam`). `Dockerfile.base` is LAM's environment (CUDA 12.1, torch 2.3, LAM's requirements, pytorch3d, the rasterisers and the FBX SDK wheel, which you supply; about 25 GB). It ends as `lam` (uid 10001). `Dockerfile` returns to root for its apt and pip, then drops back to `lam`, and adds the front end's models on top, each pinned by revision or sha256. A bind mount the host user writes is started with `-u "$(id -u):$(id -g)" -e HOME=/tmp` (`make_heads.sh` does):
 
   ```bash
   docker build -f lam/Dockerfile.base -t argus-mask-lam-base --build-context lam=$LAM_DIR --build-context fbx=<wheel dir> lam/

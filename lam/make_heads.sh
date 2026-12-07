@@ -25,7 +25,8 @@ convert="$WORK/convertFBX2GLB_45.py"
 sed 's/export_colors=False,//' "$LAM_DIR/tools/convertFBX2GLB.py" > "$convert"
 
 # Our landmark embedding (landmarks/embedding.json) in LAM's format, written by the image's numpy so LAM reads it.
-docker run --rm -v "$here":/argus:ro -v "$WORK":/work "$LAM_IMAGE" \
+# The image runs as lam. The host uid can write the bind-mounted scratch; that uid has no home in the image.
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$here":/argus:ro -v "$WORK":/work "$LAM_IMAGE" \
   python /argus/landmarks/embedding.py npy /work/.landmark_embedding.npy > /dev/null
 docker run --rm -v "$WORK":/work alpine:3.21 chown "$(id -u):$(id -g)" /work/.landmark_embedding.npy
 embedding="$WORK/.landmark_embedding.npy"
@@ -35,9 +36,9 @@ for pair in "$@"; do
   name=${pair%%=*}; img=${pair#*=}
   cp "$img" "$WORK/$name.png"
   out="$WORK/out-$name"
-  # The container writes as root: clear and re-own its output through a throwaway container.
+  # Clear the last attempt, run as the host uid (the image's user is lam), then re-own anything left as root.
   docker run --rm -v "$WORK":/work alpine:3.21 rm -rf "/work/out-$name"
-  docker run --rm --gpus all ${LAM_CONTAINER:+--name "$LAM_CONTAINER"} -e USER=lam -e PYTHONPATH=/lam -e IMG="/work/$name.png" -e OUT="/work/out-$name" \
+  docker run --rm --gpus all ${LAM_CONTAINER:+--name "$LAM_CONTAINER"} -u "$(id -u):$(id -g)" -e HOME=/tmp -e USER=lam -e PYTHONPATH=/lam -e IMG="/work/$name.png" -e OUT="/work/out-$name" \
     -e FIT_SHAPE -e FIT_DIMS -e FIT_GENERATIONS \
     -v "$LAM_DIR":/lam -v "$here":/argus:ro -v "$WORK":/work \
     -v "$FLAME_OPEN":$flame/flame_assets/flame/flame2023.pkl:ro -v "$FLAME_OPEN":$flame/flame_vhap/flame2023.pkl:ro \

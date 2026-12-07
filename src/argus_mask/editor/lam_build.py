@@ -61,7 +61,7 @@ ASK_TIMEOUT_S = 30.0
 CLEAR_TIMEOUT_S = 60.0
 LOG_TAIL = 30
 JOBS_KEEP = 20
-CLEANER_IMAGE = "alpine:3.21"  # as make_heads.sh: the container writes as root, so a container clears after it
+CLEANER_IMAGE = "alpine:3.21"  # as make_heads.sh: scratch the host user cannot remove is cleared by a container
 # What a head's likeness is scored on (lam/likeness.py, #169), left by make_head.py beside the head: the portrait as
 # LAM was given it (the tracker's crop, matted on white) and the head as the portrait's own camera sees it.
 PICTURES = (("portrait-crop", "portrait.png"), ("render", "render.png"))
@@ -491,7 +491,7 @@ class LamBuilds:
             await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
 
     async def _clear(self, work: Path) -> None:
-        """Remove the scratch. What a killed container left as root is removed by a container, as the script does."""
+        """Remove the scratch. What the host user cannot delete is removed by a container, as the script does."""
         await asyncio.to_thread(shutil.rmtree, work, True)
         if work.exists():
             wipe = "rm -rf /work/* /work/.[!.]*"

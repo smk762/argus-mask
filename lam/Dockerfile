@@ -8,6 +8,10 @@
 ARG BASE=argus-mask-lam-base
 FROM ${BASE}
 
+# The base image ends as lam. These layers still install packages, so they run as root, and the last
+# USER below drops back. Rebuild the base first: this file's USER lam is the user that image creates.
+USER root
+
 # BiRefNet's model code wants timm and kornia; --no-deps keeps LAM's numpy and torch as they are.
 RUN pip install --no-deps "timm==1.0.9" "kornia==0.7.3" "kornia_rs==0.1.5" \
  && python -c "import numpy; assert numpy.__version__ == '1.23.0', numpy.__version__"
@@ -42,3 +46,6 @@ for path, (url, sha) in files.items():
         raise SystemExit(f"{path}: sha256 {got}, want {sha}")
     print(path, got[:16])
 PY
+# Read by lam, and by whatever host uid make_heads.sh passes. Writes go to mounted volumes, not here.
+RUN chown -R lam:lam /opt/argus-models /opt/mediapipe && chmod -R a+rX /opt/argus-models /opt/mediapipe
+USER lam
