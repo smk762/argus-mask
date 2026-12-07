@@ -649,6 +649,9 @@ def test_the_real_script_names_lams_container_only_when_asked() -> None:
     script = (Path(__file__).resolve().parent.parent / "lam" / "make_heads.sh").read_text(encoding="utf-8")
     named = [line for line in script.splitlines() if "LAM_CONTAINER" in line and not line.startswith("#")]
     assert len(named) == 1 and '--gpus all ${LAM_CONTAINER:+--name "$LAM_CONTAINER"}' in named[0]
+    # The image runs as lam. Both of its runs take the host uid, which can write the bind-mounted scratch.
+    assert script.count('-u "$(id -u):$(id -g)"') == 2
+    assert script.count("-e HOME=/tmp") == 2
 
 
 async def test_a_result_the_record_refuses_leaves_the_earlier_heads_files(

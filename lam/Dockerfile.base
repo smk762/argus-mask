@@ -26,3 +26,9 @@ RUN export MAX_JOBS=${COMPILE_JOBS} \
 COPY --from=fbx fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl /tmp/
 RUN pip install /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
 WORKDIR /lam
+# Not root. lam/Dockerfile is what runs: it switches back to root for apt and pip, then returns here.
+# uid 10001 is free on this CUDA image (a2f uses the same number). A bind mount is started as the host
+# uid (make_heads.sh); HOME=/tmp is a directory that uid can write.
+ENV HOME=/tmp
+RUN useradd --uid 10001 --create-home lam && chown lam:lam /lam
+USER lam
