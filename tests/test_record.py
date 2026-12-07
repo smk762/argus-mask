@@ -7,7 +7,9 @@ import http.client
 import json
 import re
 import shutil
+import ssl
 import subprocess
+import urllib.error
 import wave
 from pathlib import Path
 
@@ -492,3 +494,42 @@ def test_a_backend_failing_with_no_message_closes_its_browser_and_falls_through(
     with pytest.raises(record.RecordError, match="gpu: TimeoutError; software: TimeoutError"):
         asyncio.run(record.render_frames("http://x/", _recording(), tmp_path / "frames"))
     assert len(closed) == len(record.BACKENDS)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate expired")),
+        ssl.SSLError(1, "handshake failure"),
+    ],
+)
+def test_a_video_check_that_fails_tls_refuses(monkeypatch, exc: BaseException) -> None:
+    """A server whose certificate cannot be verified answered: it was reached, so its check cannot be skipped."""
+
+    def urlopen(url, timeout):  # noqa: ANN001, ANN202
+        raise exc
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    assert "failed TLS" in (record.video_refusal("https://host:8109", "someone") or "")
+
+
+@pytest.mark.parametrize("exc", [http.client.BadStatusLine("SSH-2.0"), http.client.LineTooLong("header")])
+def test_a_video_check_answered_in_something_other_than_http_refuses(monkeypatch, exc: BaseException) -> None:
+    def urlopen(url, timeout):  # noqa: ANN001, ANN202
+        raise exc
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    assert "was not HTTP" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
+
+
+@pytest.mark.parametrize("exc", [http.client.IncompleteRead(b'[{"name": "x'), http.client.BadStatusLine("x")])
+def test_a_plate_list_that_breaks_off_refuses_the_scene(monkeypatch, exc: BaseException) -> None:
+    """A broken plate listing refuses the scene with a reason, rather than escaping as a crash."""
+
+    def urlopen(url, timeout):  # noqa: ANN001, ANN202
+        if isinstance(exc, http.client.BadStatusLine):
+            raise exc
+        return _BrokenReply(exc)
+
+    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    assert "could not list its plates" in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")

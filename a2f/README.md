@@ -43,7 +43,7 @@ The container needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datac
 | `A2F_FPS` | `30` | The frame rate the model is warmed for. A stream asking for another rate reloads it (about a second). |
 | `A2F_DATA` | `/data` | Where models and engines are cached. |
 
-There is no authentication. Publish the port on `127.0.0.1` or a private network only. Sockets opened by a web page (anything carrying an `Origin` header) are refused, so a site cannot drive the GPU through a visitor's browser.
+There is no authentication: anything that reaches the port can open `WS /drive` and run inference on the GPU, read `/health` (model, version, usage), and hold the one stream slot so others get `busy`. The only access control is where the port is published, and the image cannot enforce that: `A2F_HOST` is `0.0.0.0` inside the container and the `-p` flag decides the rest, so `-p 8110:8110` puts the GPU on every network the host is on. Publish it on `127.0.0.1` (as above, and compose's default), or on an address only the broker's host can reach, or firewall it to that host. Sockets opened by a web page (anything carrying an `Origin` header) are refused, so a site cannot drive the GPU through a visitor's browser; that guards against browser hijacking only, and any other client simply sends no `Origin`.
 
 ## Protocol
 

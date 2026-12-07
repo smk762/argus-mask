@@ -1,0 +1,66 @@
+"""lam/portraits.py's batch survives one seed's failure: a failed download skips that seed, never the rest (#151)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+LAM = Path(__file__).resolve().parents[1] / "lam"
+PASSED = {"outcome": "passed", "request": {"loras": []}}
+
+
+@pytest.fixture
+def portraits(monkeypatch):
+    monkeypatch.syspath_prepend(str(LAM))
+    sys.modules.pop("portraits", None)
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    yield portraits
+    sys.modules.pop("portraits", None)
+
+
+def test_a_failed_image_download_skips_that_seed_and_the_batch_goes_on(portraits, monkeypatch, tmp_path, capsys):
+    records = {1: {**PASSED, "id": "r1"}, 2: {**PASSED, "id": "r2"}}
+    monkeypatch.setattr(portraits, "generate", lambda darkroom, prompt, seed, *rest: records[seed])
+    fetched: list[str] = []
+
+    def urlopen(url, timeout):
+        fetched.append(url)
+        if url.endswith("/r1"):
+            raise urllib.error.URLError("connection reset")
+        return contextlib.nullcontext(io.BytesIO(b"png"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    argv = ["portraits.py", "--subject", "an adult aged 30", "--seeds", "1,2", "--out", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    portraits.main()
+    assert fetched == ["http://localhost:8106/image/r1", "http://localhost:8106/image/r2"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["2.generation.json", "2.png"]  # nothing half-written for 1
+    assert (tmp_path / "2.png").read_bytes() == b"png"
+    assert "1: skipped: could not fetch" in capsys.readouterr().err
+
+
+def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, tmp_path) -> None:
+    fetched: list[str] = []
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda url, timeout: fetched.append(url) or contextlib.nullcontext(io.BytesIO(b""))
+    )
+    portraits.save("http://darkroom:8106", 1, {**PASSED, "id": "../../x?y"}, tmp_path)
+    assert fetched == ["http://darkroom:8106/image/..%2F..%2Fx%3Fy"]
+    with pytest.raises(portraits.DarkroomError, match="no id"):
+        portraits.save("http://darkroom:8106", 1, PASSED, tmp_path)
+
+
+def test_a_failed_generation_request_is_a_skip_not_a_crash(portraits, monkeypatch) -> None:
+    def refuse(request, timeout):
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    with pytest.raises(portraits.DarkroomError, match="is darkroom up"):
+        portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")

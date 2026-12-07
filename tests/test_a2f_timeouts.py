@@ -42,6 +42,7 @@ def _lone_timeouts(source: str) -> list[int]:
     ("source", "lines"),
     [
         ("import asyncio\nTIMEOUT = (TimeoutError, asyncio.TimeoutError)\n", []),
+        ("import asyncio\nTIMEOUT: tuple = (TimeoutError, asyncio.TimeoutError)\n", []),
         ("try:\n    pass\nexcept TimeoutError:\n    pass\n", [3]),
         ("import asyncio\ntry:\n    pass\nexcept asyncio.TimeoutError:\n    pass\n", [4]),
         ("import builtins\ntry:\n    pass\nexcept (builtins.TimeoutError, OSError):\n    pass\n", [4]),
@@ -62,6 +63,10 @@ def test_the_timeout_tuple_holds_asyncio_s_class() -> None:
 
 def _is_the_timeout_tuple(tree: ast.Module, name: ast.AST) -> bool:
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "TIMEOUT" for t in node.targets):
+        # ``TIMEOUT = (...)`` and the annotated ``TIMEOUT: tuple = (...)`` are both the tuple.
+        targets = (
+            node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        )
+        if any(isinstance(t, ast.Name) and t.id == "TIMEOUT" for t in targets) and node.value is not None:
             return any(child is name for child in ast.walk(node.value))
     return False

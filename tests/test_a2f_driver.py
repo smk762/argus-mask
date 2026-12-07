@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 
 from argus_mask.drivers import DriverError
-from argus_mask.drivers.a2f import A2FDriver
+from argus_mask.drivers.a2f import A2FDriver, A2FSession
 from tests.helpers import fake_a2f, live_server
 
 
@@ -58,3 +58,12 @@ def test_a_handshake_that_fails_closes_its_socket(
     with pytest.raises(raised):
         asyncio.run(A2FDriver("http://127.0.0.1:9").open(30))
     assert socket.closed
+
+
+@pytest.mark.parametrize("weight", ["x", None, [0.5], {"v": 0.5}, True])
+def test_a_weight_that_is_not_a_number_is_a_driver_error(weight: object) -> None:
+    """perform() turns only a DriverError into a clean stream failure: a bad weight must not surface as anything else."""
+    session = A2FSession(object(), [0, 1], fps=30)
+    with pytest.raises(DriverError, match="not a number"):
+        session._frame({"i": 0, "weights": [0.1, weight]})
+    assert session._frame({"i": 0, "weights": [0.25, 1]})[:2].tolist() == [0.25, 1.0]

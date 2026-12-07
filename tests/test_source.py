@@ -288,6 +288,28 @@ def test_pick_synthetic_and_lora_personal(tmp_path: Path) -> None:
         assert "record pick-syn" in " ".join(calls)
 
 
+@pytest.mark.parametrize("outcome", ["blocked", "failed", None])
+def test_pick_and_synthetic_upload_need_a_passed_record(tmp_path: Path, outcome: str | None) -> None:
+    """A record darkroom did not pass is no source, whatever else it says: check_source_record refuses it on both
+    ways a record id comes in, so a refused generation is never kept as a clean synthetic or personal portrait."""
+    picture = png(32, 40)
+    record = {
+        "id": "not-passed",
+        "outcome": outcome,
+        "outcome_reason": "guard verdict",
+        "guard": {"enforcing_policy": "default"},
+        "image": {"sha256": hashlib.sha256(picture).hexdigest()},
+        "request": {"loras": [], "checkpoint": {"name": CHECKPOINT}, "final_prompt": "p", "seed": 2},
+    }
+    with fake_portrait_darkroom(image=picture, records=[record]) as (url, _c, _s):
+        jobs = _jobs(tmp_path / "assets", url)
+        with pytest.raises(SourceError, match=f"darkroom record not-passed: {outcome}"):
+            jobs.pick("guide", "c1", "not-passed")
+        with pytest.raises(SourceError, match=f"darkroom record not-passed: {outcome}"):
+            jobs.upload("guide", "c1", picture, kind="synthetic", record_id="not-passed")
+        assert jobs.store.load("guide").get("source", "c1") is None
+
+
 @pytest.mark.asyncio
 async def test_generate_batch_writes_candidates(tmp_path: Path) -> None:
     picture = png(48, 60)
@@ -400,6 +422,10 @@ async def test_restyle_synthetic_falls_to_personal_when_not_cleared(tmp_path: Pa
         source = jobs.store.load("guide").get("source", "s3")
         assert source.data["way"] == "restyle" and source.data["prior_kind"] == "synthetic"
         assert source.data["kind"] == "personal"
+        # The provenance is the new record's, LoRA and all: never the old synthetic record's source string.
+        assert source.data["source"] == f"argus-darkroom record {source.data['record_id']}"
+        assert source.data["generator"]["seed"] == 4
+        assert [t.name for t in source.tools] == ["argus-darkroom"]
 
 
 @pytest.mark.asyncio

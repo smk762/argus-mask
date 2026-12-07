@@ -57,7 +57,12 @@ Carried by `test_gpu_tenant::test_a_held_lease_never_delays_the_work_and_is_rele
 - Bad: on a host with no broker a live stream takes no lease; only voice making can share the GPU through the host
   lock (README "GPU leases (argus-iris)").
 - Bad: the broker must be able to reach a2f's published port to health-check it; compose publishes it on loopback by
-  default (#193).
+  default (#193). Two topologies are supported:
+  - **Broker on the a2f host** (the default): it reaches `127.0.0.1:8110`, and nothing more is published.
+  - **Broker on another host**: set `A2F_PUBLISH` (compose) to an address that host can reach, a private or VPN
+    address firewalled to it, never `0.0.0.0`: a2f has no auth (`a2f/README.md` "Configuration").
+  A broker on another host with the loopback default cannot health-check a2f, so it never treats the resident as
+  ready. Saying so loudly is the broker's job: mask cannot see whether iris reaches a2f.
 
 ## When to revisit
 

@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1
-FROM python:3.11-slim
+# Two stages: the builder has the source tree and its .git (hatch-vcs needs the history) and builds the wheel; the
+# runtime stage gets only the wheel, so no source or repository history is in the published image.
+FROM python:3.11-slim AS build
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-WORKDIR /app
+WORKDIR /src
 
 # hatch-vcs derives the version from git history, so the build context must
 # include .git (keep it out of .dockerignore for this image) and the image must
@@ -24,9 +26,15 @@ COPY . .
 # the generic one would also version any dependency built from source.
 ARG VERSION=""
 RUN if [ -n "$VERSION" ]; then export SETUPTOOLS_SCM_PRETEND_VERSION="$VERSION"; fi \
-    && uv build --wheel --out-dir /tmp/dist \
-    && uv pip install --system --no-cache "$(ls /tmp/dist/argus_mask-*.whl)[server,cli]" \
-    && rm -rf /tmp/dist
+    && uv build --wheel --out-dir /dist
+
+FROM python:3.11-slim
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+# Only the wheel crosses over, by a bind mount, so it is not left in a layer either.
+RUN --mount=type=bind,from=build,source=/dist,target=/dist \
+    uv pip install --system --no-cache "$(ls /dist/argus_mask-*.whl)[server,cli]"
 
 # Run unprivileged. uid 1000 is the usual owner of the host's assets directory, which compose
 # mounts read-only; the suite file's group (argus, gid 8120) comes from compose's group_add.

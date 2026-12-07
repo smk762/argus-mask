@@ -438,7 +438,7 @@ class LamBuilds:
                     if why is not None:
                         await self._halt(container, proc)
                     said, _ = await reading
-                except asyncio.CancelledError:
+                except BaseException:  # a stop, or anything else that ends the watch: never leave LAM running
                     await self._halt(container, proc)
                     reading.cancel()
                     raise

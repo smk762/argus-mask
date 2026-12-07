@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +51,26 @@ def test_staging_deploys_only_the_commit_at_dev_s_tip() -> None:
         'if [ "$tip" != "$SHA" ]' in steps[tip]["run"] and 'echo "stale=true" >> "$GITHUB_OUTPUT"' in steps[tip]["run"]
     )
     later = [s for s in steps[tip + 1 :] if s.get("name") != "The commit passed CI"]
-    assert later and all("steps.tip.outputs.stale != 'true'" in s["if"] for s in later), "a step deploys a stale commit"
+    gate = "steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'"
+    assert later and all(s.get("if") == gate for s in later), "a step deploys a stale commit"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(("sha", "stale"), [("aaa", False), ("bbb", True)])
+def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: Path, sha: str, stale: bool) -> None:
+    """The tip step's script itself, run with a stand-in gh that names dev's tip: only an older commit is stale."""
+    run = next(s for s in _steps("pages.yml", "deploy") if s.get("id") == "tip")["run"]
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    gh = bin_ / "gh"
+    gh.write_text("#!/bin/sh\necho aaa\n", encoding="utf-8")
+    gh.chmod(0o755)
+    output = tmp_path / "out"
+    output.touch()
+    env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "SHA": sha, "GITHUB_OUTPUT": str(output)}
+    env["GITHUB_REPOSITORY"] = "o/r"
+    subprocess.run(["bash", "-e", "-c", run], env=env, check=True, capture_output=True)
+    assert ("stale=true" in output.read_text(encoding="utf-8").splitlines()) is stale
 
 
 def test_compose_warns_that_the_a2f_port_has_no_auth() -> None:

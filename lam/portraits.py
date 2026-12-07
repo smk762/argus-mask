@@ -14,9 +14,12 @@ Standard library + the installed package only.
 from __future__ import annotations
 
 import argparse
+import http.client
 import itertools
 import json
+import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -84,13 +87,35 @@ def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, pol
         json.dumps(body).encode(),
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
-        event = last_event(reply)
+    try:
+        with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
+            event = last_event(reply)
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
+        raise DarkroomError(f"darkroom's stream failed for seed {seed} ({exc}): is darkroom up at {darkroom}?") from exc
     record = event.get("record")
     if not isinstance(record, dict) or not record:
         why = event.get("detail") or event.get("error") or event.get("status") or "the stream was cut short"
         raise DarkroomError(f"darkroom's stream ended without a record ({why}): see darkroom's log for seed {seed}")
     return record
+
+
+def save(darkroom: str, seed: int, record: dict, out: Path) -> Path:
+    """Fetch the record's image and write ``<seed>.png`` and ``<seed>.generation.json``, or raise DarkroomError and
+    write nothing. The PNG lands under a temporary name first, so a download cut short never leaves a half image."""
+    record_id = record.get("id")
+    if not isinstance(record_id, str) or not record_id:
+        raise DarkroomError(f"darkroom's record for seed {seed} has no id: see darkroom's log")
+    image = f"{darkroom_base(darkroom)}/image/{urllib.parse.quote(record_id, safe='')}"
+    png, partial = out / f"{seed}.png", out / f".{seed}.png.part"
+    try:
+        with urllib.request.urlopen(image, timeout=120) as reply:  # noqa: S310 - http(s) only: darkroom_base
+            partial.write_bytes(reply.read())
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+        partial.unlink(missing_ok=True)
+        raise DarkroomError(f"could not fetch {image} ({exc}): is darkroom up? Re-run with --seeds {seed}") from exc
+    os.replace(partial, png)
+    (out / f"{seed}.generation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return png
 
 
 def main() -> None:
@@ -109,17 +134,14 @@ def main() -> None:
     for seed in a.seeds:
         try:
             record = generate(a.darkroom, prompt, seed, a.width, a.height, a.policy)
+            if why := refusal(record):
+                print(f"{seed}: skipped: {why}", file=sys.stderr)
+                continue
+            png = save(a.darkroom, seed, record, a.out)
         except DarkroomError as exc:
             print(f"{seed}: skipped: {exc}", file=sys.stderr)
             continue
-        if why := refusal(record):
-            print(f"{seed}: skipped: {why}", file=sys.stderr)
-            continue
-        image = f"{darkroom_base(a.darkroom)}/image/{record['id']}"
-        with urllib.request.urlopen(image, timeout=120) as reply:  # noqa: S310 - http(s) only: darkroom_base
-            (a.out / f"{seed}.png").write_bytes(reply.read())
-        (a.out / f"{seed}.generation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        print(f"{seed}: {a.out / f'{seed}.png'}")
+        print(f"{seed}: {png}")
 
 
 if __name__ == "__main__":

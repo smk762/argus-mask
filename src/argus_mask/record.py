@@ -17,6 +17,7 @@ import asyncio
 import http.client
 import json
 import shutil
+import ssl
 import struct
 import subprocess
 import urllib.error
@@ -272,7 +273,7 @@ def scene_refusal(base: str, scene: str) -> str | None:
     try:
         with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
             names = [s["name"] for s in json.loads(reply.read())]
-    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
         return f"scene {scene!r}: not built in ({', '.join(SCENES)}), and the server could not list its plates: {exc}"
     if scene in names:
         return None
@@ -293,7 +294,8 @@ def video_refusal(base: str, face_id: str) -> str | None:
     not cover video. A face the server does not serve, or a server that cannot be reached, is left for the capture
     to report; any other failure to answer refuses, a timeout included (a slow server is not a down one), since the
     check cannot be skipped. Only a failure before the server answers is "cannot be reached": once its reply has
-    begun, a connection that drops or a body cut short refuses."""
+    begun, a connection that drops or a body cut short refuses, and so does a TLS failure or a reply that is not
+    HTTP, since something did answer."""
     url = f"{_http(base)}/face/{quote(face_id, safe='')}/consent?use=video"
     try:
         reply = urllib.request.urlopen(url, timeout=5)  # noqa: S310 - http(s) only: _http
@@ -306,9 +308,17 @@ def video_refusal(base: str, face_id: str) -> str | None:
                 "argus-mask server new enough to check consent"
             )
         return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
+    except http.client.HTTPException as exc:  # something answered, but not in HTTP: not "unreachable"
+        return f"{face_id} may not be recorded: the server's consent answer was not HTTP ({exc!r}): check the address"
     except (urllib.error.URLError, OSError) as exc:
-        if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        reason = getattr(exc, "reason", exc)
+        if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
             return f"{face_id} may not be recorded: the server's consent check timed out"
+        if isinstance(reason, ssl.SSLError):  # a server answered but could not be trusted: not "unreachable"
+            return (
+                f"{face_id} may not be recorded: the server's consent check failed TLS ({reason}): "
+                "fix its certificate or give its plain http address"
+            )
         return None  # unreachable: capture says so in its own words
     try:
         with reply:

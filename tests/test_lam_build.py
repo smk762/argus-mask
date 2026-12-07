@@ -357,6 +357,26 @@ async def test_a_script_that_will_not_end_is_killed_with_its_container(
     assert job.state == "failed" and rig.built().standing == "failed"
 
 
+async def test_a_watch_that_breaks_still_kills_the_container(rig: Rig) -> None:
+    """Whatever ends the watch, not only a stop: LAM's container and the script never run on past the GPU lease."""
+    rig.script(HANGS)
+    rig.candidate()
+    broken = {"now": False}
+
+    def free_gb() -> float:
+        if broken["now"]:
+            raise RuntimeError("meminfo went away")
+        return rig.free
+
+    builds = LamBuilds(rig.store, rig.settings, rig.gpu, free_gb=free_gb)
+    job = builds.start("guide", "c1")
+    await loading(job)
+    broken["now"] = True
+    await finished(job)
+    assert f"kill argus-mask-lam-{job.id}" in rig.said("docker")
+    assert not job.live and not (rig.fake / "leased").exists()
+
+
 async def test_stopping_a_build_kills_its_container_and_writes_nothing(rig: Rig) -> None:
     rig.script(HANGS)
     rig.candidate()
