@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A consent revocation whose bin is on another filesystem leaves no half copy in the bin when the copy fails, and
+  says the folder is only partly removed, and where the whole copy is, when the delete after it fails.
+- lam: a darkroom stream event that is not UTF-8 is skipped like any broken event, instead of losing the record.
 - **The guided editor keeps a build it has committed**: a failure after a build's record is renamed into place no
   longer rolls its files back under it, and holding a file for rollback never overwrites one already at the backup
   name.
