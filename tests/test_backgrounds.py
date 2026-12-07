@@ -634,3 +634,20 @@ def test_a_record_id_stays_one_path_segment(call: str) -> None:
         getattr(Darkroom(url), call)("../records?outcome=blocked")
     route = {"image": "image", "record": "record", "make_depth": "depth", "depth": "depth"}[call]
     assert seen == [(f"/{route}/..%2Frecords%3Foutcome%3Dblocked".encode(), b"")]
+
+
+@pytest.mark.parametrize("call", ["image", "record", "make_depth", "depth"])
+@pytest.mark.parametrize("record_id", ["", ".", ".."])
+def test_a_record_id_that_is_a_dot_segment_is_never_sent(call: str, record_id: str) -> None:
+    """Quoting keeps ``.``: a bare ``..`` would be normalised to the parent route, an empty id to the collection."""
+    seen: list[bytes] = []
+    app = FastAPI()
+
+    @app.api_route("/{rest:path}", methods=["GET", "POST"])
+    def anything(request: Request, rest: str):
+        seen.append(request.scope["raw_path"])
+        return JSONResponse({})
+
+    with live_server(app) as url, pytest.raises(PlateError, match="is not an id"):
+        getattr(Darkroom(url), call)(record_id)
+    assert seen == []

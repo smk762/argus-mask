@@ -182,7 +182,11 @@ def _busy(detail: bytes) -> bool:
 
 
 def _segment(record_id: str) -> str:
-    """*record_id* as one path segment: a ``/``, ``..``, ``?`` or ``#`` in it must not reach another darkroom route."""
+    """*record_id* as one path segment: a ``/``, ``..``, ``?`` or ``#`` in it must not reach another darkroom route.
+    Quoting leaves ``.`` alone, so an id that is all a dot-segment (``.``, ``..``) or empty is refused outright: a
+    client or proxy that normalises the path would take it to the parent or the collection route."""
+    if record_id in ("", ".", ".."):
+        raise PlateError(f"darkroom record id {record_id!r} is not an id: give the id darkroom's record names")
     return urllib.parse.quote(record_id, safe="")
 
 
