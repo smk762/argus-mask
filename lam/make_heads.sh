@@ -11,6 +11,14 @@
 #   LAM_CONTAINER  a name for LAM's container, so a watchdog can stop it (docker kill) [none]
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Every name before any work: a name becomes paths that are cleared with rm -rf (out-<name>, $HEADS/<name>), so an
+# empty one (an argument starting with =) or one with / or .. in it would clear the wrong directory.
+[ $# -gt 0 ] || { echo "usage: lam/make_heads.sh <name>=<portrait.png> ..."; exit 2; }
+for pair in "$@"; do
+  name=${pair%%=*}
+  [[ $pair == *=* && $name =~ ^[A-Za-z0-9_-]+$ ]] || {
+    echo "$pair: give <name>=<portrait.png>, the name letters, digits, _ and - only"; exit 2; }
+done
 LAM_DIR=${LAM_DIR:-~/lam-spike/LAM}
 FLAME_OPEN=${FLAME_OPEN:-~/Downloads/FLAME2023Open/flame2023_Open.pkl}
 LAM_IMAGE=${LAM_IMAGE:-argus-mask-lam}

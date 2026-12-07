@@ -35,15 +35,21 @@ files = {
         "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
     ),
 }
-for name in ("birefnet.py", "BiRefNet_config.py", "config.json"):
-    files[f"birefnet-portrait/{name}"] = (f"https://huggingface.co/ZhengPeng7/BiRefNet-portrait/resolve/{rev}/{name}", None)
+# The model's code too: birefnet.py runs under trust_remote_code, so it is held to the bytes tested, like the weights.
+# These are the files at the default revision: a BIREFNET_REVISION of another commit needs its own hashes here.
+for name, sha in (
+    ("birefnet.py", "2a45b4e0ece72d7c4212bca1a988e7d7e52bfe9f98ec59c58b8809c8a8b7a831"),
+    ("BiRefNet_config.py", "e7b8c2a74f6cea6a59553d517f71d47f2c1d90e670a13416af17c25fe2f3dc52"),
+    ("config.json", "68a27b9f0058e0d81f8b32655c3b5b8d82838c523243a2851b8269dd3f080a0e"),
+):
+    files[f"birefnet-portrait/{name}"] = (f"https://huggingface.co/ZhengPeng7/BiRefNet-portrait/resolve/{rev}/{name}", sha)
 for path, (url, sha) in files.items():
     dest = os.path.join(root, path)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     urllib.request.urlretrieve(url, dest)
     got = hashlib.sha256(open(dest, "rb").read()).hexdigest()
-    if sha and got != sha:
-        raise SystemExit(f"{path}: sha256 {got}, want {sha}")
+    if got != sha:
+        raise SystemExit(f"{path}: sha256 {got}, want {sha}: the download is not the file tested; check the revision")
     print(path, got[:16])
 PY
 # Read by lam, and by whatever host uid make_heads.sh passes. Writes go to mounted volumes, not here.

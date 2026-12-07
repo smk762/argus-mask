@@ -194,7 +194,9 @@ def test_speech_needs_rest(tmp_path: Path) -> None:
     jobs = SpeechJobs(store, SpeechSettings(script=None), analyze=analyze_synthetic(stutter=False))
     from argus_mask.editor.guided import NotReady
 
-    with pytest.raises(NotReady, match="rest"):
+    # The missing script is a SpeechError, raised after the blockers: this NotReady can only be the missing rest.
+    assert store.load("guide").blockers("speech", "c1") == ["rest has not run"]
+    with pytest.raises(NotReady, match=r"^speech cannot run: rest has not run$"):
         jobs.start("guide", "c1")
 
 

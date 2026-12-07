@@ -228,6 +228,13 @@ class LikenessJobs:
             render.write_bytes(pictures[RENDER][1])
             tools = await asyncio.to_thread(self._tools)
             ran = await self._script(job, work, out)
+            # The script and checkpoint run from where they are, not from a copy (likeness.py imports its
+            # neighbours): hashed again once the run is over, so the record never names bytes other than those run.
+            if await asyncio.to_thread(self._tools) != tools:
+                raise LikenessError(
+                    "lam/likeness.py or the DINOv2 checkpoint changed while likeness ran, so the scores are not from "
+                    "the tools the record would name: run likeness again once nothing is changing them"
+                )
             return await asyncio.to_thread(
                 self._collect, job, pictures, tools, ran, out, started, time.monotonic() - job.asked
             )

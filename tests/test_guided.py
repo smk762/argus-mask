@@ -446,6 +446,49 @@ def test_a_build_removed_while_a_file_is_kept_is_not_made_again(tmp_path: Path, 
     assert not (tmp_path / GUIDED_DIR / "guide").exists()
 
 
+def test_a_build_removed_before_a_staged_write_is_refused_in_the_store_s_words(tmp_path: Path, monkeypatch) -> None:
+    """A build gone after keep() made its folders but before it wrote is NoSuchBuild, not a raw FileNotFoundError."""
+    import shutil  # noqa: PLC0415
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    folder = store._folder
+    calls = []
+
+    def removed_after(build_id: str, path: Path) -> None:
+        folder(build_id, path)
+        if not calls:
+            calls.append(path)
+            shutil.rmtree(tmp_path / GUIDED_DIR / "guide")
+
+    monkeypatch.setattr(store, "_folder", removed_after)
+    with pytest.raises(NoSuchBuild, match="removed while a file was written"):
+        store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
+    assert not (tmp_path / GUIDED_DIR / "guide").exists()
+
+
+def test_a_put_that_records_a_file_while_it_is_kept_is_not_overwritten(tmp_path: Path, monkeypatch) -> None:
+    """keep() reads the record under the lock it writes under: a put recording the file after keep() began wins,
+    and the record never names a sha256 the file does not have."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    portrait = store.artifact("portrait", "c1/portrait.png", b"recorded")
+    folder = store._folder
+    raced = []
+
+    def put_meanwhile(build_id: str, path: Path) -> None:
+        folder(build_id, path)
+        if not raced:  # once, from keep(): the put's own call to _folder lands here too
+            raced.append(path)
+            store.put("guide", result("source", outputs=[portrait]), {"c1/portrait.png": b"recorded"})
+
+    monkeypatch.setattr(store, "_folder", put_meanwhile)
+    with pytest.raises(GuidedError, match="recorded step"):
+        store.keep("guide", "portrait", "c1/portrait.png", b"another picture")
+    on_disk = (tmp_path / GUIDED_DIR / "guide" / "c1" / "portrait.png").read_bytes()
+    assert hashlib.sha256(on_disk).hexdigest() == store.load("guide").get("source", "c1").outputs[0].sha256
+
+
 def test_a_file_in_the_way_of_a_folder_is_refused_in_the_store_s_own_words(tmp_path: Path) -> None:
     """A build holding file ``c1`` cannot keep ``c1/portrait.png``: a GuidedError, not a raw OSError, and nothing
     half-written is left behind (put stages its files first)."""

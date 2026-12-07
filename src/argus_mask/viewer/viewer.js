@@ -407,6 +407,7 @@ async function loadRest(faceId) {
 let audio = null;          // the AudioContext, once the browser allows one
 let anchor = null;         // { clock, t }: clock time (s) at which timeline position t (ms) plays
 let nextPlay = 0;          // where the next audio chunk goes on the audio clock
+let playoutEndMs = -Infinity;   // timeline position (ms) where this stream's last audio chunk ends
 let sampleRate = 24000;
 
 let clockDomain = null;    // which clock clockNow() last read: 'audio' or 'page'
@@ -446,6 +447,7 @@ function unlockAudio() {
 
 function playChunk(startMs, samples) {
   state.audioChunks += 1;
+  playoutEndMs = Math.max(playoutEndMs, startMs + (samples.length / sampleRate) * 1000);
   const now = clockNow();
   if (!anchor) { anchor = { clock: now + BUFFER_S + DELAY_S, t: startMs }; nextPlay = anchor.clock; }
   let when = anchor.clock + (startMs - anchor.t) / 1000;
@@ -506,6 +508,7 @@ function onHeader(header) {
   queue = [];
   passed = null;
   anchor = null;
+  playoutEndMs = -Infinity;
   ended = false;
   current = current && current.length === names.length ? current : new Float32Array(names.length);
   state.session = header.session_id;
@@ -534,7 +537,7 @@ function onMessage(event) {
     const last = queue.at(-1);
     if (last) gestures?.end(last.t_ms);
     state.streamsEnded += 1;
-    if (labels.stream) labelTimer = setTimeout(() => { labels.stream = null; showDisclosure(); }, 4000);
+    if (labels.stream) clearStreamLabelAfter(Math.max(playoutEndMs, last ? last.t_ms : -Infinity));
   }
   else if (message.type === 'error') fail(message.detail);
 }
@@ -691,10 +694,27 @@ function draw() {
 // ---- disclosure ----------------------------------------------------------------------------
 
 // A real person's face (its manifest) or voice (the stream's header) is never shown unlabelled. The text is the
-// server's; a stream's label stays a few seconds past its end, while its last audio plays out.
+// server's; a stream's label stays until its last audio and frame have played out, and a few seconds more.
 // ?disclosure= is honoured only in record mode, where there is no stream header to carry the label.
 const labels = { face: null, stream: (RECORD && params.get('disclosure')) || null };
 let labelTimer = null;
+const LABEL_AFTER_MS = 4000;   // how long a stream's label stays past its end, and past its last sound
+
+// Take the stream's label down once the timeline has played past *endsMs* (its last chunk or frame) by
+// LABEL_AFTER_MS. The audio plays BUFFER_S behind arrival, and with external sound DELAY_S more, so a timer from
+// the 'end' message alone would take the label off while the voice is still heard. Looked at again each time the
+// timer fires: the timeline stands still while the audio context is suspended.
+function clearStreamLabelAfter(endsMs) {
+  clearTimeout(labelTimer);
+  const check = () => {
+    const now = timelineNow();
+    const left = now === null || !Number.isFinite(endsMs) ? 0 : endsMs + LABEL_AFTER_MS - now;
+    if (left > 0) { labelTimer = setTimeout(check, left); return; }
+    labels.stream = null;
+    showDisclosure();
+  };
+  labelTimer = setTimeout(check, LABEL_AFTER_MS);
+}
 function showDisclosure() {
   const text = [...new Set([labels.face, labels.stream].filter(Boolean))].join(' ');
   disclosureEl.textContent = text;

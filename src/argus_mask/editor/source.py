@@ -37,7 +37,16 @@ from pydantic import ValidationError
 from argus_mask.backgrounds import Darkroom, PlateError
 from argus_mask.config import SourceSettings
 from argus_mask.consent import ConsentStore, refusal
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, StepResult, Tool
+from argus_mask.editor.guided import (
+    SETTLED,
+    Artifact,
+    Check,
+    GuidedBuild,
+    GuidedError,
+    GuidedStore,
+    StepResult,
+    Tool,
+)
 from argus_mask.models import Generator, Provenance, is_face_id
 from argus_mask.portraits import (
     CHECKPOINT,
@@ -484,7 +493,7 @@ class SourceJobs:
         except (PlateError, PortraitError, KeyError) as exc:
             why = str(exc)
             with job.writing():
-                return self.store.put(
+                return self._refuse(
                     build_id,
                     StepResult(
                         step="source",
@@ -499,7 +508,7 @@ class SourceJobs:
         if kind != "synthetic":
             why = "the record names a LoRA: the face would be personal, not synthetic"
             with job.writing():
-                return self.store.put(
+                return self._refuse(
                     build_id,
                     StepResult(
                         step="source",
@@ -693,6 +702,18 @@ class SourceJobs:
             )
 
     # ---- write the step ---------------------------------------------------------------------------
+
+    def _refuse(self, build_id: str, refused: StepResult) -> StepResult:
+        """Record a generate attempt's refusal, unless its candidate already has a settled source: a seed asked again
+        (a retry) that darkroom refuses this time must not put a refusal over the portrait it made before, whose
+        record would be lost while its file stays. Then the refusal is reported, not recorded, and the source kept."""
+
+        def put_unless_settled(record: GuidedBuild, now: datetime) -> StepResult:
+            if record.status("source", refused.candidate) in SETTLED:
+                return refused
+            return record.put(refused, at=now)
+
+        return self.store.change(build_id, put_unless_settled)
 
     def _write_source(
         self,

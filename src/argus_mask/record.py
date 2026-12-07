@@ -14,6 +14,7 @@ playwright: ``playwright install chromium-headless-shell`` once.
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import shutil
 import struct
@@ -265,6 +266,8 @@ def _http(base: str) -> str:
 
 def scene_refusal(base: str, scene: str) -> str | None:
     """Why *scene* cannot be shown, if it cannot: not built in, and not a plate the server serves."""
+    if scene in SCENES:
+        return None  # the viewer draws it itself: the server's plate list has no say
     url = f"{_http(base)}/scenes"
     try:
         with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
@@ -289,11 +292,11 @@ def video_refusal(base: str, face_id: str) -> str | None:
     """Why *face_id* may not be recorded to video, if the server says so: a real person's face whose release does
     not cover video. A face the server does not serve, or a server that cannot be reached, is left for the capture
     to report; any other failure to answer refuses, a timeout included (a slow server is not a down one), since the
-    check cannot be skipped."""
+    check cannot be skipped. Only a failure before the server answers is "cannot be reached": once its reply has
+    begun, a connection that drops or a body cut short refuses."""
     url = f"{_http(base)}/face/{quote(face_id, safe='')}/consent?use=video"
     try:
-        with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
-            verdict = json.loads(reply.read())
+        reply = urllib.request.urlopen(url, timeout=5)  # noqa: S310 - http(s) only: _http
     except urllib.error.HTTPError as exc:
         if exc.code == 404 and _no_such_face(exc, face_id):
             return None  # no such face: capture says so in its own words
@@ -307,6 +310,13 @@ def video_refusal(base: str, face_id: str) -> str | None:
         if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
             return f"{face_id} may not be recorded: the server's consent check timed out"
         return None  # unreachable: capture says so in its own words
+    try:
+        with reply:
+            verdict = json.loads(reply.read())
+    except TimeoutError:
+        return f"{face_id} may not be recorded: the server's consent check timed out"
+    except (OSError, http.client.HTTPException) as exc:  # the server answered, then broke off: not "unreachable"
+        return f"{face_id} may not be recorded: the server's consent answer broke off ({exc!r}): try again"
     except ValueError:
         return f"{face_id} may not be recorded: the server's consent check did not answer in JSON"
     if not isinstance(verdict, dict) or not isinstance(verdict.get("ok"), bool):
