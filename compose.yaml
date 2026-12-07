@@ -62,6 +62,9 @@ services:
     ports:
       # For `argus-mask drive` on the host. Mask's container reaches it as http://a2f:8110. For argus-iris to see
       # it (the a2f resident in gpu-tenant.yaml), publish it on an address the broker can reach.
+      # The a2f server has no auth: anyone who reaches the port can run inference on the GPU. Beyond loopback, bind
+      # it to an interface only the broker's host can reach (a private or VPN address, never 0.0.0.0) or firewall
+      # the port to that host.
       - "${A2F_PUBLISH:-127.0.0.1:8110}:8110"
     # A suite peer like mask: argus-iris's node agent lists it in the suite directory by these labels, and reads
     # its /health (argus-cortex's ServiceHealth, with the server's own ready/reason/busy beside it).

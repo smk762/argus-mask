@@ -410,7 +410,8 @@ def withdraw(
     else fails. Then, once it is in effect: each voice made under it is deleted from the TTS service it was made
     on (*delete_clone(tts_url, voice_id)*, the Voices page's Delete) and its record and clips go to the voices'
     ``.trash/``; each face goes to the assets' ``.trash/``. A voice whose service cannot be reached stays, revoked
-    and refused, and is reported: run it again to finish. Running it again is safe: the first revocation stands.
+    and refused, and is reported: run it again to finish. So does one whose record names no service: it is deleted
+    by hand. Running it again is safe: the first revocation stands.
     """
     store = ConsentStore(assets_dir)
     record = store.revoke(release_sha256, revocation)
@@ -431,14 +432,22 @@ def withdraw(
             continue
         voice_id = path.parent.name
         made_on = voice.get("tts")
-        if isinstance(made_on, str) and made_on:
-            try:
-                # by the service's own id: a 404 for ours would read as "gone" and leave the voice on the service
-                delete_clone(f"{made_on}/synthesise", service_voice_id({**voice, "id": voice_id}))
-            except Exception as exc:  # noqa: BLE001 - every failure is reported, and the voice kept for a re-run
-                if getattr(exc, "status", None) != 404:  # gone already: the record still goes
-                    done.voices_failed[voice_id] = f"not deleted from {made_on}: {exc}"
-                    continue
+        clone = service_voice_id({**voice, "id": voice_id})
+        if not isinstance(made_on, str) or not made_on:
+            # Every voice made here names its service. Without one the clone cannot be deleted, and trashing the
+            # record would lose the only trace of it: it stays, revoked and refused, for the person to finish.
+            done.voices_failed[voice_id] = (
+                f"its voice.json names no TTS service, so the clone {clone!r} could not be deleted: delete it on the "
+                f"service it was made on, then remove {path.parent}"
+            )
+            continue
+        try:
+            # by the service's own id: a 404 for ours would read as "gone" and leave the voice on the service
+            delete_clone(f"{made_on}/synthesise", clone)
+        except Exception as exc:  # noqa: BLE001 - every failure is reported, and the voice kept for a re-run
+            if getattr(exc, "status", None) != 404:  # gone already: the record still goes
+                done.voices_failed[voice_id] = f"not deleted from {made_on}: {exc}"
+                continue
         _trash(path.parent, voices / ".trash", stamp)
         done.voices_removed.append(voice_id)
     assets = Path(assets_dir)

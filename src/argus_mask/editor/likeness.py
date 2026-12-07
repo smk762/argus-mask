@@ -157,13 +157,15 @@ class LikenessJobs:
             async with self._one:
                 job.state, job.stage = "running", "scoring"
                 result = await self._score(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result, job.files)
-            job.status = kept.standing
-            if kept.standing == "passed":
-                job.state, job.stage = "done", "done"
-            else:
-                job.state, job.stage = "failed", kept.standing
-                job.error = kept.named("failed", "refused", "not_checked")
+                # A thread cannot be cancelled: once the write starts it finishes, so a stop that arrives during it
+                # waits for it and the job reports what was stored, never "stopped" beside a result in the record.
+                put = asyncio.ensure_future(asyncio.to_thread(self.store.put, job.build_id, result, job.files))
+                try:
+                    kept = await asyncio.shield(put)
+                except asyncio.CancelledError:
+                    self._ended(job, await put)
+                    raise
+            self._ended(job, kept)
         except GuidedError as exc:
             job.state, job.stage, job.error = "failed", "failed", str(exc)
         except Exception as exc:  # noqa: BLE001 - the page must hear of it
@@ -172,6 +174,15 @@ class LikenessJobs:
         finally:
             job.ended = time.monotonic()
         log.info("likeness", build=job.build_id, candidate=job.candidate, state=job.state)
+
+    @staticmethod
+    def _ended(job: LikenessJob, kept: StepResult) -> None:
+        job.status = kept.standing
+        if kept.standing == "passed":
+            job.state, job.stage = "done", "done"
+        else:
+            job.state, job.stage = "failed", kept.standing
+            job.error = kept.named("failed", "refused", "not_checked")
 
     def _kept(self, build: StepResult | None, build_id: str, candidate: str) -> dict[str, tuple[Artifact, Path]]:
         """The two pictures the build kept, still where it left them. Not read: cheap enough for a request."""

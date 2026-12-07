@@ -342,6 +342,26 @@ def test_the_label_check_reads_every_rule_and_spelling(css: str, ok: bool) -> No
     assert rules and (not bad) == ok
 
 
+def _switched(ancestors: list[str]) -> list[str]:
+    """The ancestors (by id) a HUD or kiosk switch is named for: the label must sit inside none of them."""
+    return [i for i in ancestors if re.search(r"hud|kiosk", i, re.I)]
+
+
+@pytest.mark.parametrize(
+    ("page", "ok"),
+    [
+        ('<div id="hud"></div><div id="disclosure"></div>', True),
+        ('<div id="hud"><div id="disclosure"></div></div>', False),
+        ('<div id="kiosk-chrome"><p><span id="disclosure"></span></p></div>', False),
+        ('<main id="stage"><section id="HUD-lines"><b id="disclosure"></b></section></main>', False),
+    ],
+)
+def test_the_label_check_reads_every_switched_ancestor(page: str, ok: bool) -> None:
+    ancestry = _Ancestry("disclosure")
+    ancestry.feed(page)
+    assert ancestry.found is not None and (not _switched(ancestry.found)) == ok
+
+
 def test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches() -> None:
     """The viewer: the label is outside the status line, shown only by showDisclosure(), which reads neither switch.
 
@@ -352,7 +372,9 @@ def test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches() -> No
     script = (VIEWER / "viewer.js").read_text(encoding="utf-8")
     ancestry = _Ancestry("disclosure")
     ancestry.feed(page)
-    assert ancestry.found is not None and "hud" not in ancestry.found, "the label is inside the status line"
+    assert ancestry.found is not None, "the viewer has no #disclosure"
+    inside = _switched(ancestry.found)
+    assert not inside, f"the label is inside {inside}, which a HUD or kiosk switch can hide"
     assert not _switches_read(script), f"showDisclosure reads {_switches_read(script)}"
     assert not _label_written_outside(script), "the label is set outside showDisclosure"
     styles, own = _page_css(page, VIEWER)

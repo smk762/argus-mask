@@ -276,6 +276,15 @@ def scene_refusal(base: str, scene: str) -> str | None:
     return f"scene {scene!r}: choose from {', '.join(names)} (a plate the server refuses is not listed: plate check)"
 
 
+def _no_such_face(exc: urllib.error.HTTPError, face_id: str) -> bool:
+    """Whether a 404 is the server's own "no such face" (``face_or_404``'s detail), not a route that is not there."""
+    try:
+        body = json.loads(exc.read(4096))
+    except (OSError, ValueError):
+        return False
+    return isinstance(body, dict) and body.get("detail") == f"no face {face_id!r}"
+
+
 def video_refusal(base: str, face_id: str) -> str | None:
     """Why *face_id* may not be recorded to video, if the server says so: a real person's face whose release does
     not cover video. A face the server does not serve, or a server that cannot be reached, is left for the capture
@@ -286,8 +295,13 @@ def video_refusal(base: str, face_id: str) -> str | None:
         with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
             verdict = json.loads(reply.read())
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
+        if exc.code == 404 and _no_such_face(exc, face_id):
             return None  # no such face: capture says so in its own words
+        if exc.code == 404:  # a proxy, a wrong path, or a server without the check: not an answer about the face
+            return (
+                f"{face_id} may not be recorded: {url} has no consent check (HTTP 404): give the address of an "
+                "argus-mask server new enough to check consent"
+            )
         return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
     except (urllib.error.URLError, OSError) as exc:
         if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):

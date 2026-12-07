@@ -14,6 +14,7 @@ Standard library + the installed package only.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import sys
 import urllib.parse
@@ -49,14 +50,24 @@ __all__ = [
 
 
 def last_event(reply) -> dict:
-    """The last JSON event of darkroom's stream: the one that carries the record. A bare ``data:`` (a keepalive or
-    terminator) carries nothing, so it never stands in for the event before it."""
-    last = ""
-    for raw in reply:
-        line = raw.decode().strip()
-        if line.startswith("data:") and (payload := line[5:].strip()):
-            last = payload
-    return json.loads(last) if last else {}
+    """The last JSON event of darkroom's stream: the one that carries the record. An event's ``data:`` lines are
+    joined, as server-sent events say, and it ends at a blank line. A bare ``data:`` (a keepalive or terminator)
+    carries nothing, so it never stands in for the event before it."""
+    last: dict = {}
+    data: list[str] = []
+    for raw in itertools.chain(reply, [b""]):
+        line = raw.decode().rstrip("\r\n")
+        if line.startswith("data:"):
+            data.append(line[5:].lstrip())
+        elif not line:
+            if payload := "\n".join(data).strip():
+                last = json.loads(payload)
+            data = []
+    return last
+
+
+class DarkroomError(RuntimeError):
+    """Darkroom's stream ended without a record: the generation failed, was refused, or was cut short."""
 
 
 def darkroom_base(url: str) -> str:
@@ -74,7 +85,12 @@ def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, pol
         {"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
-        return last_event(reply).get("record") or {}
+        event = last_event(reply)
+    record = event.get("record")
+    if not isinstance(record, dict) or not record:
+        why = event.get("detail") or event.get("error") or event.get("status") or "the stream was cut short"
+        raise DarkroomError(f"darkroom's stream ended without a record ({why}): see darkroom's log for seed {seed}")
+    return record
 
 
 def main() -> None:
@@ -91,7 +107,11 @@ def main() -> None:
     a.out.mkdir(parents=True, exist_ok=True)
     prompt = prompt_for(a.subject, a.style)
     for seed in a.seeds:
-        record = generate(a.darkroom, prompt, seed, a.width, a.height, a.policy)
+        try:
+            record = generate(a.darkroom, prompt, seed, a.width, a.height, a.policy)
+        except DarkroomError as exc:
+            print(f"{seed}: skipped: {exc}", file=sys.stderr)
+            continue
         if why := refusal(record):
             print(f"{seed}: skipped: {why}", file=sys.stderr)
             continue

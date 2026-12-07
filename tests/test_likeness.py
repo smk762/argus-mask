@@ -307,3 +307,29 @@ async def test_a_likeness_that_is_stopped_or_too_long_kills_its_container(rig: R
     assert f"--name {name}" in (rig.fake / "docker").read_text()
     assert (rig.fake / f"killed-{name}").exists()
     assert not list((rig.store.root / ".work").glob("likeness-*"))
+
+
+async def test_a_stop_while_the_result_is_written_reports_what_was_stored(rig: Rig, monkeypatch) -> None:
+    """The write runs in a thread, which a stop cannot cancel: the job waits for it and says done, not stopped."""
+    import threading
+
+    rig.built()
+    jobs = rig.jobs()
+    writing, release = threading.Event(), threading.Event()
+    put = rig.store.put
+
+    def slow_put(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        writing.set()
+        release.wait(10)
+        return put(*args, **kwargs)
+
+    monkeypatch.setattr(rig.store, "put", slow_put)
+    job = jobs.start("guide", "c1")
+    assert await asyncio.to_thread(writing.wait, 20)
+    stopping = asyncio.ensure_future(jobs.stop(job.id))
+    await asyncio.sleep(0.05)
+    release.set()
+    await asyncio.wait_for(stopping, 20)
+    await asyncio.sleep(0)
+    found = rig.store.load("guide").get("likeness", "c1")
+    assert found is not None and (job.state, job.status) == ("done", "passed")
