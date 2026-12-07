@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`consent revoke` keeps a voice whose record names no TTS service** and reports it, instead of trashing the record
+  while the clone may still be on the service. Delete that clone by hand, then the folder.
+- **`record` refuses a 404 from the consent check unless it is the server's own "no face"**: a proxy, a wrong base path
+  or a server without the route used to let a real person's face be recorded unchecked.
+- **Mask refuses to start when the suite file sets `ARGUS_GPU_BROKER_TOKEN` on a line cortex skips** (an unclosed
+  quote), naming the file and line, instead of running with no broker credential.
+- A darkroom record id is escaped as one path segment, so an id from the guided page addresses only that record.
+- Stopping a likeness job while it writes its result waits for the write and reports `done`, not `stopped` beside a
+  stored result.
+- The image's `latest` tag moves only for the newest final release: never for a pre-release or a fix tagged on an
+  older line. The demo deploys a tag (production) or a dispatch only once CI has passed on that commit.
+- `lam/portraits.py` reads a multi-line server-sent event whole, and a stream that ends with no record is an error
+  with darkroom's reason, not an empty record. `lam/preflight.py` refuses an `.npy` whose header disagrees with its
+  size before allocating anything.
+- `compose.yaml` says the a2f server has no auth: publish it only where the broker's host alone can reach it.
 - **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
   the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
   nothing. Otherwise make it readable to uid 1000 (`chmod -R o+rX` or `chown -R 1000:1000` on `ASSETS_DIR`).
