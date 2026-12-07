@@ -541,6 +541,61 @@ def test_revoking_trashes_into_a_bin_on_another_filesystem(tmp_path, monkeypatch
     assert (tmp_path / ".trash" / "agreed-t" / "manifest.json").is_file()
 
 
+def _cross_device(monkeypatch) -> None:  # noqa: ANN001
+    """Every rename into a bin fails as a move to another filesystem would (EXDEV)."""
+    import errno
+    import os
+
+    real = os.rename
+
+    def guarded(src, dst, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        if ".trash" in str(dst):
+            raise OSError(errno.EXDEV, "Invalid cross-device link", str(src))
+        return real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rename", guarded)
+
+
+def test_a_copy_to_another_filesystem_that_fails_leaves_nothing_in_the_bin(tmp_path, monkeypatch) -> None:
+    """The copy breaks partway: the folder is untouched and no half copy is left under a name of its own."""
+    import shutil
+
+    from argus_mask.consent import _trash
+
+    folder = tmp_path / "agreed"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}")
+    _cross_device(monkeypatch)
+
+    def half_copy(src, dst, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        (dst / "manifest.json").write_text("{")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(shutil, "copytree", half_copy)
+    with pytest.raises(OSError, match="disk full"):
+        _trash(folder, tmp_path / ".trash", "t")
+    assert (folder / "manifest.json").read_text() == "{}"
+    assert list((tmp_path / ".trash").iterdir()) == []
+
+
+def test_a_delete_after_the_copy_that_fails_says_the_folder_is_only_partly_gone(tmp_path, monkeypatch) -> None:
+    """The copy is whole but the delete breaks: the error names the folder, the copy and what to do, not a bare
+    OSError that a caller could take for a revocation done."""
+    import shutil
+
+    from argus_mask.consent import _trash
+
+    folder = tmp_path / "agreed"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}")
+    _cross_device(monkeypatch)
+    monkeypatch.setattr(shutil, "rmtree", lambda path, **kwargs: (_ for _ in ()).throw(PermissionError(13, "denied")))
+    with pytest.raises(OSError, match="only partly removed") as failed:
+        _trash(folder, tmp_path / ".trash", "t")
+    assert "agreed-t" in str(failed.value) and "run the revocation again" in str(failed.value)
+    assert (tmp_path / ".trash" / "agreed-t" / "manifest.json").read_text() == "{}"
+
+
 def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> None:
     """A voice.json or manifest.json that will not parse may be one made under the release: it is named, and the
     CLI fails so the person fixes or removes it and runs revoke again."""

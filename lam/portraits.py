@@ -65,23 +65,29 @@ def last_event(reply, deadline: float | None = None) -> dict:
     """The last JSON event of darkroom's stream: the one that carries the record. An event's ``data:`` lines are
     joined, as server-sent events say, and it ends at a blank line. A bare ``data:`` (a keepalive or terminator)
     carries nothing, so it never stands in for the event before it; nor does one that is not a JSON object (a
-    ``[DONE]`` sentinel, or an event cut short). Past *deadline* (``time.monotonic()``), the stream is given up with
-    TimeoutError."""
+    ``[DONE]`` sentinel, or an event cut short), nor one with a line that is not UTF-8. Past *deadline*
+    (``time.monotonic()``), the stream is given up with TimeoutError; a stream that stalls outright is the socket's
+    read timeout's to end."""
     last: dict = {}
     data: list[str] = []
+    broken = False
     for raw in itertools.chain(reply, [b""]):
         if deadline is not None and time.monotonic() > deadline:
             raise TimeoutError("the stream ran past its time budget")
-        line = raw.decode().rstrip("\r\n")
+        try:
+            line = raw.decode().rstrip("\r\n")
+        except UnicodeDecodeError:
+            broken = True  # the event this line is part of is broken: skipped, not fatal
+            continue
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
         elif not line:
-            if payload := "\n".join(data).strip():
+            if not broken and (payload := "\n".join(data).strip()):
                 with contextlib.suppress(ValueError):
                     event = json.loads(payload)
                     if isinstance(event, dict):
                         last = event
-            data = []
+            data, broken = [], False
     return last
 
 
