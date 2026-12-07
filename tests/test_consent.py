@@ -563,10 +563,14 @@ def test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id(
     voices, consents = tmp_path / "voices", ConsentStore(tmp_path)
     folder = make_voice(voices)
     record = json.loads((folder / "voice.json").read_text())
-    record["service"] = {"companion_id": "k3x9q2ab", "voice_clone_id": "k3x9q2ab", "engine": "grok"}
+    # Three different ids, so a check or delete by the wrong one cannot pass: ours (the folder), the service's
+    # (companion_id), and voice_clone_id, which on Miso is a file path and never names the voice to the service.
+    record["service"] = {"companion_id": "k3x9q2ab", "voice_clone_id": "/clones/k3x9q2ab.wav", "engine": "grok"}
+    assert record["id"] not in ("k3x9q2ab", "/clones/k3x9q2ab.wav")
     (folder / "voice.json").write_text(json.dumps(record))
     assert "no consent record" in voice_refusal(voices, consents, "clone:k3x9q2ab", use="avatar", at=AT)
     assert voice_disclosed(voices, "clone:k3x9q2ab")
+    assert not voice_disclosed(voices, "clone:/clones/k3x9q2ab.wav")
     write_consent(tmp_path)
     assert voice_refusal(voices, consents, "clone:k3x9q2ab", use="avatar", at=AT) is None
     deleted = []

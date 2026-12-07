@@ -123,3 +123,65 @@ def test_config_reads_the_identity_from_the_environment(monkeypatch: pytest.Monk
         monkeypatch.delenv(name)
     config = server.Config()
     assert (config.peer, config.build, config.version) == (None, None, server.UNKNOWN_VERSION)
+
+
+class _Socket:
+    """A client that says hello, sends nothing, and ends its stream."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def recv(self) -> str:
+        return '{"fps": 30, "sample_rate": 16000}'
+
+    async def send(self, message: str) -> None:
+        self.sent.append(message)
+
+    async def close(self, code: int, reason: str) -> None:
+        pass
+
+    def __aiter__(self):  # noqa: ANN204
+        return self
+
+    async def __anext__(self) -> str:
+        await asyncio.sleep(1)  # the client is quiet: the worker's broken frame ends the stream first
+        return '{"end": true}'
+
+
+class _GarbledWorker:
+    """A live worker whose next frame is too short to unpack."""
+
+    names = ["jawOpen"]
+
+    def __init__(self) -> None:
+        self.process = type("P", (), {"returncode": None})()
+        self.stopped = False
+
+    async def read(self) -> tuple[bytes, bytes]:
+        return b"F", b"\x01"
+
+    async def write(self, kind: bytes, payload: bytes = b"") -> None:
+        pass
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+
+def test_a_worker_that_sends_a_malformed_frame_is_stopped_and_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any failure in the worker's stream, not only its death, retires it: its state after a broken frame is unknown."""
+    monkeypatch.setenv("A2F_MODEL", server.DEFAULT_MODEL)
+    srv = server.Server(server.Config())
+    worker = _GarbledWorker()
+    srv.worker = worker
+    recovered: list[str] = []
+    monkeypatch.setattr(srv, "_recover", recovered.append)
+
+    async def worker_for(fps: int) -> _GarbledWorker:
+        return worker
+
+    monkeypatch.setattr(srv, "worker_for", worker_for)
+    with pytest.raises(server.WorkerDied):
+        asyncio.run(srv._stream(_Socket()))
+    assert worker.stopped
+    assert srv.worker is None
+    assert recovered

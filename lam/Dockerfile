@@ -12,11 +12,15 @@ FROM ${BASE}
 # USER below drops back. Rebuild the base first: this file's USER lam is the user that image creates.
 USER root
 
-# BiRefNet's model code wants timm and kornia; --no-deps keeps LAM's numpy and torch as they are.
+# BiRefNet's model code wants timm and kornia; --no-deps keeps LAM's numpy and torch as they are. So nothing checks
+# their own requirements: importing what birefnet.py imports (at BIREFNET_REVISION) fails the build, not a head build,
+# if one is missing.
 RUN pip install --no-deps "timm==1.0.9" "kornia==0.7.3" "kornia_rs==0.1.5" \
- && python -c "import numpy; assert numpy.__version__ == '1.23.0', numpy.__version__"
+ && python -c "import numpy; assert numpy.__version__ == '1.23.0', numpy.__version__" \
+ && python -c "import einops, kornia.filters, timm.layers, torchvision.ops, transformers"
 RUN apt-get update && apt-get install -y --no-install-recommends python3.10-venv && rm -rf /var/lib/apt/lists/* \
- && python -m venv /opt/mediapipe && /opt/mediapipe/bin/pip install --no-cache-dir "mediapipe==0.10.14"
+ && python -m venv /opt/mediapipe && /opt/mediapipe/bin/pip install --no-cache-dir "mediapipe==0.10.14" \
+ && /opt/mediapipe/bin/python -c "import mediapipe"
 
 # The models, each checked against the hash it was tested with.
 ENV ARGUS_LAM_MODELS=/opt/argus-models ARGUS_MEDIAPIPE_PYTHON=/opt/mediapipe/bin/python

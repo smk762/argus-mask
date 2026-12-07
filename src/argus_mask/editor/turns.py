@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import shutil
 import time
 import uuid
@@ -208,20 +209,7 @@ class TurnsJobs:
             job.stage = "drawing poses"
             ran = await self._script(job, server.url, out)
             raw = json.loads(out.read_text(encoding="utf-8"))
-            report = TurnReport(
-                scores=tuple(
-                    PoseScore(
-                        label=p["label"],
-                        yaw=float(p["yaw"]),
-                        pitch=float(p["pitch"]),
-                        gap=float(p["gap"]),
-                        region=str(p["region"]),
-                    )
-                    for p in raw.get("poses") or []
-                ),
-                limits=Limits(**raw["limits"]),
-                threshold=float(raw.get("threshold", DEFAULT_GAP)),
-            )
+            report = report_from(raw, self.settings.threshold)
             return await asyncio.to_thread(self._collect, job, head_art, report, raw, started, ran)
         finally:
             if server is not None:
@@ -345,6 +333,28 @@ class TurnsJobs:
 
 def _degrees(limit: float | None) -> str:
     return "none" if limit is None else f"{limit:g}°"
+
+
+def report_from(raw: dict, threshold: float) -> TurnReport:
+    """measure_turns.py's output as a report judged at *threshold*, the one it was asked to use. A script that says
+    it measured at another is refused: its limits and the hairline advisory would answer a question nobody asked."""
+    said = raw.get("threshold", threshold)
+    if not isinstance(said, (int, float)) or not math.isclose(float(said), threshold):
+        raise TurnsError(f"the turns script measured at threshold {said!r}, not the configured {threshold:g}")
+    return TurnReport(
+        scores=tuple(
+            PoseScore(
+                label=p["label"],
+                yaw=float(p["yaw"]),
+                pitch=float(p["pitch"]),
+                gap=float(p["gap"]),
+                region=str(p["region"]),
+            )
+            for p in raw.get("poses") or []
+        ),
+        limits=Limits(**raw["limits"]),
+        threshold=threshold,
+    )
 
 
 def analyze_synthetic(weak: bool = False) -> Callable[[str, str, Path], TurnReport]:

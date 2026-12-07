@@ -36,8 +36,9 @@ services:
       ARGUS_MASK_TTS_URL: ${TTS_URL:-}
       ARGUS_MASK_TTS_VOICE: ${TTS_VOICE:-}
       # argus-iris, the suite's GPU broker (see .env.example): the URL and token are all it takes, and mask
-      # registers /app/gpu-tenant.yaml at startup. The token stays in the host's .env.
-      # A blank value here falls through to the suite file mounted below.
+      # registers /app/gpu-tenant.yaml at startup. A token set in the host's .env is copied into this container's
+      # environment (docker inspect shows it); left blank, it falls through to the suite file mounted below, which
+      # keeps it out of the environment.
       ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
     volumes:

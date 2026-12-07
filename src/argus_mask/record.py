@@ -265,6 +265,22 @@ def _http(base: str) -> str:
         raise RecordError(f"{exc}: give the server's own address, e.g. http://host:8109") from exc
 
 
+REPLY_CAP = 1 << 20
+"""The most a plate list or consent verdict may be: both are small, so a bigger reply is not one of them."""
+
+
+class ReplyTooLong(ValueError):
+    """A reply over :data:`REPLY_CAP`: read no further, and parse none of it."""
+
+
+def _read_json(reply) -> object:  # noqa: ANN001 - urlopen's reply, or a stand-in
+    """The JSON in *reply*, read only up to :data:`REPLY_CAP`, so a wrong address cannot fill memory."""
+    body = reply.read(REPLY_CAP + 1)
+    if len(body) > REPLY_CAP:
+        raise ReplyTooLong(f"the reply is over {REPLY_CAP} bytes")
+    return json.loads(body)
+
+
 def scene_refusal(base: str, scene: str) -> str | None:
     """Why *scene* cannot be shown, if it cannot: not built in, and not a plate the server serves."""
     if scene in SCENES:
@@ -272,7 +288,7 @@ def scene_refusal(base: str, scene: str) -> str | None:
     url = f"{_http(base)}/scenes"
     try:
         with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
-            names = [s["name"] for s in json.loads(reply.read())]
+            names = [s["name"] for s in _read_json(reply)]
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as exc:
         return f"scene {scene!r}: not built in ({', '.join(SCENES)}), and the server could not list its plates: {exc}"
     if scene in names:
@@ -322,11 +338,13 @@ def video_refusal(base: str, face_id: str) -> str | None:
         return None  # unreachable: capture says so in its own words
     try:
         with reply:
-            verdict = json.loads(reply.read())
+            verdict = _read_json(reply)
     except TimeoutError:
         return f"{face_id} may not be recorded: the server's consent check timed out"
     except (OSError, http.client.HTTPException) as exc:  # the server answered, then broke off: not "unreachable"
         return f"{face_id} may not be recorded: the server's consent answer broke off ({exc!r}): try again"
+    except ReplyTooLong as exc:
+        return f"{face_id} may not be recorded: the server's consent answer is not a verdict ({exc})"
     except ValueError:
         return f"{face_id} may not be recorded: the server's consent check did not answer in JSON"
     if not isinstance(verdict, dict) or not isinstance(verdict.get("ok"), bool):

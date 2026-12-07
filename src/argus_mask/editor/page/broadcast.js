@@ -70,14 +70,16 @@ function choose(id) {
 }
 
 // ---- stills: a face's picture beside its name, enlarged on a click --------------------------------
-// The list is redrawn on every refresh, so each still is asked for once and kept by face id. An alias shows
-// the face it names. Taken big enough to enlarge; the list shows it small.
+// The list is redrawn on every refresh, so each still is asked for once and kept by face id while the face's
+// `look` (its model and framing, from /broadcast/state) stays the same: a re-exported face is taken again.
+// An alias shows the face it names. Taken big enough to enlarge; the list shows it small.
 
-const stills = new Map();   // face id -> { url, error, ready: Promise }
+const stills = new Map();   // face id -> { look, url, error, ready: Promise }
 function stillOf(f) {
   const id = f.kind === 'alias' && f.face ? f.face : f.id;
-  if (!stills.has(id)) {
-    const s = {};
+  const look = f.look ?? null;
+  if (stills.get(id)?.look !== look) {
+    const s = { look };
     s.ready = still(id, 'export', 480, 576).then((url) => { s.url = url; }, (err) => { s.error = err.message; });
     stills.set(id, s);
   }

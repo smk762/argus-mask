@@ -218,14 +218,19 @@ MAX_TEXT = 5000  # characters a broadcast may say: a long paragraph or two
 
 
 def face_row(face: dict) -> dict:
-    """A served face as the Broadcast page lists it. A server that predates ``cleared`` is read by its kind."""
+    """A served face as the Broadcast page lists it. A server that predates ``cleared`` is read by its kind.
+
+    ``look`` changes whenever the face's picture would (a re-export's model, a framing edit), so the page's still
+    of it is taken again; the page keeps a still only while its ``look`` stays the same."""
     prov = face.get("provenance") or {}
     cleared = prov.get("cleared")
+    model = face.get("model") if isinstance(face.get("model"), dict) else {}
     return {
         "id": face["id"],
         "name": face.get("name") or face["id"],
         "kind": prov.get("kind"),
         "cleared": cleared if isinstance(cleared, bool) else prov.get("kind") in CLEARED_KINDS,
+        "look": json.dumps([model.get("sha256"), face.get("framing")], sort_keys=True, separators=(",", ":")),
     }
 
 
@@ -1379,6 +1384,7 @@ def create_editor_app(
             _, faces, _ = await asyncio.to_thread(server_get, ed.server_url, "/faces")
             rows = [face_row(f) for f in (faces or []) if isinstance(f, dict) and f.get("id")]
             cleared = {r["id"]: r["cleared"] for r in rows}  # an alias is as cleared as the face it names
+            looks = {r["id"]: r["look"] for r in rows}  # and looks like it
             out |= {
                 "read_only": bool(health.get("read_only")),
                 "driver": health.get("driver") or {},
@@ -1392,6 +1398,7 @@ def create_editor_app(
                         "kind": "alias",
                         "face": face,  # the face it names: the page shows that face's still
                         "cleared": cleared.get(face, False),  # a face not listed is not known to be cleared
+                        "look": looks.get(face),
                     }
                     for alias, face in (health.get("aliases") or {}).items()
                 ],

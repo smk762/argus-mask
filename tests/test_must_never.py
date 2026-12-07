@@ -81,7 +81,8 @@ def _path(route: Route, face: str = "agreed") -> str:
 
 
 def test_no_route_serves_a_consent_record(apps) -> None:
-    """Every GET route of both apps, asked about the consented face: none answers with the record's own fields.
+    """Every GET route of both apps, asked about the consented face, then every write route with an empty body:
+    none answers with the record's own fields.
 
     The subject and the release's hash are the face's provenance, served by design. What only the record holds
     (who collected it, the reference media's hashes, its terms) must never leave the machine.
@@ -104,6 +105,20 @@ def test_no_route_serves_a_consent_record(apps) -> None:
                     assert reply.status_code < 300, f"GET {route.path} answered {reply.status_code}: never asked"
                 served += reply.status_code < 300
     assert served > 30  # the route tables were walked and answered, not an empty list or a wall of errors
+    # Then every write route, from this site, with an empty body: a refusal or an echo must not carry the record
+    # either. After every GET, since a write may change what they would serve.
+    written = 0
+    for app in apps:
+        with TestClient(app) as client:
+            for route in app.routes:
+                if not isinstance(route, Route):
+                    continue
+                for method in sorted((route.methods or set()) & {"POST", "PUT", "PATCH", "DELETE"}):
+                    reply = client.request(method, _path(route), content=b"{}")
+                    leaked = [f for f in record_only if f in reply.text]
+                    assert not leaked, f"{method} {route.path} served {leaked}"
+                    written += 1
+    assert written > 20
 
 
 # ── A socket checks the origin; a state-changing route is guarded ─────────────────────────────────────────────

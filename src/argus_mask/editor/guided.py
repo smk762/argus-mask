@@ -455,10 +455,33 @@ def _hold(path: Path, before: Path) -> None:
         shutil.copy2(path, before)
 
 
+def _write_synced(path: Path, data: bytes) -> None:
+    """*data* at *path*, on disk before this returns: renamed into place unsynced, a crash could keep the new name
+    with none of its data, a whole build left unreadable."""
+    with path.open("wb") as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def _sync_dir(directory: Path) -> None:
+    """Make the renames in *directory* last through a crash. A platform that cannot sync a folder is left as is."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 class GuidedStore:
     """The guided builds under one assets root: each a directory holding its record and its work files.
 
-    A record is written whole under another name and renamed into place, so a reader never sees half of one.
+    A record is written whole under another name, synced, and renamed into place, so a reader never sees half of
+    one, after a crash included.
     Changes to one build are made one at a time. *clock* gives the time written into a record (a test passes
     its own).
     """
@@ -523,6 +546,7 @@ class GuidedStore:
                 if target.exists():
                     raise GuidedError(f"there is already a build {build_id!r}")
                 work.rename(target)
+                _sync_dir(self.root)
         finally:
             if work.exists():
                 for left in work.iterdir():
@@ -561,6 +585,8 @@ class GuidedStore:
                             _hold(path, before)
                         held.append((path, before))
                         os.replace(tmp, path)
+                    for folder in {path.parent for _, path in staged}:
+                        _sync_dir(folder)  # the files are in place on disk before the record that names them
                     self._write(self.directory(build_id), record)
                 except BaseException as exc:
                     stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
@@ -641,6 +667,7 @@ class GuidedStore:
                     )
                 self._folder(build_id, path)
                 os.replace(tmp, path)
+                _sync_dir(path.parent)
         finally:
             tmp.unlink(missing_ok=True)
         return kept
@@ -651,7 +678,7 @@ class GuidedStore:
         is refused in the store's words, as :meth:`_folder` refuses it, not with a raw FileNotFoundError."""
         tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.part")
         try:
-            tmp.write_bytes(data)
+            _write_synced(tmp, data)
         except FileNotFoundError as exc:
             raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
         except BaseException:
@@ -689,7 +716,8 @@ class GuidedStore:
     def _write(directory: Path, record: GuidedBuild) -> None:
         tmp = directory / f".{RECORD_NAME}.{uuid.uuid4().hex}.part"
         try:
-            tmp.write_text(record.model_dump_json(indent=2) + "\n", encoding="utf-8")
+            _write_synced(tmp, (record.model_dump_json(indent=2) + "\n").encode("utf-8"))
             os.replace(tmp, directory / RECORD_NAME)
+            _sync_dir(directory)
         finally:
             tmp.unlink(missing_ok=True)

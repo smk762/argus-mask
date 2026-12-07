@@ -554,6 +554,8 @@ class Server:
                 failure = f"the model did not finish within {FLUSH_TIMEOUT_S:g} s"
             except WorkerDied as exc:
                 failure = str(exc)
+            except Exception as exc:  # noqa: BLE001 - a frame that would not unpack, say: the worker's state is unknown
+                failure = f"the model's stream broke: {exc!r}"
             if failure is not None:
                 pump.cancel()
                 if self.worker is worker:

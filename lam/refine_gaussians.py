@@ -396,11 +396,16 @@ def refine(
             {"name": s[0], "keys": list(s[1]), "steps": stage_steps(s[2], steps_scale), "lr": s[3]} for s in STAGES
         ],
         "history": history,
-        "start_pull": pull_loss(current, start, REQUIRED),
+        "final_pull": pull_loss(current, start, REQUIRED),  # how far the refined head ended from LAM's
         "inputs": "portrait + LAM offset.ply only; photometric L1 + L2 pull; no extra network",
         "licences": "diff_gaussian_rasterization (inria, Gaussian rasterizer in the LAM image)",
     }
     return current, record
+
+
+def to_bytes(pixels: np.ndarray) -> np.ndarray:
+    """0..1 pixels as uint8, rounded to the nearest level (a bare cast truncates: every pixel half a level dark)."""
+    return np.rint(np.clip(pixels, 0, 1) * 255).astype(np.uint8)
 
 
 def save_render(rgb: torch.Tensor, path: Path) -> None:
@@ -413,7 +418,7 @@ def save_render(rgb: torch.Tensor, path: Path) -> None:
             f"the render for {path.name} has NaN or infinite pixels: the refine diverged. Run it again from the LAM "
             "head with a stronger --pull or a smaller --steps-scale"
         )
-    arr = (np.clip(pixels, 0, 1) * 255).astype(np.uint8)
+    arr = to_bytes(pixels)
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(arr).save(path)
 

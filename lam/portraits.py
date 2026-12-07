@@ -14,6 +14,7 @@ Standard library + the installed package only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import http.client
 import itertools
 import json
@@ -55,7 +56,8 @@ __all__ = [
 def last_event(reply) -> dict:
     """The last JSON event of darkroom's stream: the one that carries the record. An event's ``data:`` lines are
     joined, as server-sent events say, and it ends at a blank line. A bare ``data:`` (a keepalive or terminator)
-    carries nothing, so it never stands in for the event before it."""
+    carries nothing, so it never stands in for the event before it; nor does one that is not a JSON object (a
+    ``[DONE]`` sentinel, or an event cut short)."""
     last: dict = {}
     data: list[str] = []
     for raw in itertools.chain(reply, [b""]):
@@ -64,7 +66,10 @@ def last_event(reply) -> dict:
             data.append(line[5:].lstrip())
         elif not line:
             if payload := "\n".join(data).strip():
-                last = json.loads(payload)
+                with contextlib.suppress(ValueError):
+                    event = json.loads(payload)
+                    if isinstance(event, dict):
+                        last = event
             data = []
     return last
 

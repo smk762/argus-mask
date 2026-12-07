@@ -57,6 +57,10 @@ function badge(statusName) {
   return el('span', { className: `badge ${VERDICT_CLASS[statusName] || ''}`, textContent: statusName });
 }
 
+// What the server lets a person overrule (guided.py's Check.overrulable): an advisory, or a check that could not
+// run and is not required. A refusal or a failure is never shown as overruled, whatever the record lists.
+const overrulable = (c) => c.verdict === 'advisory' || (c.verdict === 'not_checked' && c.required === false);
+
 function checksList(result) {
   if (!result?.checks?.length) return el('p', { className: 'hint', textContent: 'No checks yet.' });
   const overruled = new Set((result.overruled || []).map((o) => o.check));
@@ -67,11 +71,11 @@ function checksList(result) {
       el('span', { className: 'name', textContent: c.name }),
       el('span', { className: 'reason', textContent: c.reason || c.verdict }),
     );
-    if (c.verdict === 'advisory' && !overruled.has(c.name)) {
+    if (overrulable(c) && !overruled.has(c.name)) {
       const btn = el('button', { type: 'button', className: 'small', textContent: 'Overrule' });
       btn.onclick = () => overrule(result.step, result.candidate, c.name);
       row.append(btn);
-    } else if (overruled.has(c.name)) {
+    } else if (overrulable(c) && overruled.has(c.name)) {
       const why = (result.overruled || []).find((o) => o.check === c.name);
       row.append(el('span', { className: 'badge good', textContent: 'overruled', title: why?.reason || '' }));
     } else {
@@ -529,10 +533,14 @@ function scenePanel() {
   };
   body.push(form);
 
-  // Load scene list and preview the picked head over the chosen backdrop.
+  // Load scene list and preview the picked head over the chosen backdrop. Another build opened meanwhile owns the
+  // page (its record, its status, its scene stage): this one stops at the first await that finds it gone.
+  const forBuild = buildId;
+  const moved = () => buildId !== forBuild;
   void (async () => {
     try {
       const scenes = await json('/scenes');
+      if (moved()) return;
       // The recorded scene had no option to select until now; one chosen meanwhile stands.
       const keep = sceneSel.value || result?.data?.scene || '';
       while (sceneSel.options.length > 1) sceneSel.remove(1);
@@ -543,7 +551,8 @@ function scenePanel() {
         ));
       }
       sceneSel.value = keep;
-    } catch (err) { status(err.message, true); }
+    } catch (err) { if (!moved()) status(err.message, true); }
+    if (moved()) return;
     const picked = record?.picked;
     if (!picked) {
       previewHost.textContent = 'Pick a candidate first.';
@@ -555,19 +564,19 @@ function scenePanel() {
       return;
     }
     try {
-      const stage = await showHead(`scene:${buildId}/${picked}`, picked, previewHost);
-      if (!stage) return;   // a newer render owns this stage now
+      const stage = await showHead(`scene:${forBuild}/${picked}`, picked, previewHost);
+      if (!stage || moved()) return;   // a newer render, or another build, owns this stage now
       stage.pose = 'speak';
       stage.poseButtons(poses);
       const apply = () => {
-        stage.setScene(sceneSel.value || '').catch((err) => status(err.message, true));
+        stage.setScene(sceneSel.value || '').catch((err) => { if (!moved()) status(err.message, true); });
         stage.setShot(shotSel.value || '');
       };
       sceneSel.onchange = apply;
       shotSel.onchange = apply;
       apply();
     } catch (err) {
-      previewHost.textContent = `Preview failed: ${err.message}`;
+      if (!moved()) previewHost.textContent = `Preview failed: ${err.message}`;
     }
   })();
 

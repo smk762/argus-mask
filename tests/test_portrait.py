@@ -293,7 +293,8 @@ def fake_curator_http(reasons: dict[str, str]) -> Iterator[str]:
             rows.append(
                 {
                     "rel_path": f"{state.get('folder', '')}/{name}.png",
-                    "abs_path": f"/tmp/{name}.png",
+                    # Where the curator holds it, on its own disk: mask never opens it.
+                    "abs_path": f"/data/curator/{state.get('folder', '')}/{name}.png",
                     "keep_reason": reasons.get(name, ""),
                     "rank": i + 1 if not reasons.get(name) else None,
                 }
