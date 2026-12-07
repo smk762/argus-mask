@@ -36,6 +36,20 @@ def test_a_tag_or_dispatch_deploys_only_a_commit_ci_passed_on() -> None:
     assert 'any(.[]; .conclusion == "success")' in steps[gate]["run"]
 
 
+def test_staging_deploys_only_the_commit_at_dev_s_tip() -> None:
+    """CI runs on dev finish out of order: an older commit's run finishing late must not put staging back to it."""
+    steps = _steps("pages.yml", "deploy")
+    tip = next(i for i, s in enumerate(steps) if s.get("id") == "tip")
+    assert steps[tip]["if"] == "steps.plan.outputs.go == 'true' && github.event_name == 'workflow_run'"
+    assert steps[tip]["env"]["SHA"] == "${{ github.event.workflow_run.head_sha }}"
+    assert 'repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha' in steps[tip]["run"]
+    assert (
+        'if [ "$tip" != "$SHA" ]' in steps[tip]["run"] and 'echo "stale=true" >> "$GITHUB_OUTPUT"' in steps[tip]["run"]
+    )
+    later = [s for s in steps[tip + 1 :] if s.get("name") != "The commit passed CI"]
+    assert later and all("steps.tip.outputs.stale != 'true'" in s["if"] for s in later), "a step deploys a stale commit"
+
+
 def test_compose_warns_that_the_a2f_port_has_no_auth() -> None:
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     assert "The a2f server has no auth" in compose and "never 0.0.0.0" in compose

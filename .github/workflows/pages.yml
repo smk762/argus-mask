@@ -47,6 +47,21 @@ jobs:
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           cloudflare-account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      # CI runs on dev can finish out of order: a run on an older commit finishing after a newer one has deployed
+      # would put staging back. Only the commit still at dev's tip deploys; the newer commit's own run deploys it.
+      - if: steps.plan.outputs.go == 'true' && github.event_name == 'workflow_run'
+        id: tip
+        name: The commit is still dev's tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha)
+          if [ "$tip" != "$SHA" ]; then
+            echo "::notice::$SHA is no longer dev's tip ($tip): not deployed, so staging never goes back to it."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+
       # A workflow_run deploy follows a CI run that passed. A tag (production) or a dispatch can name any commit, so
       # it deploys only one CI passed on: a release tags a dev commit that passed, and main's own run may still be
       # going, so it is waited for.
@@ -69,32 +84,32 @@ jobs:
           echo "::error::$GITHUB_REF_NAME ($SHA) has no CI run that passed, so it is not deployed. Tag a commit CI passed on (a release fast-forwards main to one), or run CI on it and then re-run this workflow."
           exit 1
 
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0 # the version (git describe) and the clips' drift check need the history and tags
           persist-credentials: false
 
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # The vendored design layer is unedited, and say so (not fail) if dragonhound.dev has a newer one.
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         run: node demo/vendor/dh/sync-shared.mjs --check . --against https://dragonhound.dev/brand/v1/manifest.json --allow-outdated
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         run: python3 -m pip install markdown-it-py==4.2.0 "argus-cortex>=0.19,<0.20"  # demo/docs_page.py: sha256_hex; the range pyproject.toml pins
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         run: python3 demo/build.py
         env:
           OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
 
-      - if: steps.plan.outputs.go == 'true'
+      - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
         uses: smk762/argus-ci/.github/actions/pages-deploy@9e68932e22d7dcaba7c0536e2385d20e6abcfdc0 # v1.0.0
         with:
           step: deploy
