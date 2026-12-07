@@ -45,7 +45,8 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
             listener.shutdown(socket.SHUT_RDWR)
         listener.close()
         thread.join(5)
-        assert not thread.is_alive(), "the one-shot server's thread outlived it"
+    # After the finally, not in it: a failure in the with-body is reported as itself, never as this.
+    assert not thread.is_alive(), "the one-shot server's thread outlived it"
 
 
 def test_a_server_no_client_reaches_stops_at_once() -> None:

@@ -44,6 +44,10 @@ def test_staging_deploys_only_the_commit_at_dev_s_tip() -> None:
     """CI runs on dev finish out of order: an older commit's run finishing late must not put staging back to it."""
     steps = _steps("pages.yml", "deploy")
     tip = next(i for i, s in enumerate(steps) if s.get("id") == "tip")
+    # Before the tip check, only the plan, which decides whether to deploy and deploys nothing: a step placed
+    # earlier would run before the staleness check.
+    assert [s.get("id") for s in steps[:tip]] == ["plan"], steps[:tip]
+    assert steps[0]["with"]["step"] == "check", steps[0]  # pages-deploy's check step: it plans, it never deploys
     assert steps[tip]["if"] == "steps.plan.outputs.go == 'true' && github.event_name == 'workflow_run'"
     assert steps[tip]["env"]["SHA"] == "${{ github.event.workflow_run.head_sha }}"
     assert 'repos/$GITHUB_REPOSITORY/commits/dev" --jq .sha' in steps[tip]["run"]

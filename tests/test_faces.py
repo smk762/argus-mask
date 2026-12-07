@@ -251,7 +251,8 @@ def test_a_changed_waist_model_is_refused_like_a_changed_head(tmp_path: Path) ->
     ("change", "match"),
     [
         (lambda m: m["framings"]["waist"]["model"].update(file="head.glb"), "its own model file"),
-        (lambda m: m["framings"].update(knees=m["framings"]["waist"]), "framings"),
+        # knees is no framing: refused by name, the one rule this case is for (not any error naming framings)
+        (lambda m: m["framings"].update(knees=m["framings"]["waist"]), r"(?s)framings\.knees.*'waist' or 'full'"),
         (lambda m: m["model"].update(format="lam-splat", file="head.zip"), "splat head is a head only"),
     ],
 )

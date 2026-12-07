@@ -511,6 +511,16 @@ def test_a_last_event_that_is_not_a_json_object_does_not_lose_the_record(lam, ta
     assert portraits.last_event(stream) == {"record": {"id": "r1"}}
 
 
+def test_an_event_that_is_not_utf8_is_skipped_not_fatal(lam) -> None:
+    """A line that does not decode breaks its own event only: the record before it, and one after it, still stand."""
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    bad = b'data: {"step": "\xff\xfe"}\n'
+    assert portraits.last_event([b'data: {"record": {"id": "r1"}}\n', b"\n", bad, b"\n"]) == {"record": {"id": "r1"}}
+    stream = [bad, b"\n", b'data: {"record": {"id": "r2"}}\n', b"\n"]
+    assert portraits.last_event(stream) == {"record": {"id": "r2"}}
+
+
 def test_a_record_sent_over_several_data_lines_is_read_whole(lam) -> None:
     """Server-sent events join an event's ``data:`` lines: a record split across them is one event, not its tail."""
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture

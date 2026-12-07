@@ -392,6 +392,25 @@ class Withdrawal:
     unreadable: dict[str, str] = field(default_factory=dict)
 
 
+def _copy_then_delete(folder: Path, to: Path) -> None:
+    """Move *folder* onto the reserved, empty *to* across filesystems. A copy that fails leaves nothing in the bin
+    (the folder is untouched); a delete that fails says the folder is only partly gone, and where the whole copy is,
+    rather than passing for a revocation done."""
+    try:
+        shutil.copytree(folder, to, symlinks=True, dirs_exist_ok=True)
+    except BaseException:
+        shutil.rmtree(to, ignore_errors=True)
+        raise
+    try:
+        shutil.rmtree(folder)
+    except OSError as exc:
+        raise OSError(
+            exc.errno,
+            f"{folder} was copied to the bin ({to}) but only partly removed ({exc}): remove what is left of it, "
+            "then run the revocation again",
+        ) from exc
+
+
 def _trash(folder: Path, bin_: Path, stamp: str) -> None:
     """Move *folder* into *bin_*: a rename where they share a filesystem, else a copy then a delete (a bin mounted
     on its own volume), so a revocation never fails on where the bin lives. Always to a name of its own, never into
@@ -408,8 +427,7 @@ def _trash(folder: Path, bin_: Path, stamp: str) -> None:
             os.rename(folder, to)
         except OSError as exc:
             if exc.errno == errno.EXDEV:  # the bin is on another filesystem: copy into the reserved name, then delete
-                shutil.copytree(folder, to, symlinks=True, dirs_exist_ok=True)
-                shutil.rmtree(folder)
+                _copy_then_delete(folder, to)
                 return
             if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
                 continue  # something was put in the reserved name meanwhile: leave it, take the next

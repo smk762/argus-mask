@@ -217,6 +217,7 @@ def test_the_editor_sets_repoints_and_removes_aliases(editor, assets) -> None:
     evil = {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"}
     assert editor.put("/aliases/holly", json={"face": "test-head"}, headers=evil).status_code == 403
     assert editor.delete("/aliases/holly", headers=evil).status_code == 403
+    assert editor.get("/aliases").json()["aliases"] == {"holly": "other-head"}  # refused, and nothing changed
     assert editor.delete("/aliases/holly").json() == {"removed": "holly"}
     assert editor.delete("/aliases/holly").status_code == 404
     assert json.loads((assets / ALIASES_NAME).read_text()) == {"aliases": {}}
