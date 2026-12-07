@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 from argus_mask.config import EditorSettings, Settings, TurnsSettings
 from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import Check, GuidedError, GuidedStore, StepResult
-from argus_mask.editor.turns import TurnsJobs, analyze_synthetic
+from argus_mask.editor.turns import TurnsError, TurnsJobs, analyze_synthetic, report_from
 from argus_mask.turns import DEFAULT_GAP, measure_limits, synthetic_pose
 from tests.helpers import settle
 
@@ -182,3 +182,14 @@ async def test_a_head_changed_after_it_was_hashed_is_not_measured(
     await settle(job)
     assert job.state == "failed" and "head changed" in job.error
     assert measured == [] and store.load("guide").get("turns", "c1") is None
+
+
+def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
+    """The script was asked for one threshold: the report uses it even when the script's output leaves it out, and a
+    script that says it measured at another is refused rather than judged against the wrong one."""
+    pose = {"label": "left", "yaw": 30, "pitch": 0, "gap": 0.2, "region": "temple"}
+    raw = {"poses": [pose], "limits": {}}
+    assert report_from(raw, 0.25).threshold == 0.25  # not DEFAULT_GAP (0.18), at which a 0.2 gap would fail
+    assert report_from({**raw, "threshold": 0.25}, 0.25).threshold == 0.25
+    with pytest.raises(TurnsError, match="threshold 0.18"):
+        report_from({**raw, "threshold": 0.18}, 0.25)

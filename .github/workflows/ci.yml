@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only: these jobs only check out and test. The argus-ci workflows they call ask for no more.
+permissions:
+  contents: read
+
 jobs:
   ci:
     uses: smk762/argus-ci/.github/workflows/python-ci.yml@9e68932e22d7dcaba7c0536e2385d20e6abcfdc0 # v1.0.0

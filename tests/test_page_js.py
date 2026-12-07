@@ -349,8 +349,11 @@ console.log(JSON.stringify({{ name: $('m-name').textContent, posed, scenes: scen
     assert out == {"name": "Y (y)", "posed": ["y"], "scenes": 1}
 
 
-def _reviews(source: str, script: str) -> object:
-    """openReview and its backdrop picker over a stage whose loads the test settles; ``face(id)`` is a manifest."""
+def _reviews(source: str, script: str, extra: str = "{}") -> object:
+    """openReview and its backdrop picker over a stage whose loads the test settles; ``face(id)`` is a manifest.
+
+    ``posed`` is every face pose buttons were made for, in order (a history, not what is on screen); the buttons
+    themselves go into ``m-poses``. *extra* is a JS object of more to report."""
     counters = source[source.index("let reviewClicks = 0;") : source.index("async function openReview(")]
     return _node(f"""
 const $ = (id) => document.getElementById(id);
@@ -370,7 +373,7 @@ const loads = []; const posed = [];
 const stage = {{
   attach() {{}},
   load: (url) => {{ const p = later(); p.url = url; loads.push(p); return p; }},
-  poseButtons: (box, _, o) => posed.push(o.faceId),
+  poseButtons: (box, _, o) => {{ posed.push(o.faceId); box.append(el('button', {{ textContent: o.faceId }})); }},
   setScene: async () => {{}},
   setShot: () => {{}},
 }};
@@ -379,7 +382,7 @@ const shown = () => ({{ name: $('m-name').textContent, posed, loads: loads.map((
 {_function(source, "async function openReview(")}
 {_function(source, "async function backdropPicker(")}
 {script}
-console.log(JSON.stringify(shown()));
+console.log(JSON.stringify({{ ...shown(), ...({extra}) }}));
 """)
 
 
@@ -800,6 +803,50 @@ console.log(JSON.stringify({{ scene: find('scene-name').value, shot: find('scene
     assert out == {"scene": "garden", "shot": "wide"}
 
 
+def test_another_build_opened_while_the_scenes_load_gets_no_preview_from_this_one() -> None:
+    """Build A's scene panel waits on /scenes; build B is opened: A's panel neither reads B's pick nor loads a head."""
+    out = _node(f"""
+{_guided("scenePanel", "stepShell")}
+const stepMeta = () => ({{ about: '' }}); const checksList = () => null; const scoresLine = () => null;
+const resultOf = () => ({{ outputs: [{{ name: 'head' }}] }});
+const scenes = later();
+const json = () => scenes;
+const shown = [];
+const showHead = async (key, picked) => {{ shown.push(key); return null; }};
+record = {{ face: {{}}, candidates: {{}}, picked: 'a1' }};
+scenePanel();
+buildId = 'other'; record = {{ face: {{}}, candidates: {{}}, picked: 'b1' }};   // B opened meanwhile
+scenes.resolve([]);
+await tick(); await tick();
+console.log(JSON.stringify(shown));
+""")
+    assert out == []
+
+
+@pytest.mark.parametrize(
+    ("check", "shown"),
+    [
+        ({"name": "temples", "verdict": "advisory", "reason": "bare"}, "overruled"),
+        ({"name": "temples", "verdict": "not_checked", "reason": "down", "required": False}, "overruled"),
+        ({"name": "temples", "verdict": "refused", "reason": "no"}, ""),
+        ({"name": "temples", "verdict": "failed", "reason": "crash"}, ""),
+        ({"name": "temples", "verdict": "not_checked", "reason": "down", "required": True}, ""),
+    ],
+)
+def test_only_a_check_the_server_lets_be_overruled_shows_overruled(check: dict, shown: str) -> None:
+    """The page shows the server's verdicts: an overrule listed against a refusal or a failure is not a pass."""
+    out = _node(f"""
+{_guided("checksList")}
+{"".join(line + chr(10) for line in GUIDED.splitlines() if line.startswith("const overrulable = "))}
+const overrule = () => {{}};
+const box = checksList({{ step: 'portrait', candidate: 'c1', checks: [{json.dumps(check)}],
+  overruled: [{{ check: 'temples', reason: 'the hair covers it' }}] }});
+const row = box.children[0];
+console.log(JSON.stringify(row.children.map((c) => c.tagName === 'SPAN' && c.className.includes('badge') ? c.textContent : '').join('')));
+""")
+    assert out == shown
+
+
 def test_a_pick_preview_starts_once_its_card_is_in_the_document() -> None:
     out = _node(f"""
 {_guided("pickPanel", "stepShell", "renderWorkspace")}
@@ -1015,18 +1062,22 @@ console.log(JSON.stringify([first, second, third, asked]));
 
 
 def test_a_review_whose_model_fails_to_load_shows_nothing_of_the_face_before() -> None:
-    """X reviewed, then Y's model is refused: the modal says so, and X's name, buttons and pickers are gone."""
+    """X reviewed, then Y's model is refused: the modal says so, and X's name, buttons and pickers are gone.
+
+    ``posed`` is the history: buttons were made for X and never for Y. ``buttons`` is what is left on screen."""
     source = (PAGE / "faces.js").read_text(encoding="utf-8")
     out = _reviews(
         source,
         """
 const x = openReview({ id: 'x' }); await tick(); loads[0].resolve(); await x;
+const before = $('m-poses').children.length;
 stage.load = () => Promise.reject(new Error('the model is refused'));
 await openReview({ id: 'y' }).catch((err) => said.push(`unhandled: ${err.message}`));
 """,
+        extra="{ before, buttons: $('m-poses').children.length }",
     )
     assert out == {"name": "y: did not load", "posed": ["x"], "loads": ["x"], "side": False,
-                   "said": ["the model is refused"]}  # fmt: skip
+                   "said": ["the model is refused"], "before": 1, "buttons": 0}  # fmt: skip
 
 
 def test_one_odd_screens_reply_does_not_end_the_watching() -> None:
@@ -1045,6 +1096,24 @@ const why = await watchScreens().then(() => null, (err) => err.constructor.name)
 console.log(JSON.stringify([why, timers, line.textContent]));
 """)
     assert out == [None, [4000], "No screen watching"]
+
+
+def test_a_broadcast_still_is_taken_again_when_the_face_is_re_exported() -> None:
+    """A still is kept across polls only while the face's look holds: a re-export (a new look) is asked for again."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const asked = [];
+const still = async (id) => {{ asked.push(id); return `still-${{asked.length}}`; }};
+const stills = new Map();
+{_function(source, "function stillOf(")}
+const a = {{ id: 'a', look: 'v1' }};
+const alias = {{ id: 'x', kind: 'alias', face: 'a', look: 'v1' }};
+await stillOf(a).ready; await stillOf(a).ready; await stillOf(alias).ready;
+const before = stillOf(a).url;
+await stillOf({{ ...a, look: 'v2' }}).ready;   // the editor exported it again
+console.log(JSON.stringify({{ asked, before, after: stillOf({{ ...a, look: 'v2' }}).url }}));
+""")
+    assert out == {"asked": ["a", "a"], "before": "still-1", "after": "still-2"}
 
 
 def test_a_tts_url_typed_by_hand_is_not_put_back_to_the_voice_s_service() -> None:

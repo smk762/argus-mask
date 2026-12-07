@@ -199,7 +199,8 @@ _RULES: list[tuple[re.Pattern, object]] = [
         lambda m: _clock(int(m["h"]), 0, m["ampm"].lower()) + _sentence_dot(m),
     ),
     (re.compile(r"(?<![\w.-])(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})(?![\w-])"), _date),
-    (re.compile(r"(?P<sym>[$£€])(?P<whole>\d[\d,]*)(?:\.(?P<cents>\d+))?(?!\d)"), _money),
+    # A comma is part of the amount only with a digit after it ($1,234); one after it ends the clause ($20, then).
+    (re.compile(r"(?P<sym>[$£€])(?P<whole>\d+(?:,\d+)*)(?:\.(?P<cents>\d+))?(?!\d)"), _money),
     (re.compile(r"(?<![\w.])(?P<value>-?\d[\d,]*(?:\.\d+)?)\s?°\s?(?P<unit>[CcFf](?![A-Za-z]))?"), _degrees),
     (
         re.compile(r"(?<![\w.])(?P<value>-?\d[\d,]*(?:\.\d+)?)\s?%"),

@@ -38,3 +38,23 @@ def test_compose_does_not_override_the_image_user() -> None:
     services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
     assert "user" not in services["mask"], f"compose runs mask as {services['mask'].get('user')}"
     assert "8120" in services["mask"]["group_add"], "mask must stay in the argus group to read the suite file"
+
+
+def test_the_lam_base_builds_its_git_sources_from_commits() -> None:
+    """A branch or tag can move: what is compiled as root into the image is the commit it was tested with."""
+    base = (ROOT / "lam" / "Dockerfile.base").read_text()
+    sources = re.findall(r"git\+(https://\S+?)\"", base)
+    assert len(sources) == 4, sources
+    loose = [s for s in sources if not re.search(r"@[0-9a-f]{40}$", s)]
+    assert loose == [], f"lam/Dockerfile.base builds from refs that can move: {loose}"
+
+
+def test_the_lam_image_imports_what_it_installs_without_deps() -> None:
+    """--no-deps leaves timm's and kornia's own requirements unchecked: the build imports them, so a missing one
+    fails the build instead of the first head build. MediaPipe's own environment is imported too."""
+    image = (ROOT / "lam" / "Dockerfile").read_text()
+    step = next(s for s in image.split("\nRUN ") if s.startswith("pip install --no-deps"))
+    imported = re.search(r'python -c "import ([^"]+)"\s*$', step.strip())
+    assert imported, "the --no-deps step imports nothing"
+    assert {m.strip() for m in imported[1].split(",")} >= {"einops", "kornia.filters", "timm.layers", "transformers"}
+    assert '/opt/mediapipe/bin/python -c "import mediapipe"' in image

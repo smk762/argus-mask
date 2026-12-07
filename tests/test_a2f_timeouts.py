@@ -24,18 +24,24 @@ def test_every_timeout_is_caught_as_both_classes() -> None:
 
 
 def _lone_timeouts(source: str) -> list[int]:
-    """Lines naming a TimeoutError class outside the TIMEOUT tuple: bare (``TimeoutError``) or qualified
-    (``asyncio.TimeoutError``, ``builtins.TimeoutError``), each of which is only one of the two classes on 3.10."""
+    """Lines naming a TimeoutError class outside the TIMEOUT tuple: bare (``TimeoutError``), qualified
+    (``asyncio.TimeoutError``, ``builtins.TimeoutError``), imported under any name (``from asyncio import
+    TimeoutError as TE``) or looked up by string (``getattr(asyncio, "TimeoutError")``), each of which is only one
+    of the two classes on 3.10."""
     tree = ast.parse(source)
-    return [
-        node.lineno
-        for node in ast.walk(tree)
-        if (
-            (isinstance(node, ast.Name) and node.id == "TimeoutError")
-            or (isinstance(node, ast.Attribute) and node.attr == "TimeoutError")
-        )
-        and not _is_the_timeout_tuple(tree, node)
-    ]
+    return sorted(
+        {
+            node.lineno
+            for node in ast.walk(tree)
+            if (
+                (isinstance(node, ast.Name) and node.id == "TimeoutError")
+                or (isinstance(node, ast.Attribute) and node.attr == "TimeoutError")
+                or (isinstance(node, ast.ImportFrom) and any(a.name == "TimeoutError" for a in node.names))
+                or (isinstance(node, ast.Constant) and node.value == "TimeoutError")
+            )
+            and not _is_the_timeout_tuple(tree, node)
+        }
+    )
 
 
 @pytest.mark.parametrize(
@@ -46,6 +52,9 @@ def _lone_timeouts(source: str) -> list[int]:
         ("try:\n    pass\nexcept TimeoutError:\n    pass\n", [3]),
         ("import asyncio\ntry:\n    pass\nexcept asyncio.TimeoutError:\n    pass\n", [4]),
         ("import builtins\ntry:\n    pass\nexcept (builtins.TimeoutError, OSError):\n    pass\n", [4]),
+        ("from asyncio import TimeoutError as TE\ntry:\n    pass\nexcept TE:\n    pass\n", [1]),
+        ("from asyncio import TimeoutError\n", [1]),
+        ("import asyncio\nTE = getattr(asyncio, 'TimeoutError')\n", [2]),
     ],
 )
 def test_the_guard_sees_a_qualified_timeout_too(source: str, lines: list[int]) -> None:

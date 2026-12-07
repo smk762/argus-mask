@@ -59,7 +59,7 @@ for face in faces:
             "photo_before": first["photo"],
             "photo_after": last["photo"],
             "delta_photo": last["photo"] - first["photo"],
-            "pull": rec["start_pull"],
+            "pull": rec["final_pull"],
             "ply_sha256": rec["ply_sha256"][:12],
             "count": rec["gaussian_count"],
         }

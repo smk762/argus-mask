@@ -17,12 +17,18 @@ COPY --from=lam requirements.txt /tmp/requirements.txt
 RUN grep -v "git+" /tmp/requirements.txt > /tmp/req-pypi.txt && pip install -r /tmp/req-pypi.txt "numpy==1.23.0"
 # Parallel compile jobs for the CUDA extensions. Each nvcc job can take several GB of RAM: on a host with other
 # tenants, build with --build-arg COMPILE_JOBS=2 (8 ran morpheus out of memory beside ComfyUI).
+# Each is built from a commit, never a branch or tag that can move (they run as root here). The refs they were
+# taken from: pytorch3d v0.7.7; diff-gaussian-rasterization and simple-knn main; nvdiffrast backface-culling.
 ARG COMPILE_JOBS=8
 RUN export MAX_JOBS=${COMPILE_JOBS} \
- && pip install --no-build-isolation "git+https://github.com/facebookresearch/pytorch3d.git@v0.7.7" \
- && pip install --no-build-isolation "git+https://github.com/ashawkey/diff-gaussian-rasterization/" \
- && pip install --no-build-isolation "nvdiffrast@git+https://github.com/ShenhanQian/nvdiffrast@backface-culling" \
- && pip install --no-build-isolation "git+https://github.com/camenduru/simple-knn/"
+ && pip install --no-build-isolation \
+      "git+https://github.com/facebookresearch/pytorch3d.git@89653419d0973396f3eff1a381ba09a07fffc2ed" \
+ && pip install --no-build-isolation \
+      "git+https://github.com/ashawkey/diff-gaussian-rasterization@8829d14f814fccdaf840b7b0f3021a616583c0a1" \
+ && pip install --no-build-isolation \
+      "nvdiffrast@git+https://github.com/ShenhanQian/nvdiffrast@22718580f24a313c429ba2c304794c264351f108" \
+ && pip install --no-build-isolation \
+      "git+https://github.com/camenduru/simple-knn@60f461f4a56b7967e5d8045bf92f8c33f36976d0"
 COPY --from=fbx fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl /tmp/
 RUN pip install /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
 WORKDIR /lam

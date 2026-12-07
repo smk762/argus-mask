@@ -40,8 +40,20 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
     try:
         yield listener.getsockname()[1], done
     finally:
+        # close() alone does not wake an accept() blocked in another thread on Linux; shutdown() does.
+        with contextlib.suppress(OSError):
+            listener.shutdown(socket.SHUT_RDWR)
         listener.close()
         thread.join(5)
+        assert not thread.is_alive(), "the one-shot server's thread outlived it"
+
+
+def test_a_server_no_client_reaches_stops_at_once() -> None:
+    """Leaving the server unused releases its accept() at once, not after the 5 s join."""
+    started = time.monotonic()
+    with one_shot_server(lambda _conn: None):
+        pass
+    assert time.monotonic() - started < 2
 
 
 def wyoming_event(kind: str, data: dict | None = None) -> bytes:

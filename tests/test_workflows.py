@@ -76,3 +76,16 @@ def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: 
 def test_compose_warns_that_the_a2f_port_has_no_auth() -> None:
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     assert "The a2f server has no auth" in compose and "never 0.0.0.0" in compose
+
+
+def test_every_workflow_sets_its_token_s_permissions() -> None:
+    """A workflow without ``permissions`` gets the repository's default token, which may write: each says what it
+    needs, and the CI and suite checks need only to read."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        flow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        jobs = flow["jobs"].values()
+        assert "permissions" in flow or all("permissions" in j for j in jobs), f"{path.name} sets no permissions"
+    for name in ("ci.yml", "suite.yml"):
+        flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+        assert flow["permissions"] == {"contents": "read"}, name
+        assert all("permissions" not in j for j in flow["jobs"].values()), f"a job in {name} widens the token"

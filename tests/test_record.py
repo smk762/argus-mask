@@ -238,7 +238,7 @@ class _BrokenReply:
     def __exit__(self, *exc: object) -> None:
         return None
 
-    def read(self) -> bytes:
+    def read(self, size: int = -1) -> bytes:
         raise self.exc
 
 
@@ -261,6 +261,33 @@ def test_a_built_in_scene_needs_no_server(monkeypatch) -> None:
         assert record.scene_refusal("http://127.0.0.1:9", name) is None
     monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b'[{"name": "rain"}]'))
     assert record.scene_refusal("http://127.0.0.1:9", record.SCENES[0]) is None
+
+
+class _EndlessReply:
+    """A reply that never ends: reading all of it would never return."""
+
+    def __init__(self) -> None:
+        self.read_sizes: list[int] = []
+
+    def __enter__(self):  # noqa: ANN204
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def read(self, size: int = -1) -> bytes:
+        self.read_sizes.append(size)
+        if size < 0:
+            raise AssertionError("read the whole of an endless reply")
+        return b"[" + b" " * (size - 1)
+
+
+def test_the_plate_and_consent_checks_read_only_a_capped_reply(monkeypatch) -> None:
+    reply = _EndlessReply()
+    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: reply)
+    assert "could not list its plates" in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
+    assert "not a verdict" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
+    assert reply.read_sizes == [record.REPLY_CAP + 1] * 2
 
 
 @pytest.mark.parametrize("reply", [b"null", b"[]", b'"ok"', b"{}", b'{"ok": "true"}', b'{"ok": 1}', b'{"error": "x"}'])

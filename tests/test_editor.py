@@ -1416,6 +1416,17 @@ def test_a_broadcast_face_row_reads_cleared_or_falls_back_on_its_kind() -> None:
     assert face_row({"id": "c", "provenance": {"kind": "personal"}})["cleared"] is False
 
 
+def test_a_broadcast_face_row_s_look_changes_with_its_model_or_framing() -> None:
+    """The Broadcast page keeps a face's still while its look holds: a re-export or a framing edit must change it."""
+    from argus_mask.editor.app import face_row
+
+    face = {"id": "a", "model": {"sha256": "1" * 64}, "framing": {"zoom": 1.0}}
+    look = face_row(face)["look"]
+    assert face_row(dict(face))["look"] == look
+    assert face_row({**face, "model": {"sha256": "2" * 64}})["look"] != look
+    assert face_row({**face, "framing": {"zoom": 1.2}})["look"] != look
+
+
 def test_a_face_keeps_its_backdrop_through_rename_and_loses_it_on_delete(client, rig) -> None:
     assert client.post("/build", json=preset()).status_code == 200
     assert client.post("/export/my-face").status_code == 200

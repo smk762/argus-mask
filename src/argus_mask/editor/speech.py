@@ -337,11 +337,16 @@ class SpeechJobs:
             return reference_baseline(), {"face": None, "measured": False, "why": f"{ref_id} is not under assets"}
         work = (self.store.root / ".work" / f"speech-ref-{uuid.uuid4().hex[:8]}").resolve()
         out = work / "ref.json"
+        serve = work / "serve"
         server = None
         try:
             work.mkdir(parents=True)
-            # Point the short-lived server at the real assets so splat-01 loads as itself.
-            server = HeadServer(root)
+            # The short-lived server sees only the reference face, as the candidate's sees only its own: a copy of
+            # its folder, and the rest sets file that may name its rest, so it loads as itself. Not all of assets.
+            await asyncio.to_thread(shutil.copytree, root / ref_id, serve / ref_id)
+            if (root / "expressions.json").is_file():
+                await asyncio.to_thread(shutil.copyfile, root / "expressions.json", serve / "expressions.json")
+            server = HeadServer(serve)
             if not await asyncio.to_thread(server.start):
                 raise SpeechError("the speech server did not start")
             await self._script(job, server.url, ref_id, out)

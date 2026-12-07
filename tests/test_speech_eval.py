@@ -152,7 +152,13 @@ async def test_the_result_says_what_the_scores_were_compared_against(tmp_path: P
     assert metrics == reference_baseline()
     assert failed["measured"] is False and "did not start" in failed["why"] and "baseline" in failed["why"]
 
+    served: list[list[str]] = []
+
     class Up(Down):
+        def __init__(self, root: Path) -> None:
+            super().__init__(root)
+            served.append(sorted(p.relative_to(root).as_posix() for p in root.rglob("*")))
+
         def start(self) -> bool:
             return True
 
@@ -162,8 +168,13 @@ async def test_the_result_says_what_the_scores_were_compared_against(tmp_path: P
     monkeypatch.setattr(speech, "HeadServer", Up)
     monkeypatch.setattr(jobs, "_script", script)
     monkeypatch.setattr(jobs, "_metrics_from_file", lambda out: reference_baseline())
+    (assets / "splat-01" / "manifest.json").write_text("{}")
+    (assets / "expressions.json").write_text("{}")
+    (assets / "someone-personal").mkdir()
     _, measured = await jobs._reference_metrics(None)
     assert measured == {"face": "splat-01", "measured": True, "why": ""}
+    # The server sees the reference face (and the rest sets), never the rest of assets: not the store, nor a face.
+    assert served == [["expressions.json", "splat-01", "splat-01/manifest.json"]]
 
     # A stand-in analysis measures no reference head (no server, no script): the result says so.
     _seed(store)

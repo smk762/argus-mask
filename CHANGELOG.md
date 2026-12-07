@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A guided build survives a crash mid-write**: its record and work files are synced to disk before they are renamed
+  into place, and their folder after, so a power loss cannot leave a completed build's record empty.
+- The Audio2Face server retires its worker after any failure in the worker's stream (a frame too short to unpack,
+  say), not only its death, and brings a fresh one up; before, the next client was handed a worker in an unknown state.
+- `record`'s plate and consent checks read at most 1 MiB of the server's reply.
+- Speech: a comma after an amount stays (`$20, then` keeps its pause).
+- The Broadcast page takes a face's picture again once it is re-exported or reframed, instead of keeping the first
+  for the life of the page. The guided page shows "overruled" only on a check the server lets be overruled, and a
+  scene preview stops once another build is opened.
+- Guided speech serves its reference face from a copy of that face alone, not the whole assets tree; turns are judged
+  at the configured threshold, and a script that reports another is refused.
+- lam: renders are rounded to the nearest level, not truncated; the refine record's `start_pull` is `final_pull`,
+  which is what it measures; `portraits.py` keeps the record when a `[DONE]` or cut-short event follows it. The LAM
+  images build their git dependencies from commits and import what `--no-deps` installs at build time.
+- CI and suite workflows run with a read-only token.
+
 - **A guided step that fails to keep its files never deletes the only copy of the one it replaced**: if a replaced
   file cannot be put back, it stays beside its place and the error names it, with the move that restores it.
 - Turns measure the head they recorded: the copy served for measuring is hashed again, and a head changed meanwhile

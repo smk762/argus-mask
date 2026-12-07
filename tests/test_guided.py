@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -79,6 +81,39 @@ def evaluated(record: GuidedBuild, candidate: str = "c1") -> GuidedBuild:
 
 
 # ── What it keeps ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_what_a_build_keeps_is_on_disk_before_it_is_renamed_into_place(tmp_path: Path, monkeypatch) -> None:
+    """A crash after a rename must not leave a record or work file with its new name and none of its data: each is
+    synced before it is renamed, and its folder after."""
+    import argus_mask.editor.guided as guided
+
+    synced: list[tuple[int, int]] = []
+    events: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        st = os.fstat(fd)
+        synced.append((st.st_dev, st.st_ino))
+        events.append("sync-dir" if stat.S_ISDIR(st.st_mode) else "sync")
+        real_fsync(fd)
+
+    def replace(src, dst) -> None:  # noqa: ANN001
+        st = os.stat(src)
+        assert (st.st_dev, st.st_ino) in synced, f"{dst} renamed into place before its data was synced"
+        events.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(guided.os, "fsync", fsync)
+    monkeypatch.setattr(guided.os, "replace", replace)
+    store = GuidedStore(tmp_path, clock=ticking())
+    store.create("guide", "A guide")
+    portrait = store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
+    store.put("guide", result("source", "c1", check("darkroom"), outputs=[portrait]))
+    assert events.count("replace") >= 3
+    after = [events[i + 1] for i, e in enumerate(events) if e == "replace"]
+    assert after == ["sync-dir"] * len(after), events  # every rename made lasting at once
+    assert GuidedStore(tmp_path).load("guide").results
 
 
 def test_a_record_survives_a_round_trip(tmp_path: Path) -> None:

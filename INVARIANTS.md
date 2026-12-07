@@ -31,7 +31,7 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | A head under 18 or undressed is built; a full body without shoes | `test_editor::test_a_preset_under_18_is_refused`, `::test_a_preset_with_no_clothes_is_refused`, `::test_a_full_body_wears_shoes` |
 | A consented face or voice is used without a record covering it now, for this use | `test_consent::test_a_consented_face_is_served_only_while_its_record_covers_it`, `::test_speak_refuses_a_revoked_voice_before_any_tts` |
 | A consent record's dates are read in local time | `test_consent::test_mask_reads_today_as_cortex_does_in_utc` (mask's today is `utc_today()`) |
-| A route serves a consent record (only verdicts) | `must_never::test_no_route_serves_a_consent_record` (every GET route of both apps) |
+| A route serves a consent record (only verdicts) | `must_never::test_no_route_serves_a_consent_record` (every GET route of both apps, and every write route sent an empty body; a write with a real body is a gap in CLAUDE.md) |
 | The disclosure label is hidden by `?hud` or kiosk | `must_never::test_the_disclosure_label_never_depends_on_the_hud_or_kiosk_switches` (the page, its stylesheets and `viewer.js`: the source's shape); the label as drawn is checked only locally, a gap in CLAUDE.md |
 | A revoked person's voices stay on a TTS service (deleted by the service's own id, `companion_id`) | `test_consent::test_revoking_deletes_the_voices_and_trashes_the_faces`, `::test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id` |
 | A voice's clips are sent to a hosted TTS engine (argus-echo's grok, `hosted: true`) | `test_voices_page::test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voice` |

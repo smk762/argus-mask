@@ -70,6 +70,8 @@ def test_ordinal_words() -> None:
         ("45% done, 2.5% left", "forty-five percent done, two point five percent left"),
         ("21°C and 70 °F", "twenty-one degrees Celsius and seventy degrees Fahrenheit"),
         ("$5.50 and £1", "five dollars and fifty cents and one pound"),
+        ("It costs $20, then we left", "It costs twenty dollars, then we left"),
+        ("$5, $10 and $1,234", "five dollars, ten dollars and one thousand two hundred and thirty-four dollars"),
         ("-0.5 and -7", "minus zero point five and minus seven"),
         ("pages 5-10", "pages five to ten"),
         ("the 21st and the 3rd", "the twenty-first and the third"),

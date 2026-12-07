@@ -501,6 +501,15 @@ def test_a_bare_data_line_after_the_record_does_not_lose_it(lam) -> None:
     assert portraits.last_event(stream) == {"record": {"id": "r1"}}
 
 
+@pytest.mark.parametrize("tail", [b"data: [DONE]\n", b'data: {"record": {"id": "r2"\n', b"data: 42\n"])
+def test_a_last_event_that_is_not_a_json_object_does_not_lose_the_record(lam, tail: bytes) -> None:
+    """A sentinel, a cut-short event or a bare value after the record is no event that carries one."""
+    import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
+
+    stream = [b'data: {"record": {"id": "r1"}}\n', b"\n", tail, b"\n"]
+    assert portraits.last_event(stream) == {"record": {"id": "r1"}}
+
+
 def test_a_record_sent_over_several_data_lines_is_read_whole(lam) -> None:
     """Server-sent events join an event's ``data:`` lines: a record split across them is one event, not its tail."""
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
@@ -933,6 +942,14 @@ def test_refine_reads_a_portrait_upright_whatever_its_exif_orientation(lam, tmp_
     assert pixels.shape == (16, 16, 3) and pixels.dtype == np.float32
     right, left = pixels[8, 13], pixels[8, 2]
     assert right[0] > 0.8 > right[2] and left[2] > 0.8 > left[0], "the top as stored is the right as shown"
+
+
+def test_a_render_is_rounded_to_the_nearest_level_not_truncated(lam) -> None:
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    levels = rg.to_bytes(np.array([[[0.5, 0.999, 1 / 255 - 1e-4]], [[-0.2, 1.3, 254.6 / 255]]], dtype=np.float32))
+    assert levels.dtype == np.uint8
+    assert levels.tolist() == [[[128, 255, 1]], [[0, 255, 255]]]
 
 
 def test_refine_colour_gradient_flows_past_the_clamp(lam) -> None:

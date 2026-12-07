@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 from argus_cortex.gpu import NullCoordinator
 from argus_cortex.service import ServiceHealth
 from fastapi.testclient import TestClient
@@ -233,7 +234,6 @@ def test_the_editor_health_is_a_service_health_and_keeps_its_own_fields(tmp_path
 
 def test_compose_labels_the_server_and_the_audio2face_server() -> None:
     """Both are suite peers: each /health is a ServiceHealth (a2f's: tests/test_a2f_health.py)."""
-    yaml = pytest.importorskip("yaml")
     services = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]
     for name, port in (("mask", "8109"), ("a2f", "8110")):
         assert services[name]["labels"] == {
@@ -251,7 +251,6 @@ def test_compose_mounts_the_suite_directory_where_cortex_reads_it() -> None:
     the image runs as. The legacy GPU variables are gone: the broker URL alone selects the broker."""
     from argus_cortex import settings
 
-    yaml = pytest.importorskip("yaml")
     mask = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]["mask"]
     directory = str(Path(settings.SYSTEM_SUITE_FILE).parent)
     assert f"{directory}:{directory}:ro" in mask["volumes"]
@@ -291,3 +290,11 @@ def _env_file_names(text: str) -> set[str]:
 def test_the_legacy_variable_check_sees_every_spelling(environment: dict | list, text: str) -> None:
     assert "ARGUS_GPU_COORDINATOR" in _compose_names(environment) | _env_file_names(text)
     assert "ARGUS_GPU_COORDINATOR" not in _env_file_names("# ARGUS_GPU_COORDINATOR=1 is gone\n")
+
+
+def test_no_test_skips_for_want_of_yaml() -> None:
+    """PyYAML comes with argus-cortex[yaml], which mask requires: a test that skips without it (the compose
+    contract checks, say) would report green while checking nothing, so none may."""
+    needle = "importorskip(" + '"yaml")'  # split, so this file does not name it
+    skipping = [p.name for p in sorted(REPO.joinpath("tests").glob("*.py")) if needle in p.read_text()]
+    assert skipping == [], f"import yaml instead in {skipping}"
