@@ -334,6 +334,7 @@ _OPENER = urllib.request.build_opener(_FencedRedirects)
 def _open(url: str) -> object:
     if not _on_hosts(url):
         raise PackError(f"{url!r} is not https on the catalogue's hosts")
+    # nosemgrep: urllib-scheme-allowlist - _on_hosts above allows only https on HOSTS, and _OPENER fences redirects
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https, HOSTS only
     return _OPENER.open(req, timeout=TIMEOUT_S)
 

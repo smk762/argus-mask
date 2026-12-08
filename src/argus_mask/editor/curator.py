@@ -188,6 +188,8 @@ class CuratorClient:
             log.warning("curator_images_left", folder=folder, reason=str(exc))
 
     def _call(self, method: str, path: str, body: bytes, *, content_type: str = "application/json") -> bytes:
+        if parse.urlsplit(self.url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+            raise CuratorError(f"curator {self.url!r} is not an http(s) URL: set ARGUS_MASK_CURATOR_URL to its address")
         req = request.Request(
             f"{self.url.rstrip('/')}{path}",
             data=body,

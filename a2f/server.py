@@ -39,6 +39,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,9 @@ MAX_FPS = 240
 HELLO_TIMEOUT_S = 10.0
 WORKER_START_TIMEOUT_S = 120.0
 FLUSH_TIMEOUT_S = 60.0
+# The longest one frame may wait on a client that has stopped reading: then it counts as gone, so a stalled client
+# is never taken for a model that did not finish, nor makes the server reload a healthy one.
+SEND_TIMEOUT_S = 10.0
 RETRY_S = 30.0
 # The image runs Python 3.10, where asyncio.wait_for raises asyncio.TimeoutError, which is not yet
 # the builtin TimeoutError (they are one class from 3.11). Catch both, or a timeout escapes.
@@ -195,6 +199,8 @@ def health_body(
 
 def _download(url: str, dest: Path, progress) -> None:  # noqa: ANN001
     """Fetch *url* to *dest* through a ``.part`` file, so a killed download is never mistaken for a model."""
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        raise ValueError(f"{url!r} is not an http(s) URL: model files come from huggingface.co")
     part = dest.with_name(dest.name + ".part")
     request = urllib.request.Request(url, headers={"User-Agent": "argus-mask-a2f"})  # noqa: S310 - https, fixed host
     with urllib.request.urlopen(request, timeout=60) as reply, part.open("wb") as out:  # noqa: S310
@@ -582,15 +588,16 @@ class Server:
     async def _pump(self, worker: Worker, ws: ServerConnection) -> None:
         """Forward the worker's frames until it reports the stream flushed.
 
-        Keeps reading after the client has gone: the worker must reach its end marker.
+        Keeps reading after the client has gone, or has stopped reading for ``SEND_TIMEOUT_S``: the worker must
+        reach its end marker, and only the worker can make the flush late.
         """
         gone = False
         while True:
             kind, payload = await worker.read()
             if kind == b"E":
                 if not gone:
-                    with contextlib.suppress(websockets.ConnectionClosed):
-                        await ws.send(json.dumps({"end": True}))
+                    with contextlib.suppress(websockets.ConnectionClosed, *TIMEOUT):
+                        await asyncio.wait_for(ws.send(json.dumps({"end": True})), SEND_TIMEOUT_S)
                 return
             if kind != b"F" or gone:
                 continue
@@ -598,9 +605,12 @@ class Server:
             weights = struct.unpack_from(f"<{(len(payload) - 12) // 4}f", payload, 12)
             message = {"i": index, "weights": [round(w, 4) if math.isfinite(w) else 0.0 for w in weights]}
             try:
-                await ws.send(json.dumps(message, separators=(",", ":")))
+                await asyncio.wait_for(ws.send(json.dumps(message, separators=(",", ":"))), SEND_TIMEOUT_S)
             except websockets.ConnectionClosed:
                 gone = True
+            except TIMEOUT:  # the client stopped reading: drop it, keep draining the worker
+                gone = True
+                log(f"the client read nothing for {SEND_TIMEOUT_S:g} s at frame {index}: dropped it, the model drains on")
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()

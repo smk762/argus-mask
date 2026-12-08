@@ -133,3 +133,26 @@ def test_a_server_serves_and_stops(tmp_path: Path) -> None:
     finally:
         server.stop()
     assert not server.thread.is_alive()
+
+
+def test_a_head_that_does_not_match_is_never_left_where_it_is_served(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    """The copy is checked before it is served: a mismatch leaves what was at the serving path, and no stray copy."""
+    import hashlib  # noqa: PLC0415
+
+    from argus_mask.editor import scripts  # noqa: PLC0415
+    from argus_mask.editor.guided import Artifact, GuidedError  # noqa: PLC0415
+
+    head = tmp_path / "head.zip"
+    head.write_bytes(b"the recorded head")
+    recorded = Artifact(name="head", sha256=hashlib.sha256(b"the recorded head").hexdigest())
+    model = tmp_path / "serve" / "face.zip"
+    model.parent.mkdir()
+    model.write_bytes(b"what was served before")
+    monkeypatch.setattr(scripts.shutil, "copyfile", lambda _src, dst: Path(dst).write_bytes(b"swapped head"))
+    with pytest.raises(GuidedError, match="head changed"):
+        scripts.copy_head(recorded, head, model, "c1")
+    assert model.read_bytes() == b"what was served before"
+    assert sorted(p.name for p in model.parent.iterdir()) == ["face.zip"]
+    monkeypatch.undo()
+    scripts.copy_head(recorded, head, model, "c1")
+    assert model.read_bytes() == b"the recorded head" and sorted(p.name for p in model.parent.iterdir()) == ["face.zip"]

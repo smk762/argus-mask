@@ -71,6 +71,7 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator
 from datetime import date
@@ -186,6 +187,8 @@ def chime(rate: int = 24000) -> np.ndarray:
 
 def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, str | None]:
     """GET *path* on the argus-mask server: (status, JSON, why not), never raising."""
+    if urllib.parse.urlsplit(base).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        return None, None, f"{base!r} is not an http(s) address: point the editor at the server with --server-url"
     try:
         with urllib.request.urlopen(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:  # noqa: S310 - http(s) only, checked in config
             status, body = reply.status, reply.read()

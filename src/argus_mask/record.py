@@ -26,7 +26,7 @@ import wave
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 import numpy as np
 
@@ -260,9 +260,12 @@ def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
 def _http(base: str) -> str:
     """The server's http(s) base, so urllib is only ever handed http(s): a ``file://`` or other base is refused."""
     try:
-        return server_http_url(base)
+        url = server_http_url(base)
     except ClientError as exc:
         raise RecordError(f"{exc}: give the server's own address, e.g. http://host:8109") from exc
+    if urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        raise RecordError(f"{base!r} is not the server's http(s) address: give one like http://host:8109")
+    return url
 
 
 REPLY_CAP = 1 << 20

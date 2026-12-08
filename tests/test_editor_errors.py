@@ -108,3 +108,10 @@ def test_two_recordings_started_in_the_same_second_keep_both_clips(
     [a], [b] = first.files, second.files
     assert a != b
     assert (tmp_path / a).read_bytes() == a.encode() and (tmp_path / b).read_bytes() == b.encode()
+
+
+def test_server_get_opens_only_http(tmp_path) -> None:  # noqa: ANN001
+    """urllib also opens file:: a server address that is not http(s) is a reason, never a file read."""
+    (tmp_path / "faces").write_text('{"leaked": true}')
+    status, body, why = server_get(tmp_path.as_uri(), "/faces")
+    assert status is None and body is None and "not an http(s) address" in why

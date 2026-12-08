@@ -426,9 +426,12 @@ VOICES_LOADING_POLL_S = 1.0
 
 def http_base(tts_url: str) -> str | None:
     """The root of an HTTP service with the ``/synthesise`` contract, from its synthesis URL; None for anything else."""
-    if not tts_url.startswith(("http://", "https://")):
+    try:
+        parts = urllib.parse.urlsplit(tts_url)
+    except ValueError:  # an unbalanced IPv6 bracket, say
         return None
-    parts = urllib.parse.urlsplit(tts_url)
+    if parts.scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        return None
     # agent-composer's rag-chat adds /synthesise/pcm (raw PCM) beside /stream
     match = re.search(r"/synthesi[sz]e(/stream|/pcm)?/?$", parts.path)
     if match is None:
@@ -468,6 +471,8 @@ CLONE_TIMEOUT_S = 300.0  # a cold model loads before it clones
 
 
 def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout: float) -> dict:
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        raise ClientError(f"{url!r} is not an http(s) URL: give the TTS service's http(s) address")
     request = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310 - http(s) only
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310
