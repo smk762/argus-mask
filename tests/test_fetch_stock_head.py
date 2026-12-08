@@ -264,6 +264,31 @@ def test_a_fetched_head_gets_the_usual_file_mode_not_mkstemps(tmp_path, publishe
     assert stat.S_IMODE(model.stat().st_mode) == 0o644
 
 
+def test_a_fetched_head_is_on_disk_before_its_name_is(tmp_path, published, monkeypatch) -> None:
+    """The download is synced before it is renamed onto the target, and the folder after: a crash right after the
+    rename cannot leave the target's name over a file with none of its bytes."""
+    import os  # noqa: PLC0415
+    import stat  # noqa: PLC0415
+
+    locks, _ = published
+    events: list[str] = []
+    fsync, replace = os.fsync, os.replace
+
+    def synced(fd: int) -> None:
+        events.append("sync folder" if stat.S_ISDIR(os.fstat(fd).st_mode) else "sync file")
+        fsync(fd)
+
+    def renamed(src: object, dst: object) -> None:
+        events.append(f"rename {Path(str(dst)).suffix}")
+        replace(src, dst)
+
+    monkeypatch.setattr(fetch_stock_head.os, "fsync", synced)
+    monkeypatch.setattr(fetch_stock_head.os, "replace", renamed)
+    fetch_stock_head.fetch("stock-test", tmp_path / "assets", lock_dir=locks)
+    model = events.index("rename .glb")
+    assert events[model - 1] == "sync file" and events[model + 1] == "sync folder"
+
+
 REST = {"name": "fit-splat-test", "weights": {"mouthSmileLeft": 0.2, "mouthSmileRight": 0.2, "eyeWideLeft": 0.1}}
 
 

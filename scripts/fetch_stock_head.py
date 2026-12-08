@@ -168,6 +168,8 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
                 raise FetchError(f"{url}: HTTP {exc.code}") from exc
             except (urllib.error.URLError, OSError) as exc:
                 raise FetchError(f"{url}: {exc}") from exc
+            out.flush()
+            os.fsync(out.fileno())  # on disk before its name is: a crash must never leave the target name half empty
         if got != size:
             raise FetchError(f"{url}: got {got} bytes, the lock expects {size}")
         if digest.hexdigest() != sha256:
@@ -176,9 +178,24 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
         os.umask(mask)
         os.chmod(partial, 0o666 & ~mask)  # mkstemp's 0600 would otherwise stay on the head
         os.replace(partial, target)
+        _sync_dir(target.parent)  # and the rename itself lasts through a crash
     finally:
         if os.path.exists(partial):
             os.unlink(partial)
+
+
+def _sync_dir(directory: Path) -> None:
+    """Make a rename in *directory* last through a crash. A platform that cannot sync a folder is left as is."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def sha256_file(path: Path) -> str:
