@@ -185,3 +185,40 @@ def test_a_worker_that_sends_a_malformed_frame_is_stopped_and_replaced(monkeypat
     assert worker.stopped
     assert srv.worker is None
     assert recovered
+
+
+async def test_a_client_that_stops_reading_is_dropped_not_taken_for_the_model(monkeypatch) -> None:  # noqa: ANN001
+    """A client that keeps its socket open but reads nothing: each frame's send gives up, the pump drains the worker
+    to its end marker, and the flush ends on time instead of blaming (and reloading) a healthy model."""
+    import asyncio  # noqa: PLC0415
+    import struct  # noqa: PLC0415
+
+    monkeypatch.setattr(server, "SEND_TIMEOUT_S", 0.05, raising=False)
+    frame = struct.pack("<I", 0) + bytes(8) + struct.pack("<2f", 0.1, 0.2)
+    marks = [(b"F", frame), (b"F", frame), (b"F", frame), (b"E", b"")]
+
+    class Worker:
+        async def read(self) -> tuple[bytes, bytes]:
+            return marks.pop(0)
+
+    class Stalled:
+        sent = 0
+
+        async def send(self, _message: str) -> None:
+            self.sent += 1
+            await asyncio.Event().wait()  # the client never reads: the write buffer stays full
+
+    stalled = Stalled()
+    await asyncio.wait_for(server.Server._pump(None, Worker(), stalled), 2)
+    assert marks == [] and stalled.sent == 1  # the worker was drained; the stalled client was tried once
+
+
+def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
+    """urllib also opens file:: a model URL that is not http(s) is refused before anything is read or written."""
+    import pytest  # noqa: PLC0415
+
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"not a model")
+    with pytest.raises(ValueError, match="not an http"):
+        server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["secret"]

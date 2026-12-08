@@ -323,3 +323,24 @@ def test_a_tts_that_never_finishes_loading_says_so_instead_of_listing_no_voices(
     monkeypatch.setattr(client, "VOICES_LOADING_WAIT_S", 0.05)
     with _tts_that_loads(busy_answers=10**6) as (url, _), pytest.raises(ClientError, match="still loading"):
         client._http_voices(url)
+
+
+@pytest.mark.parametrize(
+    "url", ["file:///etc/synthesise", "ftp://host/synthesise", "wyoming://[::1"], ids=["file", "ftp", "unparsable"]
+)
+def test_only_an_http_tts_address_has_an_http_base(url: str) -> None:
+    """urllib also opens file: and ftp:; http_base, which every HTTP voices call goes through, answers None for them
+    (and for a URL that will not parse) instead of handing them on."""
+    assert client.http_base(url) is None
+
+
+def test_an_http_base_reads_the_scheme_as_urls_do() -> None:
+    """A scheme is case-insensitive: an upper-case HTTP address is still the /synthesise contract."""
+    assert client.http_base("HTTP://host:8034/synthesise") == "http://host:8034"
+
+
+def test_an_http_call_refuses_a_url_that_is_not_http(tmp_path) -> None:
+    secret = tmp_path / "secret"
+    secret.write_text("{}")
+    with pytest.raises(ClientError, match="not an http"):
+        client._http_call("GET", secret.as_uri(), None, {}, 1)
