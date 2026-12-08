@@ -82,3 +82,61 @@ def test_a_write_cut_short_leaves_the_old_catalogue(monkeypatch: pytest.MonkeyPa
         _run(monkeypatch, out, "--no-hash")
     monkeypatch.undo()
     assert out.read_text() == before
+
+
+def _redirecting(monkeypatch: pytest.MonkeyPatch, to: str) -> list[str]:
+    """urllib's http, https and ftp handlers stubbed: the pack zip answers 302 to *to*, anything else 200 with what
+    must never be read. Returns the URLs fetched after the redirect."""
+    import email.message
+    import io
+    import urllib.request
+    import urllib.response
+
+    followed: list[str] = []
+
+    def answer(_handler: object, req: urllib.request.Request) -> urllib.response.addinfourl:
+        headers = email.message.Message()
+        if req.full_url == ZIP:
+            headers["Location"] = to
+            reply = urllib.response.addinfourl(io.BytesIO(b""), headers, req.full_url, code=302)
+            reply.msg = "Found"
+            return reply
+        followed.append(req.full_url)
+        reply = urllib.response.addinfourl(io.BytesIO(b"what the redirect reached"), headers, req.full_url, code=200)
+        reply.msg = "OK"
+        return reply
+
+    for handler, method in (
+        (urllib.request.HTTPSHandler, "https_open"),
+        (urllib.request.HTTPHandler, "http_open"),
+        (urllib.request.FTPHandler, "ftp_open"),
+    ):
+        monkeypatch.setattr(handler, method, answer)
+    monkeypatch.setattr(cat, "PAUSE_S", 0)
+    return followed
+
+
+@pytest.mark.parametrize(
+    "to",
+    [
+        "http://files.makehumancommunity.org/asset_packs/hair09/hair09_ccby.zip",  # downgraded to http
+        "https://169.254.169.254/latest/meta-data/",  # off the community's hosts
+        "https://files.makehumancommunity.org.example/hair09.zip",
+        "ftp://files.makehumancommunity.org/hair09.zip",  # urllib's own handler follows ftp:
+    ],
+)
+def test_a_redirect_off_https_or_off_the_communitys_hosts_is_never_followed(
+    monkeypatch: pytest.MonkeyPatch, to: str
+) -> None:
+    """A page or mirror that redirects to http, another host or ftp: refused before the redirect is fetched."""
+    followed = _redirecting(monkeypatch, to)
+    with pytest.raises(ValueError, match="is not https on"):
+        cat.fetch(ZIP, tries=1)
+    assert followed == []
+
+
+def test_a_redirect_between_the_communitys_hosts_is_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+    moved = "https://files2.makehumancommunity.org/asset_packs/hair09/hair09_ccby.zip"
+    followed = _redirecting(monkeypatch, moved)
+    assert cat.fetch(ZIP, tries=1) == b"what the redirect reached"
+    assert followed == [moved]
