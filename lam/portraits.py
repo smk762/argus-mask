@@ -97,7 +97,7 @@ class DarkroomError(RuntimeError):
 
 def darkroom_base(url: str) -> str:
     """Darkroom's base URL, http(s) only: urllib also reads ``file://``, which is never a darkroom."""
-    if urllib.parse.urlsplit(url).scheme.lower() not in ("http", "https"):
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urlsplit lowercases the scheme
         raise argparse.ArgumentTypeError(f"{url!r}: give darkroom's http(s) address, e.g. http://localhost:8106")
     return url.rstrip("/")
 

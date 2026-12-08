@@ -29,6 +29,7 @@ import re
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -144,7 +145,10 @@ def install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
 
 def download(url: str, size: int, sha256: str, target: Path) -> None:
     """Fetch *url* to *target*, which appears only if the bytes match *size* and *sha256*."""
-    if not url.startswith("https://"):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        raise FetchError(f"{url}: only https downloads are allowed")
+    if parts.scheme != "https":
         raise FetchError(f"{url}: only https downloads are allowed")
     target.parent.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256()
