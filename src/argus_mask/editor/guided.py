@@ -444,20 +444,34 @@ def _why(exc: Exception) -> str:
 
 
 LOCKS = 64
+JOURNAL_NAME = ".put.journal"  # a put's plan, beside its record while it swaps files (GuidedStore._recover)
+_HELD = re.compile(r"\.[^/]+\.[0-9a-f]{32}\.was")
+
+
+def _record_bytes(record: GuidedBuild) -> bytes:
+    """A record as it is written: the bytes a put's journal names, to tell afterwards whether it was."""
+    return (record.model_dump_json(indent=2) + "\n").encode("utf-8")
 
 
 def _hold(path: Path, before: Path) -> None:
     """Keep what is at *path* under *before* too, with *path* never missing meanwhile: a link, or a copy where the
     filesystem has no links. A link is safe because a build's files are only ever replaced by rename, never written
-    in place. Something already at *before* is never overwritten: that is an error, not a reason to copy."""
+    in place. Something already at *before* is never overwritten: that is an error, not a reason to copy. A copy that
+    fails partway is removed: *before* holds the whole file or nothing."""
     try:
         os.link(path, before)
     except FileExistsError:
         raise
     except OSError:
-        with path.open("rb") as src, before.open("xb") as out:  # "x": refuse, as the link did, rather than overwrite
-            shutil.copyfileobj(src, out)
-        shutil.copystat(path, before)
+        try:
+            with path.open("rb") as src, before.open("xb") as out:  # "x": refuse, as the link did, not overwrite
+                shutil.copyfileobj(src, out)
+            shutil.copystat(path, before)
+        except FileExistsError:
+            raise  # not this call's to remove
+        except BaseException:
+            before.unlink(missing_ok=True)
+            raise
 
 
 def _write_synced(path: Path, data: bytes) -> None:
@@ -486,7 +500,9 @@ class GuidedStore:
     """The guided builds under one assets root: each a directory holding its record and its work files.
 
     A record is written whole under another name, synced, and renamed into place, so a reader never sees half of
-    one, after a crash included.
+    one, after a crash included. A :meth:`put` that swaps work files first writes what it is about to do in a journal
+    (``JOURNAL_NAME``): a crash before its record is in place leaves the files changed under the old record, and the
+    next read of the build (:meth:`_recover`) puts them back, or, if the record did go in, drops what was held.
     Changes to one build are made one at a time. *clock* gives the time written into a record (a test passes
     its own).
     """
@@ -506,6 +522,12 @@ class GuidedStore:
         return self.root / build_id
 
     def load(self, build_id: str) -> GuidedBuild:
+        with self._lock(build_id):
+            self._recover(build_id)
+            return self._read(build_id)
+
+    def _read(self, build_id: str) -> GuidedBuild:
+        """The record as it is on disk. Under the build's lock, after :meth:`_recover`."""
         path = self.directory(build_id) / RECORD_NAME
         try:
             text = path.read_text(encoding="utf-8")
@@ -562,7 +584,8 @@ class GuidedStore:
     def change(self, build_id: str, how: Callable[[GuidedBuild, datetime], T]) -> T:
         """Read a build, change it with *how* (handed the record and the time), and write it back: all or nothing."""
         with self._lock(build_id):
-            record = self.load(build_id)
+            self._recover(build_id)
+            record = self._read(build_id)
             out = how(record, self.clock())
             self._write(self.directory(build_id), record)
             return out
@@ -571,27 +594,39 @@ class GuidedStore:
         """Keep a step's result, and with it the work *files* (by path) it made: all or nothing. If a file cannot go
         into place, or the record cannot be written, the files the build kept are back as they were, under the
         record that names them."""
-        staged: list[tuple[Path, Path]] = []
+        staged: list[tuple[Path, Path, str]] = []
         held: list[tuple[Path, Path | None]] = []  # each file put in place, and where the one it replaced is held
         committed = threading.Event()  # set once the record that names the new files has been renamed into place
         try:
             for file, data in (files or {}).items():
                 path = self.path(build_id, file)
                 self._folder(build_id, path)
-                staged.append((self._stage(build_id, path, data), path))
+                staged.append((self._stage(build_id, path, data), path, file))
 
             with self._lock(build_id):
-                record = self.load(build_id)
+                self._recover(build_id)
+                record = self._read(build_id)
                 kept = record.put(result, at=self.clock())
+                befores = [
+                    path.with_name(f".{path.name}.{uuid.uuid4().hex}.was") if path.exists() else None
+                    for _, path, _ in staged
+                ]
+                journal = self.directory(build_id) / JOURNAL_NAME
                 try:
-                    for tmp, path in staged:
-                        before = None
-                        if path.exists():
-                            before = path.with_name(f".{path.name}.{uuid.uuid4().hex}.was")
+                    if staged:  # before any file is swapped: how to undo it, and how to tell it was kept
+                        plan = {
+                            "record": hashlib.sha256(_record_bytes(record)).hexdigest(),
+                            "files": [[file, b and b.name] for (_, _, file), b in zip(staged, befores, strict=True)],
+                        }
+                        _write_synced(journal.with_name(JOURNAL_NAME + ".part"), json.dumps(plan).encode())
+                        os.replace(journal.with_name(JOURNAL_NAME + ".part"), journal)
+                        _sync_dir(journal.parent)
+                    for (tmp, path, _), before in zip(staged, befores, strict=True):
+                        if before is not None:
                             _hold(path, before)
                         held.append((path, before))
                         os.replace(tmp, path)
-                    for folder in {path.parent for _, path in staged}:
+                    for folder in {path.parent for _, path, _ in staged}:
                         _sync_dir(folder)  # the files are in place on disk before the record that names them
                     self._write(self.directory(build_id), record, replaced=committed.set)
                 except BaseException as exc:
@@ -617,14 +652,61 @@ class GuidedStore:
                                 "run the step again"
                             ) from exc
                     raise
+                finally:  # done here, kept or undone: nothing for a later read to recover
+                    for _, before in held:  # a link put back onto its own file stays: rename does nothing then
+                        if before is not None:
+                            with contextlib.suppress(OSError):
+                                before.unlink(missing_ok=True)
+                    journal.unlink(missing_ok=True)
+                    journal.with_name(JOURNAL_NAME + ".part").unlink(missing_ok=True)
             return kept
         finally:
-            for tmp, _ in staged:
+            for tmp, _, _ in staged:
                 tmp.unlink(missing_ok=True)
-            for _, before in held:
-                if before is not None:
-                    with contextlib.suppress(OSError):
-                        before.unlink(missing_ok=True)
+
+    def _recover(self, build_id: str) -> None:
+        """Finish a put a crash cut short, under the build's lock: its journal says which files it swapped, where it
+        held each one it replaced, and the record that keeps them. That record in place: the new files stand, and
+        what was held goes. Otherwise the record names the old files: each goes back, and each new one is removed."""
+        directory = self.directory(build_id)
+        journal = directory / JOURNAL_NAME
+        try:
+            plan = json.loads(journal.read_bytes())
+            record, files = plan["record"], [(str(f), b) for f, b in plan["files"]]
+            if any(b is not None and not (isinstance(b, str) and _HELD.fullmatch(b)) for _, b in files):
+                raise ValueError("a held file's name is not one a put gives")
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise GuidedError(
+                f"{build_id}: a step's journal ({journal}) cannot be read ({exc}), so whether its files are the ones "
+                "its record names cannot be told: compare them with build.json by hand, delete the journal, then run "
+                "the step again"
+            ) from exc
+        try:
+            committed = hashlib.sha256((directory / RECORD_NAME).read_bytes()).hexdigest() == record
+        except OSError:
+            committed = False
+        for file, name in reversed(files):
+            path = self.path(build_id, file)
+            held = path.with_name(name) if name else None
+            try:
+                if committed:
+                    if held is not None:
+                        held.unlink(missing_ok=True)
+                elif held is None:
+                    path.unlink(missing_ok=True)  # new with this put: the old record names no file here
+                elif held.exists():
+                    os.replace(held, path)
+            except OSError as exc:
+                raise GuidedError(
+                    f"{build_id}: a step cut short left {file} changed, and it cannot be put back ({exc}): "
+                    + (f"mv {held} {path}" if held is not None and not committed else f"remove {held or path}")
+                    + f", then delete {journal}"
+                ) from exc
+            _sync_dir(path.parent)
+        journal.unlink(missing_ok=True)
+        _sync_dir(directory)
 
     @staticmethod
     def artifact(name: str, file: str, data: bytes) -> Artifact:
@@ -668,6 +750,7 @@ class GuidedStore:
         tmp = self._stage(build_id, path, data)
         try:
             with self._lock(build_id):
+                self._recover(build_id)
                 recorded = self._recorded(build_id, file)
                 if recorded is not None and recorded.sha256 != kept.sha256:
                     raise GuidedError(
@@ -696,7 +779,7 @@ class GuidedStore:
 
     def _recorded(self, build_id: str, file: str) -> Artifact | None:
         """The artifact a recorded result names at *file*, if any."""
-        for result in self.load(build_id).results:
+        for result in self._read(build_id).results:
             for artifact in (*result.inputs, *result.outputs):
                 if artifact.file == file:
                     return artifact
@@ -726,7 +809,7 @@ class GuidedStore:
         happened, so a caller knows the record is committed even if the folder sync after it fails."""
         tmp = directory / f".{RECORD_NAME}.{uuid.uuid4().hex}.part"
         try:
-            _write_synced(tmp, (record.model_dump_json(indent=2) + "\n").encode("utf-8"))
+            _write_synced(tmp, _record_bytes(record))
             os.replace(tmp, directory / RECORD_NAME)
             if replaced is not None:
                 replaced()

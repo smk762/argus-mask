@@ -854,9 +854,10 @@ def test_a_failure_after_the_record_is_committed_does_not_roll_the_files_back(tm
     second = result("source", outputs=[store.artifact("portrait", f, d) for f, d in new.items()])
     home = store.directory("guide")
     synced = guided._sync_dir
+    record = (home / "build.json").read_bytes()
 
     def fails_on_the_record(directory: Path) -> None:
-        if Path(directory) == home:
+        if Path(directory) == home and (home / "build.json").read_bytes() != record:
             raise RuntimeError("the disk went away after the rename")
         synced(directory)
 
@@ -889,3 +890,79 @@ def test_holding_a_file_never_overwrites_what_is_already_at_the_backup_name(tmp_
     guided._hold(path, before)
     assert before.read_bytes() == b"current"
     assert os.path.samefile(path, before) is links
+
+
+def _crash_during_put(store: GuidedStore, second: StepResult, new: dict, *, after_record: bool) -> None:
+    """Run the put in a child process that dies (no except, no finally) just before or just after its record goes in."""
+    import multiprocessing
+    import os
+
+    def child() -> None:
+        write = store._write
+
+        def dies(directory: Path, record: object, replaced: object = None) -> None:
+            if after_record:
+                write(directory, record, replaced=lambda: os._exit(9))
+            os._exit(9)
+
+        store._write = dies
+        store.put("guide", second, new)
+        os._exit(0)
+
+    process = multiprocessing.get_context("fork").Process(target=child)
+    process.start()
+    process.join(30)
+    assert process.exitcode == 9
+
+
+@pytest.mark.parametrize("after_record", [False, True], ids=["before-the-record", "after-the-record"])
+def test_a_put_cut_short_by_a_crash_is_finished_by_the_next_read(tmp_path: Path, after_record: bool) -> None:
+    """A crash between swapping the files and the record: the next read finds the files the record names (the old
+    ones put back, a new file removed) and nothing held left; a crash just after the record keeps the new files."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait", "candidates/c1/crop.png": b"new crop"}
+    second = result("source", outputs=[store.artifact(f.split("/")[-1][:-4], f, d) for f, d in new.items()])
+    home = store.directory("guide")
+    _crash_during_put(store, second, new, after_record=after_record)
+    assert (home / ".put.journal").exists()  # the crash left its plan
+    record = store.load("guide")
+    for art in record.get("source", "c1").outputs:  # the record and the files agree
+        assert hashlib.sha256(store.path("guide", art.file).read_bytes()).hexdigest() == art.sha256
+    expected = new if after_record else old
+    assert {f: store.path("guide", f).read_bytes() for f in expected} == expected
+    assert store.path("guide", "candidates/c1/crop.png").exists() is after_record
+    assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
+
+
+def test_a_journal_that_cannot_be_read_stops_the_build_with_what_to_do(tmp_path: Path) -> None:
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    (store.directory("guide") / ".put.journal").write_text("{not json")
+    with pytest.raises(GuidedError, match="journal .* cannot be read .* delete the journal"):
+        store.load("guide")
+
+
+def test_a_copy_held_where_there_are_no_links_that_fails_partway_leaves_nothing(tmp_path: Path, monkeypatch) -> None:
+    """No links on this filesystem, and the copy breaks: no half copy at the held name to block every later hold."""
+    import errno
+
+    from argus_mask.editor import guided
+
+    path, before = tmp_path / "portrait.png", tmp_path / ".portrait.png.x.was"
+    path.write_bytes(b"current")
+    monkeypatch.setattr(guided.os, "link", lambda *_: (_ for _ in ()).throw(OSError(errno.EPERM, "no links")))
+
+    def half(src, out) -> None:  # noqa: ANN001
+        out.write(b"cur")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(guided.shutil, "copyfileobj", half)
+    with pytest.raises(OSError, match="No space"):
+        guided._hold(path, before)
+    assert not before.exists() and path.read_bytes() == b"current"
+    monkeypatch.undo()
+    guided._hold(path, before)
+    assert before.read_bytes() == b"current"
