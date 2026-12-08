@@ -16,6 +16,8 @@ from urllib import error, parse, request
 
 import structlog
 
+from argus_mask.web import OPENER
+
 log = structlog.get_logger(__name__)
 
 DELETE_BATCH = 200  # curator's own cap on one delete
@@ -49,7 +51,7 @@ class CuratorClient:
 
     url: str
     timeout: float = 120.0
-    opener: Any = request.urlopen  # noqa: ANN401 - urllib opener or a test double
+    opener: Any = OPENER.open  # noqa: ANN401 - an http(s)-only urllib opener, or a test double
 
     def age(self, image: bytes) -> AgeReading:
         """Apparent age of the primary face in *image* (``POST /faces``, memory only)."""
@@ -189,10 +191,11 @@ class CuratorClient:
             log.warning("curator_images_left", folder=folder, reason=str(exc))
 
     def _call(self, method: str, path: str, body: bytes, *, content_type: str = "application/json") -> bytes:
-        if parse.urlsplit(self.url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        url = f"{self.url.rstrip('/')}{path}"
+        if parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
             raise CuratorError(f"curator {self.url!r} is not an http(s) URL: set ARGUS_MASK_CURATOR_URL to its address")
-        req = request.Request(
-            f"{self.url.rstrip('/')}{path}",
+        req = request.Request(  # noqa: S310 - http(s) only, checked above
+            url,
             data=body,
             method=method,
             headers={"Content-Type": content_type},

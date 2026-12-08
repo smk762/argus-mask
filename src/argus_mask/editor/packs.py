@@ -38,6 +38,7 @@ from pathlib import Path, PurePosixPath
 import structlog
 
 from argus_mask.models import is_safe_name
+from argus_mask.web import http_opener, open_http
 
 log = structlog.get_logger(__name__)
 
@@ -328,15 +329,13 @@ class _FencedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_FencedRedirects)
+_OPENER = http_opener(_FencedRedirects())
 
 
 def _open(url: str) -> object:
     if not _on_hosts(url):
         raise PackError(f"{url!r} is not https on the catalogue's hosts")
-    # nosemgrep: urllib-scheme-allowlist - _on_hosts above allows only https on HOSTS, and _OPENER fences redirects
-    req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https, HOSTS only
-    return _OPENER.open(req, timeout=TIMEOUT_S)
+    return open_http(url, headers={"User-Agent": AGENT}, timeout=TIMEOUT_S, opener=_OPENER)
 
 
 def download(pack: Pack, dest: Path, progress: Callable[[int], None], opener: Opener = _open) -> str:

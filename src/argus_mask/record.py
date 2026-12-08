@@ -34,6 +34,7 @@ from argus_mask.backgrounds import BUILT_IN_SCENES, NO_SCENE
 from argus_mask.client import ClientError, server_http_url, view_url
 from argus_mask.models import FRAMINGS, Frame, StreamEnd, StreamHeader
 from argus_mask.take import render_take
+from argus_mask.web import open_http
 
 DEFAULT_WIDTH, DEFAULT_HEIGHT = 1280, 720
 MUX_TIMEOUT_S = 3600  # an hour: far over any clip's encode, short of a stalled ffmpeg holding the caller forever
@@ -290,7 +291,7 @@ def scene_refusal(base: str, scene: str) -> str | None:
         return None  # the viewer draws it itself: the server's plate list has no say
     url = f"{_http(base)}/scenes"
     try:
-        with urllib.request.urlopen(url, timeout=5) as reply:  # noqa: S310 - http(s) only: _http
+        with open_http(url, timeout=5) as reply:
             names = [s["name"] for s in _read_json(reply)]
         if not all(isinstance(name, str) for name in names):
             raise ValueError(f"a plate name that is not text: {[n for n in names if not isinstance(n, str)]!r}")
@@ -324,7 +325,7 @@ def video_refusal(base: str, face_id: str) -> str | None:
     HTTP, since something did answer."""
     url = f"{_http(base)}/face/{quote(face_id, safe='')}/consent?use=video"
     try:
-        reply = urllib.request.urlopen(url, timeout=5)  # noqa: S310 - http(s) only: _http
+        reply = open_http(url, timeout=5)
     except urllib.error.HTTPError as exc:
         if exc.code == 404 and _no_such_face(exc, face_id):
             return None  # no such face: capture says so in its own words

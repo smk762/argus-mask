@@ -6,7 +6,55 @@ import importlib.util
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
+
+# A sentence is about the a2f Origin check when it names both, in any case ("origin", "A2F").
+_ABOUT_ORIGIN = re.compile(r"\borigin\b", re.I)
+_ABOUT_A2F = re.compile(r"a2f|audio2face|\bgpu\b|/drive", re.I)
+# What the check must never be called. "\bsecur" leaves "insecure" alone: that is a warning, not a claim.
+_CLAIM = re.compile(r"authenticat|access control|\bsecur|protect|only trusted|unauthori[sz]ed", re.I)
+# A claim with one of these before it in its own clause is denied, not made: "is not access control".
+_NEGATION = re.compile(r"\b(?:not|no|never|nor|without|cannot|isn't|doesn't|aren't|don't)\b", re.I)
+
+
+def _oversells(sentence: str) -> bool:
+    """Whether *sentence* calls the a2f Origin check authentication, access control or protection. Each clause is
+    judged on its own, so "it is not authentication; it protects the GPU" is still caught."""
+    if not (_ABOUT_ORIGIN.search(sentence) and _ABOUT_A2F.search(sentence)):
+        return False
+    for clause in re.split(r"[,;:]|\band\b|\bbut\b", sentence):
+        claim = _CLAIM.search(clause)
+        if claim and not _NEGATION.search(clause[: claim.start()]):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The origin check means only trusted A2F clients can connect.",
+        "The Origin check on /drive protects the GPU from other hosts.",
+        "Checking the Origin header secures the a2f port.",
+        "The Origin check is not a firewall; it protects the GPU all the same.",
+    ],
+)
+def test_a_sentence_that_oversells_the_origin_check_is_caught(sentence: str) -> None:
+    assert _oversells(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The Origin check on the GPU endpoint is not authentication or access control.",
+        "Without a firewall, the Origin check leaves the a2f port insecure.",
+        "The Origin check does not protect the GPU from anything but a browser.",
+        "The viewer sets an Origin header; it needs no GPU.",
+    ],
+)
+def test_an_honest_disclaimer_about_the_origin_check_passes(sentence: str) -> None:
+    assert not _oversells(sentence)
 
 
 def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -> None:
@@ -15,11 +63,9 @@ def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -
     assert "guards against browser hijacking only" in readme and "any other client simply sends no `Origin`" in readme
     assert "`-p 8110:8110` puts the GPU on every network the host is on" in readme
     # No sentence about the Origin check calls it authentication, access control or protection, anywhere in the docs.
-    claim = re.compile(r"authenticat|access control|secur|protect|only trusted|unauthori[sz]ed", re.I)
     for doc in (ROOT / "a2f" / "README.md", ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))):
         for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n", doc.read_text(encoding="utf-8")):
-            if "Origin" in sentence and re.search(r"a2f|Audio2Face|GPU|/drive", sentence):
-                assert not claim.search(sentence), f"{doc.relative_to(ROOT)}: {sentence.strip()}"
+            assert not _oversells(sentence), f"{doc.relative_to(ROOT)}: {sentence.strip()}"
 
 
 def test_the_a2f_server_refuses_a_browser_and_nothing_else() -> None:

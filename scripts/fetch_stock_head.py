@@ -143,6 +143,27 @@ def install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     return note
 
 
+def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
+    """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
+    redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
+    for https only."""
+    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(proxies),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        *handlers,
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _https_opener()
+
+
 def download(url: str, size: int, sha256: str, target: Path) -> None:
     """Fetch *url* to *target*, which appears only if the bytes match *size* and *sha256*."""
     parts = urllib.parse.urlsplit(url)
@@ -157,7 +178,7 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
     try:
         with os.fdopen(handle, "wb") as out:
             try:
-                with urllib.request.urlopen(url, timeout=TIMEOUT_S) as reply:  # noqa: S310 - https only, checked above
+                with _OPENER.open(url, timeout=TIMEOUT_S) as reply:  # noqa: S310 - https only, checked above
                     while block := reply.read(1 << 16):
                         got += len(block)
                         if got > size:

@@ -360,7 +360,6 @@ def test_a_member_whose_stream_is_broken_is_refused_not_raised(tmp_path) -> None
 def test_scans_at_once_inspect_an_archive_once(tmp_path, monkeypatch) -> None:
     """The server and editor scan from request threads: two at once inspect the archive once, and both see it."""
     import threading  # noqa: PLC0415
-    import time  # noqa: PLC0415
 
     from argus_mask import faces  # noqa: PLC0415
     from tests.helpers import make_splat_face  # noqa: PLC0415
@@ -370,28 +369,26 @@ def test_scans_at_once_inspect_an_archive_once(tmp_path, monkeypatch) -> None:
     store = FaceStore(tmp_path)
 
     class Watched:
-        """The store's lock, counting who asks for it: the second ask is the other scan, arrived."""
+        """The store's lock, noting when a scan finds it already held: the other scan is inside, so the two overlap."""
 
         def __init__(self, lock) -> None:  # noqa: ANN001
-            self.lock, self.asked, self.second = lock, 0, threading.Event()
+            self.lock, self.met_held = lock, threading.Event()
 
         def __enter__(self) -> None:
-            self.asked += 1
-            if self.asked == 2:
-                self.second.set()
-            self.lock.__enter__()
+            if not self.lock.acquire(blocking=False):
+                self.met_held.set()
+                self.lock.acquire()
 
         def __exit__(self, *exc: object) -> None:
-            self.lock.__exit__(*exc)
+            self.lock.release()
 
     watched = Watched(store._splat_lock)
     store._splat_lock = watched
 
     def slow(path):  # noqa: ANN001, ANN202
         calls.append(path)
-        # Inspect only once the other scan is at the lock: the two overlap for certain, not by a sleep's timing.
-        assert watched.second.wait(10), "the second scan never asked"
-        time.sleep(0.05)  # and is waiting on it, not merely about to
+        # Inspect only once the other scan has found the lock held by this one: the two overlap for certain.
+        assert watched.met_held.wait(10), "the second scan never met the lock held"
         return inspect_splat(path)
 
     monkeypatch.setattr(faces, "inspect_splat", slow)

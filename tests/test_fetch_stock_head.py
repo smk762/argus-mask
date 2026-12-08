@@ -52,7 +52,7 @@ def published(tmp_path, monkeypatch):
         served["calls"] += 1
         return Reply()
 
-    monkeypatch.setattr(fetch_stock_head.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(fetch_stock_head._OPENER, "open", urlopen)
     return locks, served
 
 
@@ -153,7 +153,7 @@ def _framed_lock(tmp_path: Path, monkeypatch, *, waist_served: bytes | None = No
         def __exit__(self, *exc: object) -> None:
             pass
 
-    monkeypatch.setattr(fetch_stock_head.urllib.request, "urlopen", lambda url, timeout: Reply(urls[url]))
+    monkeypatch.setattr(fetch_stock_head._OPENER, "open", lambda url, timeout: Reply(urls[url]))
     return locks
 
 
@@ -231,7 +231,7 @@ def _splat_lock(tmp_path: Path, monkeypatch, *, file: str | None = None, rest: o
         def __exit__(self, *exc: object) -> None:
             pass
 
-    monkeypatch.setattr(fetch_stock_head.urllib.request, "urlopen", lambda requested, timeout: Reply())
+    monkeypatch.setattr(fetch_stock_head._OPENER, "open", lambda requested, timeout: Reply())
     return locks, model
 
 
@@ -345,3 +345,15 @@ def test_a_fetch_can_leave_the_rest_set_out(tmp_path, monkeypatch) -> None:
     locks, _ = _splat_lock(tmp_path, monkeypatch, rest=REST)
     fetch_stock_head.fetch("splat-test", tmp_path / "site", lock_dir=locks, rest=False)
     assert not (tmp_path / "site" / "expressions.json").exists()
+
+
+@pytest.mark.parametrize("scheme", ["file", "ftp", "data"])
+def test_the_head_opener_opens_nothing_but_https(scheme: str, tmp_path: Path) -> None:
+    """urlopen follows a redirect to ftp: and reads file: and data:; the head download opens https alone."""
+    import urllib.error  # noqa: PLC0415
+
+    secret = tmp_path / "secret"
+    secret.write_text("not a head")
+    url = {"file": secret.as_uri(), "ftp": "ftp://127.0.0.1:9/head.zip", "data": "data:,not-a-head"}[scheme]
+    with pytest.raises(urllib.error.URLError, match="unknown url type"):
+        fetch_stock_head._OPENER.open(url, timeout=1)

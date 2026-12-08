@@ -38,7 +38,7 @@ def test_a_failed_image_download_skips_that_seed_and_the_batch_goes_on(portraits
             raise urllib.error.URLError("connection reset")
         return contextlib.nullcontext(io.BytesIO(b"png"))
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(portraits, "open_http", urlopen)
     argv = ["portraits.py", "--subject", "an adult aged 30", "--seeds", "1,2", "--out", str(tmp_path)]
     monkeypatch.setattr(sys, "argv", argv)
     portraits.main()
@@ -51,8 +51,8 @@ def test_a_failed_image_download_skips_that_seed_and_the_batch_goes_on(portraits
 def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, tmp_path) -> None:
     fetched: list[str] = []
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        portraits,
+        "open_http",
         lambda url, timeout: fetched.append(url) or contextlib.nullcontext(io.BytesIO(b"png")),
     )
     portraits.save("http://darkroom:8106", 1, {**PASSED, "id": "../../x?y"}, tmp_path)
@@ -62,9 +62,9 @@ def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, 
 
 
 def test_a_failed_generation_request_is_a_skip_not_a_crash(portraits, monkeypatch) -> None:
-    def refuse(request, timeout):
+    def refuse(url, timeout, **_):
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(portraits, "open_http", refuse)
     with pytest.raises(portraits.DarkroomError, match="is darkroom up"):
         portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")

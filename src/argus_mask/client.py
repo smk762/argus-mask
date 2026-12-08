@@ -33,6 +33,7 @@ import numpy as np
 from argus_mask.models import AudioFormat, SourceHello
 from argus_mask.performance import blocks
 from argus_mask.speech import Edges, join_short, speakable, tidy_audio
+from argus_mask.web import http_opener, open_http
 
 _MAX_EVENT_PART = 16 << 20  # bytes: a Wyoming event's line, data or payload larger than this is refused
 LEAD_S = 1.0  # how far ahead of real time a source may run
@@ -446,7 +447,7 @@ def tts_health(tts_url: str) -> dict | None:
     if base is None:
         return None
     try:
-        with urllib.request.urlopen(f"{base}/health", timeout=VOICES_TIMEOUT_S) as reply:  # noqa: S310 - http(s) only
+        with open_http(f"{base}/health", timeout=VOICES_TIMEOUT_S) as reply:
             body = json.loads(reply.read())
     except (OSError, ValueError, http.client.HTTPException):
         return None
@@ -487,15 +488,14 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_SameHostRedirects)
+_OPENER = http_opener(_SameHostRedirects())
 
 
 def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout: float) -> dict:
     if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         raise ClientError(f"{url!r} is not an http(s) URL: give the TTS service's http(s) address")
-    request = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310 - http(s) only
     try:
-        with _OPENER.open(request, timeout=timeout) as reply:
+        with open_http(url, data=body, method=method, headers=headers, timeout=timeout, opener=_OPENER) as reply:
             data = reply.read(MAX_REPLY_BYTES + 1)
         if len(data) > MAX_REPLY_BYTES:
             raise ClientError(
@@ -584,7 +584,7 @@ def _http_voices(tts_url: str) -> list[dict] | None:
     def get(path: str) -> dict | None:
         while True:
             try:
-                with urllib.request.urlopen(base + path, timeout=VOICES_TIMEOUT_S) as reply:  # noqa: S310 - http(s) only
+                with open_http(base + path, timeout=VOICES_TIMEOUT_S) as reply:
                     body = json.loads(reply.read())
                     return body if isinstance(body, dict) else None
             except urllib.error.HTTPError as exc:

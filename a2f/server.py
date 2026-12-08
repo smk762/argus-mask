@@ -221,13 +221,32 @@ class _ModelRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_MODEL_OPENER = urllib.request.build_opener(_ModelRedirects)
+def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
+    """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
+    redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
+    for https only."""
+    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(proxies),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        *handlers,
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_MODEL_OPENER = _https_opener(_ModelRedirects())
 
 
 def _download(url: str, dest: Path, progress) -> None:  # noqa: ANN001
     """Fetch *url* to *dest* through a ``.part`` file, so a killed download is never mistaken for a model."""
     _model_url(url)
     part = dest.with_name(dest.name + ".part")
+    # nosemgrep: urllib-scheme-allowlist - _model_url allows https to MODEL_HOSTS only; _MODEL_OPENER opens nothing else
     request = urllib.request.Request(url, headers={"User-Agent": "argus-mask-a2f"})  # noqa: S310 - checked above
     with _MODEL_OPENER.open(request, timeout=60) as reply, part.open("wb") as out:
         total = int(reply.headers.get("Content-Length") or 0)
@@ -636,7 +655,9 @@ class Server:
                 gone = True
             except TIMEOUT:  # the client stopped reading: drop it, keep draining the worker
                 gone = True
-                log(f"the client read nothing for {SEND_TIMEOUT_S:g} s at frame {index}: dropped it, the model drains on")
+                log(
+                    f"the client read nothing for {SEND_TIMEOUT_S:g} s at frame {index}: dropped it, the model drains on"
+                )
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()

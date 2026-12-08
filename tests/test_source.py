@@ -535,22 +535,9 @@ def test_source_never_imports_a_gpu_lease() -> None:
     Not in source.py, by any form of import, and not in any argus_mask module it imports, however deep."""
     import ast
 
-    src = Path(__file__).resolve().parents[1] / "src"
-    seen, todo, found = set(), ["argus_mask.editor.source"], {}
-    while todo:
-        module = todo.pop()
-        path = src / (module.replace(".", "/") + ".py")
-        if module in seen or not path.is_file():
-            path = src / module.replace(".", "/") / "__init__.py"
-            if module in seen or not path.is_file():
-                continue
-        seen.add(module)
-        package = module if path.name == "__init__.py" else module.rpartition(".")[0]
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        if hits := _leases(tree, package):
-            found[module] = hits
-        todo += [m for m in _imports(tree, package) if m.startswith("argus_mask.")]
+    seen, found = _walk_leases("argus_mask.editor.source", Path(__file__).resolve().parents[1] / "src")
     assert "argus_mask.portraits" in seen and "argus_mask.editor.guided" in seen  # the walk does go through
+    assert {"argus_mask", "argus_mask.editor"} <= seen  # and through the packages importing it runs first
     assert not found, found
     # Every way of importing one is seen, static or dynamic.
     for line in ("import argus_mask.gpu", "import argus_mask.lam.lease as x", "from . import gpu", "from .. import lease",
@@ -562,12 +549,35 @@ def test_source_never_imports_a_gpu_lease() -> None:
     assert not _leases(ast.parse("importlib.import_module('json')"), "argus_mask.editor")
 
 
-_DYNAMIC = {"import_module", "__import__", "spec_from_file_location", "SourceFileLoader", "run_path", "run_module"}
+# Each dynamic import, and the arguments that name what it loads: (position, keyword). The first is required; a
+# later one left out is fine (spec_from_file_location's location), but one that is given must be a literal.
+_DYNAMIC = {
+    "import_module": ((0, "name"),),
+    "__import__": ((0, "name"),),
+    "run_module": ((0, "mod_name"),),
+    "run_path": ((0, "path_name"),),
+    "spec_from_file_location": ((0, "name"), (1, "location")),
+    "SourceFileLoader": ((0, "fullname"), (1, "path")),
+}
+
+
+def _argument(call, at: int, keyword: str):  # noqa: ANN001, ANN202 - ast nodes
+    """*call*'s argument at position *at* or by *keyword*; None if it is not given."""
+    if at < len(call.args):
+        return call.args[at]
+    return next((k.value for k in call.keywords if k.arg == keyword), None)
+
+
+def _literal(node) -> str | None:  # noqa: ANN001 - an ast node
+    import ast
+
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
 def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
-    """Every module name *tree* imports, relative ones resolved against *package*, dynamic ones by their string
-    arguments; ``<dynamic>`` for a dynamic import whose name is not a literal (which could be anything)."""
+    """Every module name *tree* imports, relative ones resolved against *package*, dynamic ones by the arguments that
+    name what they load; ``<dynamic>`` for a dynamic import whose name is not a literal (which could be anything).
+    ``import_module``'s anchor package only resolves a relative name: it is not itself imported."""
     import ast
     import importlib.util
 
@@ -583,16 +593,68 @@ def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
         elif isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-            if name not in _DYNAMIC:
-                continue
-            words = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
-            if not words:
-                imported.add("<dynamic>")
-            for word in words:
-                if word.startswith("."):
-                    word = importlib.util.resolve_name(word, words[1] if len(words) > 1 else package)
-                imported.add(word.removesuffix(".py").replace("/", "."))
+            for i, (at, keyword) in enumerate(_DYNAMIC.get(name, ())):
+                arg = _argument(node, at, keyword)
+                if arg is None and i > 0:
+                    continue
+                word = _literal(arg)
+                if word is not None and word.startswith("."):
+                    anchor = _argument(node, 1, "package") if name == "import_module" else None
+                    anchor_name = package if anchor is None else _literal(anchor)
+                    word = None if anchor_name is None else importlib.util.resolve_name(word, anchor_name)
+                imported.add("<dynamic>" if word is None else word.removesuffix(".py").replace("/", "."))
     return imported
+
+
+def _walk_leases(start: str, src: Path) -> tuple[set[str], dict[str, set[str]]]:
+    """Every argus_mask module importing *start* runs, under *src*, and the leases any of them imports. Importing a
+    module runs each package above it first (``argus_mask/__init__.py``, ...), so those are walked too."""
+    import ast
+
+    seen: set[str] = set()
+    found: dict[str, set[str]] = {}
+    todo = [start]
+    while todo:
+        module = todo.pop()
+        if module in seen:
+            continue
+        path = src / (module.replace(".", "/") + ".py")
+        if not path.is_file():
+            path = src / module.replace(".", "/") / "__init__.py"
+            if not path.is_file():
+                continue
+        seen.add(module)
+        package = module if path.name == "__init__.py" else module.rpartition(".")[0]
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if hits := _leases(tree, package):
+            found[module] = hits
+        todo += [module.rsplit(".", i)[0] for i in range(1, module.count(".") + 1)]
+        todo += [m for m in _imports(tree, package) if m == "argus_mask" or m.startswith("argus_mask.")]
+    return seen, found
+
+
+def test_the_lease_walk_reads_the_packages_above_each_module(tmp_path: Path) -> None:
+    """A lease imported in a parent package's ``__init__.py`` is held by anything importing the module below it."""
+    (tmp_path / "argus_mask" / "editor").mkdir(parents=True)
+    (tmp_path / "argus_mask" / "__init__.py").write_text("")
+    (tmp_path / "argus_mask" / "editor" / "__init__.py").write_text("from argus_mask.gpu import lease\n")
+    (tmp_path / "argus_mask" / "editor" / "source.py").write_text("import json\n")
+    seen, found = _walk_leases("argus_mask.editor.source", tmp_path)
+    assert {"argus_mask", "argus_mask.editor", "argus_mask.editor.source"} <= seen
+    assert "argus_mask.editor" in found
+
+
+def test_a_dynamic_import_is_named_by_its_module_argument_only() -> None:
+    import ast
+
+    # A name that is not a literal could be anything, whatever literal sits beside it; the anchor is not an import.
+    assert _imports(ast.parse("importlib.import_module(name, 'argus_mask')"), "argus_mask.editor") == {"<dynamic>"}
+    assert _imports(ast.parse("import_module(name=n, package='argus_mask')"), "argus_mask.editor") == {"<dynamic>"}
+    assert _imports(ast.parse("import_module('.x', 'pkg')"), "argus_mask.editor") == {"pkg.x"}
+    assert _imports(ast.parse("import_module('.x', anchor)"), "argus_mask.editor") == {"<dynamic>"}
+    assert _imports(ast.parse("import_module(*args)"), "argus_mask.editor") == {"<dynamic>"}
+    loader = "spec_from_file_location('x', where)"
+    assert _imports(ast.parse(loader), "argus_mask.editor") == {"x", "<dynamic>"}
 
 
 def _leases(tree, package: str = "argus_mask.editor") -> set[str]:  # noqa: ANN001
