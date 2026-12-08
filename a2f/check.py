@@ -17,6 +17,7 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 
@@ -36,7 +37,18 @@ def load(path: str) -> bytes:
 
 def get(url: str) -> tuple[int, dict]:
     """The status and JSON body; status 0 when the server can't be reached, ``{}`` for a body that isn't an object."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8110"}
+    opener = urllib.request.OpenerDirector()  # http(s) only, so a redirect cannot switch scheme; no proxy
+    for handler in (
+        urllib.request.UnknownHandler,
+        urllib.request.HTTPHandler,
+        urllib.request.HTTPSHandler,
+        urllib.request.HTTPDefaultErrorHandler,
+        urllib.request.HTTPRedirectHandler,
+        urllib.request.HTTPErrorProcessor,
+    ):
+        opener.add_handler(handler())
     try:
         with opener.open(url, timeout=5) as reply:
             status, raw = reply.status, reply.read()

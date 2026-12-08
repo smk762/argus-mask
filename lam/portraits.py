@@ -42,6 +42,7 @@ from argus_mask.portraits import (
     refusal,
     seeds,
 )
+from argus_mask.web import open_http
 
 # Re-exported so tests/test_lam.py and callers that import lam/portraits keep the same names.
 __all__ = [
@@ -104,13 +105,9 @@ def darkroom_base(url: str) -> str:
 
 def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, policy: str) -> dict:
     body = generate_body(prompt, seed, width=width, height=height, policy=policy, checkpoint=CHECKPOINT)
-    request = urllib.request.Request(  # noqa: S310 - http(s) only: darkroom_base
-        f"{darkroom_base(darkroom)}/generate/stream",
-        json.dumps(body).encode(),
-        {"Content-Type": "application/json"},
-    )
+    url, data = f"{darkroom_base(darkroom)}/generate/stream", json.dumps(body).encode()
     try:
-        with urllib.request.urlopen(request, timeout=900) as reply:  # noqa: S310 - http(s) only: darkroom_base
+        with open_http(url, data=data, headers={"Content-Type": "application/json"}, timeout=900) as reply:
             event = last_event(reply, deadline=time.monotonic() + STREAM_BUDGET_S)
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise DarkroomError(f"darkroom's stream failed for seed {seed} ({exc}): is darkroom up at {darkroom}?") from exc
@@ -133,7 +130,7 @@ def save(darkroom: str, seed: int, record: dict, out: Path) -> Path:
     image = f"{darkroom_base(darkroom)}/image/{urllib.parse.quote(record_id, safe='')}"
     png, partial = out / f"{seed}.png", out / f".{seed}.png.part"
     try:
-        with urllib.request.urlopen(image, timeout=120) as reply:  # noqa: S310 - http(s) only: darkroom_base
+        with open_http(image, timeout=120) as reply:
             data = reply.read()
         # A body with no Content-Length that is cut short reads as complete: only the record's sha256 says it is.
         if hashlib.sha256(data).hexdigest() != want:

@@ -357,7 +357,16 @@ async function follow(id, misses = 0) {
   try {
     job = await json(`/broadcast/${id}`);
   } catch (err) {
-    // A poll that fails says nothing about the broadcast, which runs on in the editor: keep following
+    // A 404 is the editor saying it has no such broadcast: it keeps them only while it runs, so it restarted
+    // since, and no later poll will answer. Stop asking, and free Send.
+    if (err.status === 404) {
+      const text = `The editor no longer knows this broadcast (${err.message}): it restarted since. Check the screens.`;
+      job = { ...(job || {}), state: 'gone', events: [...(job?.events || []), { at: 0, kind: 'error', text }] };
+      renderJob();
+      refresh();
+      return;
+    }
+    // Any other failed poll says nothing about the broadcast, which runs on in the editor: keep following
     // (and Stop working) for a while before giving up on it.
     if (misses < 10) { setTimeout(() => follow(id, misses + 1), 1000); return; }
     // Still no answer: say so once, and go on asking, slower, until one says how the broadcast ended.

@@ -540,11 +540,10 @@ def test_a_record_sent_over_several_data_lines_is_read_whole(lam) -> None:
 def test_a_stream_with_no_record_is_an_error_not_an_empty_record(lam, monkeypatch, stream, why: str) -> None:
     """A failed, refused or truncated generation says why; it never comes back as an empty record."""
     import contextlib  # noqa: PLC0415
-    import urllib.request  # noqa: PLC0415
 
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: contextlib.nullcontext(iter(stream)))
+    monkeypatch.setattr(portraits, "open_http", lambda url, timeout, **_: contextlib.nullcontext(iter(stream)))
     with pytest.raises(portraits.DarkroomError, match=why):
         portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")
 
@@ -565,14 +564,13 @@ def test_a_portrait_download_cut_short_is_refused_and_writes_nothing(lam, monkey
     """A body with no Content-Length that drops early reads as complete: the record's sha256 is what says it is not."""
     import contextlib  # noqa: PLC0415
     import io  # noqa: PLC0415
-    import urllib.request  # noqa: PLC0415
 
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
 
     whole = b"\x89PNG\r\n\x1a\n the whole image"
     record = {"id": "r1", "image": {"sha256": hashlib.sha256(whole).hexdigest()}}
     reply = [body]
-    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: contextlib.nullcontext(io.BytesIO(reply[0])))
+    monkeypatch.setattr(portraits, "open_http", lambda url, timeout: contextlib.nullcontext(io.BytesIO(reply[0])))
     with pytest.raises(portraits.DarkroomError, match="not the image darkroom recorded"):
         portraits.save("http://darkroom:8106", 7, record, tmp_path)
     assert list(tmp_path.iterdir()) == []
@@ -586,14 +584,13 @@ def test_a_portrait_download_cut_short_is_refused_and_writes_nothing(lam, monkey
 def test_a_stream_that_trickles_past_its_budget_is_given_up(lam, monkeypatch) -> None:
     """urlopen's timeout bounds one read: a darkroom that keeps sending keepalives still ends at the stream budget."""
     import contextlib  # noqa: PLC0415
-    import urllib.request  # noqa: PLC0415
 
     import portraits  # noqa: PLC0415 - lam/ is on the path only inside the fixture
 
     clock = itertools.count(0, 600)  # each keepalive arrives ten minutes after the last
     monkeypatch.setattr(portraits.time, "monotonic", lambda: float(next(clock)))
     keepalives = itertools.repeat(b"data:\n", 100)  # finite, so a reader with no budget ends ("cut short") not hangs
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: contextlib.nullcontext(keepalives))
+    monkeypatch.setattr(portraits, "open_http", lambda url, timeout, **_: contextlib.nullcontext(keepalives))
     with pytest.raises(portraits.DarkroomError, match="time budget"):
         portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")
 

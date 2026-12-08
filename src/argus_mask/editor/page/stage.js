@@ -112,9 +112,14 @@ export class Stage {
     this.host = null;
     this.splat = null;       // a SplatHead (splat.js) while a splat face is loaded
     this.splatBox = null;    // the element it draws in
-    window.addEventListener('resize', () => this.resize());
+    this.onResize = () => this.resize();
+    window.addEventListener('resize', this.onResize);
     if (animate) {
-      const tick = (now) => { requestAnimationFrame(tick); if (this.loaded && this.host) this.frame(now / 1000); };
+      const tick = (now) => {
+        if (this.disposed) return;
+        requestAnimationFrame(tick);
+        if (this.loaded && this.host) this.frame(now / 1000);
+      };
       requestAnimationFrame(tick);
     }
   }
@@ -126,6 +131,7 @@ export class Stage {
   // *body*: the model shows the body ('waist' or 'full'): its arms stand down from the A-pose they are built in,
   // and a full body stands on the floor.
   async load(modelUrl, framing = {}, format = 'gltf', { body = null, limits = null } = {}) {
+    if (this.disposed) return false;
     const gen = (this.loads = (this.loads || 0) + 1);
     if (format === 'lam-splat') return this.loadSplat(modelUrl, framing, gen, limits);
     const gltf = await new GLTFLoader().loadAsync(modelUrl);
@@ -188,6 +194,25 @@ export class Stage {
     this.motion = new Motion({ budget: skin.budget, rest: this.restWeights, life: this.restLife, cap: jawCap(jawKnee(limits)) });
     this.loaded = true;
     return true;
+  }
+
+  // Done with for good: the loop and the resize listener stop, a load in flight is superseded (it throws away what
+  // it made), and the head, the backdrop and the WebGL context are let go. A page has only so many live contexts
+  // (about 16): past that the browser drops the oldest, and its preview goes blank.
+  dispose() {
+    this.disposed = true;
+    this.loads = (this.loads || 0) + 1;
+    this.sceneLoads = (this.sceneLoads || 0) + 1;
+    this.loaded = false;
+    this.host = null;
+    window.removeEventListener('resize', this.onResize);
+    this.dropSplat();
+    this.dropBackdrop();
+    for (const child of [...this.pivot.children]) dispose(child);
+    this.pivot.clear();
+    this.renderer.domElement.remove();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
   }
 
   dropSplat() {

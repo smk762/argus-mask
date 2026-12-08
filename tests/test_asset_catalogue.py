@@ -140,3 +140,15 @@ def test_a_redirect_between_the_communitys_hosts_is_followed(monkeypatch: pytest
     followed = _redirecting(monkeypatch, moved)
     assert cat.fetch(ZIP, tries=1) == b"what the redirect reached"
     assert followed == [moved]
+
+
+@pytest.mark.parametrize("scheme", ["file", "ftp", "data"])
+def test_the_catalogue_opener_opens_nothing_but_https(scheme: str, tmp_path: Path) -> None:
+    """build_opener's handlers read file:, ftp: and data: too: a redirect checked late must find nothing to open."""
+    import urllib.error  # noqa: PLC0415
+
+    secret = tmp_path / "secret"
+    secret.write_text("not a page")
+    url = {"file": secret.as_uri(), "ftp": "ftp://127.0.0.1:9/pack.zip", "data": "data:,not-a-page"}[scheme]
+    with pytest.raises(urllib.error.URLError, match="unknown url type"):
+        cat._OPENER.open(url, timeout=1)

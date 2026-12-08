@@ -169,6 +169,7 @@ from argus_mask.models import (
 from argus_mask.portraits import DEFAULT_STYLE, TEMPLATES
 from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body
 from argus_mask.voice import analyse, assess
+from argus_mask.web import open_http
 
 log = structlog.get_logger(__name__)
 
@@ -190,7 +191,7 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
     if urllib.parse.urlsplit(base).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         return None, None, f"{base!r} is not an http(s) address: point the editor at the server with --server-url"
     try:
-        with urllib.request.urlopen(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:  # noqa: S310 - http(s) only, checked in config
+        with open_http(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:
             status, body = reply.status, reply.read()
     except urllib.error.HTTPError as exc:
         return exc.code, None, f"{exc.code} {exc.reason}"

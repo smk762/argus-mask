@@ -760,6 +760,34 @@ def _guided(*names: str) -> str:
     return GUIDED_DOM + el + state + functions
 
 
+def test_previews_of_a_build_left_or_a_candidate_gone_are_let_go() -> None:
+    """Each preview stage holds a head and a WebGL context (a page has about 16): opening another build lets the one
+    before's go, and a reload lets go of a candidate the record no longer has, but not of one on its way."""
+    out = _node(f"""
+{_guided("dropStages", "keepRecorded")}
+{_function(GUIDED, "async function openBuild(")}
+const history = {{ replaceState() {{}} }};
+const renderBuildList = () => {{}}; const renderWorkspace = () => {{}};
+let answer = {{ candidates: {{ c1: {{}} }} }};
+const json = async () => answer;
+const disposed = [];
+const stage = (key) => stages.set(key, {{ dispose: () => disposed.push(key) }});
+for (const k of ['guide/c1', 'guide/c2', 'scene:guide/c1', 'other/c1', 'other/c2', 'scene:other/c1']) stage(k);
+await openBuild('other');
+const left = {{ disposed: disposed.splice(0), kept: [...stages.keys()] }};
+answer = {{ candidates: {{ c2: {{}} }} }};
+pending.add('c3');
+stage('other/c3');
+await openBuild('other');
+console.log(JSON.stringify({{ left, gone: {{ disposed, kept: [...stages.keys()] }} }}));
+""")
+    assert out["left"] == {
+        "disposed": ["guide/c1", "guide/c2", "scene:guide/c1", "other/c2"],
+        "kept": ["other/c1", "scene:other/c1"],
+    }
+    assert out["gone"] == {"disposed": ["other/c1", "scene:other/c1"], "kept": ["other/c3"]}
+
+
 def test_the_guided_pages_aria_reaches_the_dom() -> None:
     out = _node(f"""
 {_guided()}
@@ -978,6 +1006,8 @@ def test_a_build_opened_first_never_shows_under_the_one_opened_after() -> None:
     """Build a's record arrives after b's: it is dropped, and nothing of a's is drawn while b's routes are in use."""
     out = _node(f"""
 {_guided_async("openBuild", "reload")}
+{_function(GUIDED, "function dropStages(")}
+{_function(GUIDED, "function keepRecorded(")}
 const history = {{ replaceState() {{}} }};
 const drawn = [];
 const renderBuildList = () => {{}};
@@ -1439,6 +1469,49 @@ console.log(JSON.stringify({{ lost, errors, ended: {{ state: job.state, buttons:
         "errors": 1,
         "ended": {"state": "done", "buttons": [False, True], "left": 0},
     }
+
+
+def test_a_broadcast_the_editor_no_longer_knows_is_given_up_and_frees_send() -> None:
+    """A 404 for the broadcast (the editor restarted, and keeps broadcasts only while it runs) is final: no later
+    poll answers, so the page stops asking, says why, and frees Send. Any other failure is still a missed poll."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const timers = []; globalThis.setTimeout = (fn, ms) => timers.push([fn, ms]);
+let refreshed = 0; const refresh = () => {{ refreshed += 1; }}; const loadRecordings = () => {{}};
+const LOST_POLL_MS = 5000;
+let job = {{ id: 'j', kind: 'say', face: 'f', summary: 's', state: 'running', events: [] }};
+let status = 503;
+const json = async () => {{ throw Object.assign(new Error(status === 404 ? 'no such broadcast' : 'busy'), {{ status }}); }};
+{_function(source, "function renderJob(")}
+{_function(source, "async function follow(")}
+const buttons = () => ['send', 'stop'].map((b) => $(b).disabled);
+await follow('j');
+const missed = {{ state: job.state, next: timers.map((t) => t[1]) }};
+status = 404;
+await timers.shift()[0]();
+const said = job.events.map((e) => e.text);
+console.log(JSON.stringify({{ missed, gone: {{ state: job.state, buttons: buttons(), left: timers.length, refreshed }}, said }}));
+""")
+    assert out["missed"] == {"state": "running", "next": [1000]}
+    assert out["gone"] == {"state": "gone", "buttons": [False, True], "left": 0, "refreshed": 1}
+    assert out["said"] == [
+        "The editor no longer knows this broadcast (no such broadcast): it restarted since. Check the screens."
+    ]
+
+
+def test_a_refusal_carries_its_http_status() -> None:
+    """json() puts the reply's status on the Error, so a caller can tell "no such thing" from "not now"."""
+    json_ = _function(_REACH_JS, "async function json(")
+    out = _node(
+        json_
+        + """
+globalThis.fetch = async () => ({ ok: false, status: 404, statusText: 'Not Found', json: async () => ({ detail: 'no such broadcast' }) });
+try { await json('/broadcast/j'); } catch (err) { console.log(JSON.stringify({ message: err.message, status: err.status })); }
+"""
+    )
+    assert out == {"message": "no such broadcast", "status": 404}
 
 
 def test_making_a_voice_sends_each_generated_candidate_s_generator() -> None:

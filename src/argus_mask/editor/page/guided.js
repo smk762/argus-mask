@@ -651,6 +651,23 @@ function restOf(rest) {
   return rest?.data?.weights ? { weights: rest.data.weights, life: rest.data.life ?? 1 } : null;
 }
 
+// Let go of the preview stages *keep(build, candidate)* refuses: each holds a head and a WebGL context, and a page
+// has only so many (about 16) before the browser drops the oldest and its preview goes blank.
+function dropStages(keep) {
+  for (const [key, stage] of stages) {
+    const bare = key.replace(/^scene:/, '');
+    const at = bare.lastIndexOf('/');
+    if (keep(bare.slice(0, at), bare.slice(at + 1))) continue;
+    stage.dispose();
+    stages.delete(key);
+  }
+}
+
+// The stages this build's record still has a candidate for (or one named here, on its way), and no others.
+function keepRecorded() {
+  dropStages((build, candidate) => build === buildId && (candidate in (record?.candidates || {}) || pending.has(candidate)));
+}
+
 // A candidate's head on the preview stage under *key*, in *host*: the stage if this call still owns it, else null.
 // Every render calls this again, so: one stage per build and candidate (c1 of another build is another head); a
 // head already shown, or on its way, with the same sha256 and limits is not fetched again; and only the latest
@@ -751,6 +768,7 @@ async function openBuild(id) {
   if (id !== buildId) {
     pending.clear();
     record = null;   // the build before is not this one's record while this one loads
+    dropStages((build) => build === id);   // the build before's previews are gone with its panels
   }
   buildId = id;
   history.replaceState(null, '', `?id=${enc(id)}`);
@@ -760,6 +778,7 @@ async function openBuild(id) {
     const loaded = await json(`/guided/${enc(id)}`);
     if (id !== buildId) return;
     record = loaded;
+    keepRecorded();
     status(`Loaded ${id}.`);
     renderBuildList();
     renderWorkspace();
@@ -779,6 +798,7 @@ async function reload() {
     const loaded = await json(`/guided/${enc(id)}`);
     if (id !== buildId) return;
     record = loaded;
+    keepRecorded();
     renderWorkspace();
   }
 }

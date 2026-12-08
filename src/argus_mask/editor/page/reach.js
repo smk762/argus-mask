@@ -23,10 +23,10 @@ export function detailOf(body, reply) {
   return detail && typeof detail === 'object' ? JSON.stringify(detail) : String(detail);
 }
 
-// GET or send JSON; a refusal's detail becomes the Error.
+// GET or send JSON; a refusal's detail becomes the Error, and its HTTP status the Error's `status`.
 export async function json(url, options) {
   const reply = await reach(url, options);
   const body = await reply.json().catch(() => ({}));
-  if (!reply.ok) throw new Error(detailOf(body, reply));
+  if (!reply.ok) throw Object.assign(new Error(detailOf(body, reply)), { status: reply.status });
   return body;
 }

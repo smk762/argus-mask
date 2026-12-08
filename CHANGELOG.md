@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **No redirect can switch a request off http(s)**: every service client (the server checks, TTS, darkroom,
+  curator, asset packs, lam's portraits) opens URLs through `argus_mask.web`, whose opener has only the http(s)
+  handlers, so a 30x to `ftp:` fails instead of being followed; a2f's model download and the asset scripts' openers
+  hold only https. Proxies from the environment still apply, to http(s) only.
+- The Broadcast page stops following a broadcast the editor answers 404 for (it restarted since), and frees Send,
+  instead of polling it forever with Send off.
+- The guided editor lets go of a preview's head and WebGL context once its build is left or its candidate is gone,
+  so a long session no longer runs past the browser's limit on live contexts and blanks older previews.
 - **Every urllib call allows only http(s)**, checked in the function that opens it or a helper beside it (the
   suite's `urllib-scheme-allowlist` rule): the editor's server checks, the TTS voices and clone calls, the curator,
   darkroom plates, record's consent and scene checks, and a2f's model download refuse `file:`, `ftp:` and the rest.

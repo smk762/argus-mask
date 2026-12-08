@@ -74,7 +74,25 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_OPENER = urllib.request.build_opener(_CheckedRedirects)
+def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
+    """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
+    redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
+    for https only."""
+    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.ProxyHandler(proxies),
+        urllib.request.UnknownHandler(),
+        urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        *handlers,
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
+_OPENER = _https_opener(_CheckedRedirects())
 
 
 def fetch(url: str, tries: int = 4) -> bytes:
@@ -82,6 +100,7 @@ def fetch(url: str, tries: int = 4) -> bytes:
     _http_only(url)
     for attempt in range(tries):
         time.sleep(PAUSE_S)  # one page at a time, politely
+        # nosemgrep: urllib-scheme-allowlist - _http_only allows https to ALLOWED only; _OPENER opens nothing else
         req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https, fixed hosts, checked
         try:
             with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
@@ -95,6 +114,7 @@ def fetch(url: str, tries: int = 4) -> bytes:
 
 def head_size(url: str) -> int | None:
     _http_only(url)
+    # nosemgrep: urllib-scheme-allowlist - _http_only allows https to ALLOWED only; _OPENER opens nothing else
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": AGENT})  # noqa: S310
     try:
         with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
@@ -107,6 +127,7 @@ def head_size(url: str) -> int | None:
 def sha256_of(url: str) -> tuple[str, int]:
     _http_only(url)
     digest, size = hashlib.sha256(), 0
+    # nosemgrep: urllib-scheme-allowlist - _http_only allows https to ALLOWED only; _OPENER opens nothing else
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https to ALLOWED, checked above
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
     with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310 - https to ALLOWED, checked above

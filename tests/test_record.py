@@ -195,14 +195,14 @@ def test_the_video_check_refuses_when_the_server_cannot_check(monkeypatch) -> No
 
         return urlopen
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", fail(500))
+    monkeypatch.setattr(record, "open_http", fail(500))
     assert "could not check" in record.video_refusal("http://127.0.0.1:9", "someone")
     # The server's own "no such face" is left for the capture to report.
-    monkeypatch.setattr(record.urllib.request, "urlopen", fail(404, b'{"detail": "no face \'someone\'"}'))
+    monkeypatch.setattr(record, "open_http", fail(404, b'{"detail": "no face \'someone\'"}'))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None
     # Any other 404 (a proxy, a wrong base path, a server without the route) is not an answer: it refuses.
     for body in (b"", b'{"detail": "Not Found"}', b"<html>404</html>", b'{"detail": "no face \'someone-else\'"}'):
-        monkeypatch.setattr(record.urllib.request, "urlopen", fail(404, body))
+        monkeypatch.setattr(record, "open_http", fail(404, body))
         assert "has no consent check" in record.video_refusal("http://127.0.0.1:9", "someone")
 
 
@@ -210,7 +210,7 @@ def test_the_video_check_refuses_when_the_server_cannot_check(monkeypatch) -> No
 def test_the_server_checks_hand_urllib_only_an_http_url(monkeypatch, base: str) -> None:
     """urllib reads ``file://`` too: a base that is not the server's http(s) or ws(s) address is refused, unopened."""
     opened = []
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: opened.append(url))
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: opened.append(url))
     for check in (record.video_refusal, record.scene_refusal):
         with pytest.raises(record.RecordError, match="http://host:8109"):
             check(base, "someone")
@@ -226,7 +226,7 @@ def test_a_ws_base_is_checked_over_http(monkeypatch) -> None:
         opened.append(url)
         return io.BytesIO(b'{"ok": true}')
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(record, "open_http", urlopen)
     assert record.video_refusal("WSS://host:8109/", "someone") is None
     assert opened == ["https://host:8109/face/someone/consent?use=video"]
 
@@ -252,9 +252,9 @@ class _BrokenReply:
 )
 def test_the_video_check_refuses_a_reply_that_breaks_off(monkeypatch, exc: BaseException) -> None:
     """Only a server that cannot be reached is left to the capture: one that started answering has been reached."""
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: _BrokenReply(exc))
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: _BrokenReply(exc))
     assert "broke off" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: _BrokenReply(TimeoutError()))
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: _BrokenReply(TimeoutError()))
     assert "timed out" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
 
 
@@ -264,7 +264,7 @@ def test_a_built_in_scene_needs_no_server(monkeypatch) -> None:
 
     for name in record.SCENES:
         assert record.scene_refusal("http://127.0.0.1:9", name) is None
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b'[{"name": "rain"}]'))
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: io.BytesIO(b'[{"name": "rain"}]'))
     assert record.scene_refusal("http://127.0.0.1:9", record.SCENES[0]) is None
 
 
@@ -289,7 +289,7 @@ class _EndlessReply:
 
 def test_the_plate_and_consent_checks_read_only_a_capped_reply(monkeypatch) -> None:
     reply = _EndlessReply()
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: reply)
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: reply)
     assert "could not list its plates" in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
     assert "not a verdict" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
     assert reply.read_sizes == [record.REPLY_CAP + 1] * 2
@@ -299,7 +299,7 @@ def test_the_plate_and_consent_checks_read_only_a_capped_reply(monkeypatch) -> N
 def test_the_video_check_refuses_a_reply_that_is_not_a_verdict(monkeypatch, reply: bytes) -> None:
     import io
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(reply))
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: io.BytesIO(reply))
     assert "gave no verdict" in record.video_refusal("http://127.0.0.1:9", "someone")
 
 
@@ -309,11 +309,9 @@ def test_the_video_check_allows_only_an_ok_verdict(monkeypatch) -> None:
     def answer(body: bytes):  # noqa: ANN202 - stands in for urlopen
         return lambda url, timeout: io.BytesIO(body)
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", answer(b'{"ok": true}'))
+    monkeypatch.setattr(record, "open_http", answer(b'{"ok": true}'))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None
-    monkeypatch.setattr(
-        record.urllib.request, "urlopen", answer(b'{"ok": false, "reason": "expired", "detail": "gone"}')
-    )
+    monkeypatch.setattr(record, "open_http", answer(b'{"ok": false, "reason": "expired", "detail": "gone"}'))
     assert record.video_refusal("http://127.0.0.1:9", "someone") == "someone may not be recorded: gone"
 
 
@@ -439,9 +437,9 @@ def test_a_timed_out_video_check_refuses(monkeypatch) -> None:
         return urlopen
 
     for exc in (TimeoutError("timed out"), urllib.error.URLError(TimeoutError("timed out"))):
-        monkeypatch.setattr(record.urllib.request, "urlopen", raising(exc))
+        monkeypatch.setattr(record, "open_http", raising(exc))
         assert "timed out" in record.video_refusal("http://127.0.0.1:9", "someone")
-    monkeypatch.setattr(record.urllib.request, "urlopen", raising(urllib.error.URLError(ConnectionRefusedError())))
+    monkeypatch.setattr(record, "open_http", raising(urllib.error.URLError(ConnectionRefusedError())))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None  # down: left for the capture
 
 
@@ -539,7 +537,7 @@ def test_a_video_check_that_fails_tls_refuses(monkeypatch, exc: BaseException) -
     def urlopen(url, timeout):  # noqa: ANN001, ANN202
         raise exc
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(record, "open_http", urlopen)
     assert "failed TLS" in (record.video_refusal("https://host:8109", "someone") or "")
 
 
@@ -548,7 +546,7 @@ def test_a_video_check_answered_in_something_other_than_http_refuses(monkeypatch
     def urlopen(url, timeout):  # noqa: ANN001, ANN202
         raise exc
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(record, "open_http", urlopen)
     assert "was not HTTP" in (record.video_refusal("http://127.0.0.1:9", "someone") or "")
 
 
@@ -561,7 +559,7 @@ def test_a_plate_list_that_breaks_off_refuses_the_scene(monkeypatch, exc: BaseEx
             raise exc
         return _BrokenReply(exc)
 
-    monkeypatch.setattr(record.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(record, "open_http", urlopen)
     assert "could not list its plates" in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
 
 
@@ -579,7 +577,5 @@ def test_a_plate_list_with_names_that_are_not_text_refuses_with_a_reason(monkeyp
     import contextlib
     import io
 
-    monkeypatch.setattr(
-        record.urllib.request, "urlopen", lambda url, timeout: contextlib.nullcontext(io.BytesIO(listing))
-    )
+    monkeypatch.setattr(record, "open_http", lambda url, timeout: contextlib.nullcontext(io.BytesIO(listing)))
     assert why in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
