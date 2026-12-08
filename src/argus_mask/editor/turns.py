@@ -338,20 +338,31 @@ def report_from(raw: dict, threshold: float) -> TurnReport:
     said = raw["threshold"]
     if not isinstance(said, (int, float)) or not math.isclose(float(said), threshold):
         raise TurnsError(f"the turns script measured at threshold {said!r}, not the configured {threshold:g}")
-    return TurnReport(
-        scores=tuple(
-            PoseScore(
-                label=p["label"],
-                yaw=float(p["yaw"]),
-                pitch=float(p["pitch"]),
-                gap=float(p["gap"]),
-                region=str(p["region"]),
-            )
-            for p in raw.get("poses") or []
-        ),
-        limits=Limits(**raw["limits"]),
-        threshold=threshold,
-    )
+    if not isinstance(raw.get("limits"), dict):
+        raise TurnsError(
+            f"the turns script gave limits {raw.get('limits')!r}, not an object of yaw and pitch_up: update "
+            "measure_turns.py, then retry"
+        )
+    try:
+        return TurnReport(
+            scores=tuple(
+                PoseScore(
+                    label=p["label"],
+                    yaw=float(p["yaw"]),
+                    pitch=float(p["pitch"]),
+                    gap=float(p["gap"]),
+                    region=str(p["region"]),
+                )
+                for p in raw.get("poses") or []
+            ),
+            limits=Limits(**raw["limits"]),
+            threshold=threshold,
+        )
+    except (KeyError, TypeError, ValueError) as exc:  # ValueError: pydantic's ValidationError too
+        raise TurnsError(
+            f"the turns script's output does not hold up ({type(exc).__name__}: {exc}): update measure_turns.py, "
+            "then retry"
+        ) from exc
 
 
 def analyze_synthetic(weak: bool = False) -> Callable[[str, str, Path], TurnReport]:
