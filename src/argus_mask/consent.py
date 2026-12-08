@@ -415,7 +415,16 @@ def _trash(folder: Path, bin_: Path, stamp: str) -> None:
     """Move *folder* into *bin_*: a rename where they share a filesystem, else a copy then a delete (a bin mounted
     on its own volume), so a revocation never fails on where the bin lives. Always to a name of its own, never into
     an entry already there (where nobody would look for it): the name is reserved by creating it, which only one
-    caller can do, and the folder is renamed onto that empty directory, which replaces it rather than going inside."""
+    caller can do, and the folder is renamed onto that empty directory, which replaces it rather than going inside.
+
+    A *folder* that is a link is refused: moving the link would leave the person's files where it points, and
+    copying through it could not then remove them, so neither would be a revocation done."""
+    if folder.is_symlink():
+        raise OSError(
+            errno.ELOOP,
+            f"{folder} is a link to {os.readlink(folder)}, not a folder: a revocation moves the folder itself. Replace "
+            "the link with the folder it points at, then run the revocation again",
+        )
     bin_.mkdir(parents=True, exist_ok=True)
     for n in itertools.count(1):
         to = bin_ / (f"{folder.name}-{stamp}" if n == 1 else f"{folder.name}-{stamp}-{n}")
@@ -429,12 +438,28 @@ def _trash(folder: Path, bin_: Path, stamp: str) -> None:
             if exc.errno == errno.EXDEV:  # the bin is on another filesystem: copy into the reserved name, then delete
                 _copy_then_delete(folder, to)
                 return
-            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST) and _taken(to):
                 continue  # something was put in the reserved name meanwhile: leave it, take the next
             with contextlib.suppress(OSError):
                 to.rmdir()
+            if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):  # still the empty reservation: no rename can replace it
+                raise OSError(
+                    exc.errno,
+                    f"{folder} could not be renamed onto the empty folder reserved for it in the bin ({exc}): this "
+                    f"filesystem does not let a rename replace a folder. Move {folder} into {bin_} by hand, then run "
+                    "the revocation again",
+                ) from exc
             raise
         return
+
+
+def _taken(to: Path) -> bool:
+    """Whether someone else put something in the reserved name *to* (the next name is the answer), rather than it
+    still being the empty folder reserved, which a rename here cannot replace."""
+    try:
+        return to.is_symlink() or not to.is_dir() or any(to.iterdir())
+    except OSError:
+        return True
 
 
 def withdraw(

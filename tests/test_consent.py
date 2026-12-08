@@ -578,6 +578,51 @@ def test_a_copy_to_another_filesystem_that_fails_leaves_nothing_in_the_bin(tmp_p
     assert list((tmp_path / ".trash").iterdir()) == []
 
 
+def test_a_folder_that_is_a_link_is_refused_before_anything_is_copied(tmp_path, monkeypatch) -> None:
+    """A link to the folder, with the bin on another filesystem: refused up front, saying what it is and what to do,
+    never 'copied but only partly removed' (nothing was removed) with a copy left in the bin."""
+    from argus_mask.consent import _trash
+
+    real = tmp_path / "elsewhere"
+    real.mkdir()
+    (real / "manifest.json").write_text("{}")
+    folder = tmp_path / "agreed"
+    folder.symlink_to(real)
+    _cross_device(monkeypatch)
+    with pytest.raises(OSError, match="is a link to") as refused:
+        _trash(folder, tmp_path / ".trash", "t")
+    assert "Replace the link with the folder" in str(refused.value)
+    assert folder.is_symlink() and (real / "manifest.json").read_text() == "{}"
+    assert not (tmp_path / ".trash").exists() or list((tmp_path / ".trash").iterdir()) == []
+
+
+def test_a_rename_that_cannot_replace_the_reserved_folder_stops_with_what_to_do(tmp_path, monkeypatch) -> None:
+    """Where a rename onto an empty folder fails EEXIST (not POSIX's replace), the reservation is not someone else's:
+    no loop through endless empty names in the bin, but one error saying how to finish by hand."""
+    import errno
+    import os
+
+    from argus_mask.consent import _trash
+
+    folder = tmp_path / "agreed"
+    folder.mkdir()
+    (folder / "manifest.json").write_text("{}")
+    tries = []
+
+    def no_replace(src, dst, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        tries.append(dst)
+        if len(tries) > 20:
+            raise RuntimeError("looped through the bin")
+        raise FileExistsError(errno.EEXIST, "File exists", str(dst))
+
+    monkeypatch.setattr(os, "rename", no_replace)
+    with pytest.raises(OSError, match="does not let a rename replace a folder"):
+        _trash(folder, tmp_path / ".trash", "t")
+    assert len(tries) == 1
+    assert (folder / "manifest.json").read_text() == "{}"
+    assert list((tmp_path / ".trash").iterdir()) == []
+
+
 def test_a_delete_after_the_copy_that_fails_says_the_folder_is_only_partly_gone(tmp_path, monkeypatch) -> None:
     """The copy is whole but the delete breaks: the error names the folder, the copy and what to do, not a bare
     OSError that a caller could take for a revocation done."""
