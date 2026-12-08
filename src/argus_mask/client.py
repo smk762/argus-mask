@@ -470,13 +470,38 @@ def tts_hosted(health: dict | None) -> bool:
 CLONE_TIMEOUT_S = 300.0  # a cold model loads before it clones
 
 
+MAX_REPLY_BYTES = 4 << 20  # a clone or a delete answers with a little JSON; more than this is not that contract
+
+
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to http(s) on the host asked: urllib's own follows to any host and scheme it opens
+    (ftp: too), carrying the caller's headers, and any credential in them, along."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
+        asked, told = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        if told.scheme not in ("http", "https") or told.hostname != asked.hostname:
+            raise ClientError(
+                f"the TTS service at {req.full_url} redirected to {newurl}, another host or scheme, which is not "
+                "followed: give the TTS service's own address"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SameHostRedirects)
+
+
 def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout: float) -> dict:
     if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         raise ClientError(f"{url!r} is not an http(s) URL: give the TTS service's http(s) address")
     request = urllib.request.Request(url, data=body, method=method, headers=headers)  # noqa: S310 - http(s) only
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310
-            data = reply.read()
+        with _OPENER.open(request, timeout=timeout) as reply:
+            data = reply.read(MAX_REPLY_BYTES + 1)
+        if len(data) > MAX_REPLY_BYTES:
+            raise ClientError(
+                f"the TTS service at {url} answered with more than {MAX_REPLY_BYTES >> 20} MiB, not the JSON it should: "
+                "check that the address is the TTS service's"
+            )
     except urllib.error.HTTPError as exc:
         detail = exc.read()[:500].decode("utf-8", "replace")
         try:
