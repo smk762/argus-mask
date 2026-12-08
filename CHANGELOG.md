@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Every urllib call allows only http(s)**, checked in the function that opens it or a helper beside it (the
+  suite's `urllib-scheme-allowlist` rule): the editor's server checks, the TTS voices and clone calls, the curator,
+  darkroom plates, record's consent and scene checks, and a2f's model download refuse `file:`, `ftp:` and the rest.
+- A guided job's head copy is checked beside where it is served and renamed into place only if it matches, so a head
+  that changed is never left there.
+- a2f: a client that stops reading is dropped after 10 s per frame, so the flush waits only on the model and a stalled
+  client no longer makes the server reload a healthy one.
 - A consent revocation whose bin is on another filesystem leaves no half copy in the bin when the copy fails, and
   says the folder is only partly removed, and where the whole copy is, when the delete after it fails.
 - lam: a darkroom stream event that is not UTF-8 is skipped like any broken event, instead of losing the record.
