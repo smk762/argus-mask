@@ -14,6 +14,7 @@ import signal
 import socket
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import uvicorn
@@ -30,8 +31,9 @@ JOIN_S = 5.0
 def copy_head(head: Artifact, path: Path, model: Path, candidate: str) -> None:
     """Copy the build's head to where a job serves it, and check the copy: the head measured is the one recorded,
     even if the build's file changed after the job hashed it. The copy is checked beside *model* and renamed onto it
-    only if it matches, so a head that does not is never left where it is served, nor replaces what was there."""
-    part = model.with_name(f".{model.name}.part")
+    only if it matches, so a head that does not is never left where it is served, nor replaces what was there. Each
+    copy has a name of its own: two jobs serving the same head never write, check or rename each other's copy."""
+    part = model.with_name(f".{model.name}.{uuid.uuid4().hex}.part")
     try:
         shutil.copyfile(path, part)
         if sha256_file(part) != head.sha256:

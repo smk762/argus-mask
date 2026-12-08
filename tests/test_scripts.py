@@ -156,3 +156,31 @@ def test_a_head_that_does_not_match_is_never_left_where_it_is_served(tmp_path: P
     monkeypatch.undo()
     scripts.copy_head(recorded, head, model, "c1")
     assert model.read_bytes() == b"the recorded head" and sorted(p.name for p in model.parent.iterdir()) == ["face.zip"]
+
+
+def test_two_jobs_copying_the_same_head_never_share_a_copy(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    """A second job copies the same candidate's head while the first is checking its copy: each checks and renames
+    its own, so neither fails on the other's and what is served is a head that was checked."""
+    import hashlib  # noqa: PLC0415
+
+    from argus_mask.editor import scripts  # noqa: PLC0415
+    from argus_mask.editor.guided import Artifact  # noqa: PLC0415
+
+    first, second = tmp_path / "first.zip", tmp_path / "second.zip"
+    first.write_bytes(b"the first head")
+    second.write_bytes(b"the second head")
+    model = tmp_path / "serve" / "face.zip"
+    model.parent.mkdir()
+    real = scripts.sha256_file
+    nested: list[bool] = []
+
+    def checks_while_another_copies(path: Path) -> str:
+        if not nested:  # the first job is checking its copy: the second runs whole meanwhile
+            nested.append(True)
+            scripts.copy_head(Artifact(name="head", sha256=real(second)), second, model, "c1")
+        return real(path)
+
+    monkeypatch.setattr(scripts, "sha256_file", checks_while_another_copies)
+    scripts.copy_head(Artifact(name="head", sha256=hashlib.sha256(b"the first head").hexdigest()), first, model, "c1")
+    assert model.read_bytes() == b"the first head"
+    assert sorted(p.name for p in model.parent.iterdir()) == ["face.zip"]
