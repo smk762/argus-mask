@@ -20,20 +20,26 @@ from argus_mask.models import AudioFormat
 
 @contextmanager
 def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[int, threading.Event]]:
-    """A listener that hands its first connection to *serve*; the event is set once *serve* returns."""
+    """A listener that hands its first connection to *serve*; the event is set once *serve* returns, or fails. A
+    failure of *serve*'s own (an assert in it) fails the test at the end of the with, not only in the thread's log."""
     listener = socket.create_server(("127.0.0.1", 0))
     done = threading.Event()
+    failed: list[BaseException] = []
 
     def run() -> None:
         try:
             conn, _ = listener.accept()
         except OSError:
             return
-        with conn:
-            conn.settimeout(5)
-            with contextlib.suppress(OSError):
-                serve(conn)
-        done.set()
+        try:
+            with conn:
+                conn.settimeout(5)
+                with contextlib.suppress(OSError):
+                    serve(conn)
+        except BaseException as exc:  # noqa: BLE001 - handed to the test, below
+            failed.append(exc)
+        finally:
+            done.set()
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
@@ -47,6 +53,8 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
         thread.join(5)
     # After the finally, not in it: a failure in the with-body is reported as itself, never as this.
     assert not thread.is_alive(), "the one-shot server's thread outlived it"
+    if failed:
+        raise failed[0]
 
 
 def test_a_server_no_client_reaches_stops_at_once() -> None:
@@ -55,6 +63,17 @@ def test_a_server_no_client_reaches_stops_at_once() -> None:
     with one_shot_server(lambda _conn: None):
         pass
     assert time.monotonic() - started < 2
+
+
+def test_a_failure_in_the_servers_own_code_fails_the_test_and_releases_its_waiters() -> None:
+    """An assert in *serve* is not lost in the thread: whoever waits on the event is released, and the with raises."""
+
+    def serve(_conn: socket.socket) -> None:
+        raise AssertionError("the client sent the wrong thing")
+
+    with pytest.raises(AssertionError, match="wrong thing"), one_shot_server(serve) as (port, done):
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
+        assert done.wait(5)
 
 
 def wyoming_event(kind: str, data: dict | None = None) -> bytes:
@@ -344,3 +363,79 @@ def test_an_http_call_refuses_a_url_that_is_not_http(tmp_path) -> None:
     secret.write_text("{}")
     with pytest.raises(ClientError, match="not an http"):
         client._http_call("GET", secret.as_uri(), None, {}, 1)
+
+
+@contextmanager
+def http_server(handle: Callable[[object], None]) -> Iterator[tuple[str, list]]:
+    """An HTTP server on loopback whose GET/POST/DELETE all go to *handle*; also the requests it saw (path, headers)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    seen: list = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_: object) -> None:
+            pass
+
+        def answer(self) -> None:
+            seen.append((self.path, dict(self.headers)))
+            handle(self)
+
+        do_GET = do_POST = do_DELETE = answer  # noqa: N815
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", seen
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(5)
+
+
+def _redirect_to(where: Callable[[object], str]) -> Callable[[object], None]:
+    def handle(req) -> None:  # noqa: ANN001
+        if req.path.startswith("/moved"):
+            body = b'{"ok": true}'
+            req.send_response(200)
+            req.send_header("Content-Length", str(len(body)))
+            req.end_headers()
+            req.wfile.write(body)
+            return
+        req.send_response(302)
+        req.send_header("Location", where(req))
+        req.send_header("Content-Length", "0")
+        req.end_headers()
+
+    return handle
+
+
+def test_an_http_call_never_follows_a_redirect_to_another_host_with_its_headers() -> None:
+    """127.0.0.1 redirects to localhost, the same server under another host name: refused before it is asked, so
+    the Authorization header goes nowhere but the host it was meant for."""
+    port: list[int] = []
+    with http_server(_redirect_to(lambda req: f"http://localhost:{port[0]}/moved")) as (url, seen):
+        port.append(int(url.rsplit(":", 1)[1]))
+        with pytest.raises(ClientError, match="redirected to .* another host"):
+            client._http_call("GET", f"{url}/clones/v", None, {"Authorization": "Bearer secret"}, 5)
+    assert [path for path, _ in seen] == ["/clones/v"]
+
+
+def test_an_http_call_follows_a_redirect_on_the_same_host() -> None:
+    with http_server(_redirect_to(lambda req: "/moved")) as (url, seen):
+        assert client._http_call("GET", f"{url}/clones/v", None, {}, 5) == {"ok": True}
+    assert [path for path, _ in seen] == ["/clones/v", "/moved"]
+
+
+def test_an_http_call_refuses_a_reply_larger_than_any_it_expects(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "MAX_REPLY_BYTES", 1000)
+
+    def flood(req) -> None:  # noqa: ANN001
+        body = b'{"pad": "' + b"x" * 5000 + b'"}'
+        req.send_response(200)
+        req.send_header("Content-Length", str(len(body)))
+        req.end_headers()
+        req.wfile.write(body)
+
+    with http_server(flood) as (url, _), pytest.raises(ClientError, match="more than"):
+        client._http_call("DELETE", f"{url}/clones/v", None, {}, 5)
