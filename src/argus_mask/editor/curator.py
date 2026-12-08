@@ -10,6 +10,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
+from http.client import HTTPException
 from typing import Any
 from urllib import error, parse, request
 
@@ -202,8 +203,8 @@ class CuratorClient:
         except error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:300]
             raise CuratorError(f"curator {method} {path}: {exc.code} {detail}") from exc
-        except OSError as exc:
-            raise CuratorError(f"curator is unreachable at {self.url}: {exc}") from exc
+        except (OSError, HTTPException) as exc:  # HTTPException: a reply cut short or malformed (IncompleteRead, ...)
+            raise CuratorError(f"curator is unreachable at {self.url}: {type(exc).__name__}: {exc}") from exc
 
 
 def _object(payload: bytes, what: str) -> dict:

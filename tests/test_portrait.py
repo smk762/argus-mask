@@ -551,6 +551,34 @@ def test_the_uploaded_portraits_are_taken_off_curator_again() -> None:
     assert _ask(Opener(select={"rows": rows}, delete=403), "c1")[0].keep_reason == ""
 
 
+def test_a_reply_cut_short_is_curators_error_and_the_clean_up_still_runs() -> None:
+    """A transport failure that is no OSError (http.client's IncompleteRead) is a CuratorError: the delete that
+    hits it costs the clean-up, never the check, and every delete after it is still asked."""
+    from http.client import IncompleteRead
+
+    from argus_mask.editor.curator import CuratorError
+
+    class CutShort(Opener):
+        """Replies to *cut* (a method) break partway through their body."""
+
+        def __init__(self, cut: str, **replies: object) -> None:
+            super().__init__(**replies)
+            self.cut = cut
+
+        def __call__(self, req, timeout: float):  # noqa: ANN001, ANN204
+            reply = super().__call__(req, timeout)
+            if req.method == self.cut:
+                reply.read = lambda *_: (_ for _ in ()).throw(IncompleteRead(b"{", 10))
+            return reply
+
+    rows = [{"rel_path": "c1.png", "keep_reason": "face-source:yaw"}]
+    deleting = CutShort("DELETE", select={"rows": rows})
+    assert _ask(deleting, "c1")[0].keep_reason == "face-source:yaw"  # the scan's DELETE broke: the check stands
+    assert ("DELETE", "/scan/s1") in [(m, p) for m, p, _ in deleting.asked]
+    with pytest.raises(CuratorError, match="IncompleteRead"):
+        CuratorClient("http://c", opener=CutShort("POST")).age(b"png")
+
+
 def test_a_portrait_curator_did_not_list_is_taken_off_it_too() -> None:
     """Curator's rows name only some of what was uploaded: the rest are deleted by the names they were uploaded
     under, or they would stay on curator once the scan is gone."""
