@@ -194,3 +194,32 @@ def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
     assert report_from({**raw, "threshold": 0.25}, 0.25).threshold == 0.25
     with pytest.raises(TurnsError, match="threshold 0.18"):
         report_from({**raw, "threshold": 0.18}, 0.25)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"limits": None},
+        {"limits": [30, 20]},
+        {"limits": {"yaw": 30, "roll": 5}},
+        {"limits": {"yaw": "far"}},
+        {"poses": [{"label": "left", "yaw": 30}]},
+        {"poses": [None]},
+    ],
+    ids=[
+        "no-limits",
+        "limits-a-list",
+        "unknown-limit",
+        "limit-not-a-number",
+        "pose-missing-a-field",
+        "pose-not-an-object",
+    ],
+)
+def test_turns_output_that_does_not_hold_up_is_refused_in_the_jobs_words(bad: dict) -> None:
+    """Malformed limits or poses are a TurnsError that says what to fix, never a raw KeyError or TypeError."""
+    raw = {"threshold": 0.25, "poses": [], "limits": {}, **bad}
+    with pytest.raises(TurnsError, match="measure_turns.py"):
+        report_from(raw, 0.25)
+    missing = {"threshold": 0.25, "poses": []}
+    with pytest.raises(TurnsError, match="measure_turns.py"):
+        report_from(missing, 0.25)

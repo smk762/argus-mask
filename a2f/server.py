@@ -197,13 +197,39 @@ def health_body(
 # ---- first start: the model and its engine ------------------------------------------------
 
 
+# Model files come from Hugging Face, which hands each download on to its own CDN (cdn-lfs.huggingface.co, *.hf.co).
+MODEL_HOSTS = ("huggingface.co", "hf.co")
+
+
+def _model_url(url: str) -> None:
+    """Refuse anything but https to Hugging Face and its CDN: urllib also opens file:, ftp: and data:, and goes
+    wherever a redirect tells it."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not any(host == h or host.endswith("." + h) for h in MODEL_HOSTS):
+        raise ValueError(
+            f"{url!r} is not https on huggingface.co or its CDN: model files come only from there. If Hugging Face "
+            "moved its downloads, add the new host to MODEL_HOSTS"
+        )
+
+
+class _ModelRedirects(urllib.request.HTTPRedirectHandler):
+    """Every redirect checked as the first URL was, before it is followed."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
+        _model_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_MODEL_OPENER = urllib.request.build_opener(_ModelRedirects)
+
+
 def _download(url: str, dest: Path, progress) -> None:  # noqa: ANN001
     """Fetch *url* to *dest* through a ``.part`` file, so a killed download is never mistaken for a model."""
-    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
-        raise ValueError(f"{url!r} is not an http(s) URL: model files come from huggingface.co")
+    _model_url(url)
     part = dest.with_name(dest.name + ".part")
-    request = urllib.request.Request(url, headers={"User-Agent": "argus-mask-a2f"})  # noqa: S310 - https, fixed host
-    with urllib.request.urlopen(request, timeout=60) as reply, part.open("wb") as out:  # noqa: S310
+    request = urllib.request.Request(url, headers={"User-Agent": "argus-mask-a2f"})  # noqa: S310 - checked above
+    with _MODEL_OPENER.open(request, timeout=60) as reply, part.open("wb") as out:
         total = int(reply.headers.get("Content-Length") or 0)
         done = 0
         while True:

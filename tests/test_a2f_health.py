@@ -214,11 +214,11 @@ async def test_a_client_that_stops_reading_is_dropped_not_taken_for_the_model(mo
 
 
 def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
-    """urllib also opens file:: a model URL that is not http(s) is refused before anything is read or written."""
+    """urllib also opens file:: a model URL that is not https is refused before anything is read or written."""
     import pytest  # noqa: PLC0415
 
     secret = tmp_path / "secret"
     secret.write_bytes(b"not a model")
-    with pytest.raises(ValueError, match="not an http"):
+    with pytest.raises(ValueError, match="not https on huggingface.co"):
         server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secret"]

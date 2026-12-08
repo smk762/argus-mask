@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import os
 import shutil
 import time
 from collections.abc import AsyncIterator
@@ -54,9 +55,39 @@ echo "$name: $HEADS/$name/$name.zip"
 HANGS = r"""
 echo "loading LAM" > "$WORK/$name.log"
 while [ ! -e "$FAKE/killed-$LAM_CONTAINER" ]; do sleep 0.02; done
-rmdir "$FAKE/lock"
+if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi  # as SCRIPT: never the lock another run holds
 echo "$name: LAM failed, see $WORK/$name.log"; exit 1
 """
+RELEASE = 'if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi'  # what a body that exits early runs, as SCRIPT's end does
+
+
+def test_a_stand_in_that_fails_early_never_releases_a_lock_another_run_holds(tmp_path: Path) -> None:
+    """The overlap check is only as good as the stand-ins: one that exits early (HANGS) while another run holds the
+    lock records the overlap and leaves that run's lock, so later overlaps are still seen."""
+    import subprocess  # noqa: PLC0415
+
+    fake, work, heads = tmp_path / "fake", tmp_path / "work", tmp_path / "heads"
+    fake.mkdir()
+    (fake / "lock").mkdir()  # another run holds it
+    (fake / "killed-lam-1").touch()  # and this one's container is already killed: HANGS exits at once
+    portrait = tmp_path / "c1.png"
+    portrait.write_bytes(b"png")
+    script = tmp_path / "make_heads.sh"
+    script.write_text(SCRIPT.replace("BODY", HANGS))
+    env = {"PATH": os.environ["PATH"], "FAKE": str(fake), "WORK": str(work), "HEADS": str(heads)}
+    ran = subprocess.run(  # noqa: S603
+        ["bash", str(script), f"c1={portrait}"],  # noqa: S607
+        env={**env, "LAM_CONTAINER": "lam-1"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert ran.returncode == 1 and "LAM failed" in ran.stdout
+    assert (fake / "lock").is_dir(), "the stand-in released a lock another run holds"
+    assert (fake / "overlaps").read_text().split() == ["overlap"]
+
+
 DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >> "$FAKE/docker"
 case "$1" in
@@ -496,7 +527,7 @@ async def test_only_the_latest_heads_are_kept(rig: Rig) -> None:
 async def test_the_pipelines_own_refusal_is_a_refusal_with_its_reason(rig: Rig) -> None:
     """make_head.py's preflight refusing (not FLAME 2023 Open): the build is refused, never merely failed."""
     why = "model_zoo/x/flame2023.pkl is not FLAME 2023 Open (sha256 0123456789ab…): mount flame2023_Open.pkl over it"
-    rig.script(f'echo "{why}" > "$WORK/$name.log"\nrmdir "$FAKE/lock"\necho "$name: LAM failed"; exit 1\n')
+    rig.script(f'echo "{why}" > "$WORK/$name.log"\n{RELEASE}\necho "$name: LAM failed"; exit 1\n')
     rig.candidate()
     job, found = await build(rig)
     assert (job.state, found.standing) == ("failed", "refused")

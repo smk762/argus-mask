@@ -39,6 +39,7 @@ SITE = "https://static.makehumancommunity.org"
 INDEX = f"{SITE}/assets/downloadassets.html"
 # Where pack zips may come from. The editor checks the same list before it downloads anything.
 HOSTS = ("files.makehumancommunity.org", "files2.makehumancommunity.org")
+ALLOWED = (urllib.parse.urlsplit(SITE).hostname, *HOSTS)  # every request, and every redirect, goes only to these
 AGENT = "argus-mask asset catalogue (+https://github.com/smk762/argus-mask)"
 _PACK_LINK = re.compile(r'href="/assets/assetpacks/([a-z0-9_]+)\.html"')
 _ZIP = re.compile(r'href="(https://[^"]+\.zip)"')
@@ -55,9 +56,25 @@ STATED = {"faceunits01": "CC0", "visemes01": "CC0", "visemes02": "CC0"}
 
 
 def _http_only(url: str) -> None:
-    """Refuse anything but http(s): urllib also opens file:, ftp: and data:."""
-    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
-        raise ValueError(f"{url!r} is not an http(s) URL: catalogue pages and assets are fetched over http(s)")
+    """Refuse anything but https to the community's own hosts (its pages, and the zip mirrors in HOSTS): urllib also
+    opens file:, ftp: and data:, and goes wherever it is told."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname not in ALLOWED:
+        raise ValueError(
+            f"{url!r} is not https on {', '.join(ALLOWED)}: catalogue pages and assets come only from there. A page "
+            "or mirror that moved elsewhere needs SITE or HOSTS changed here, reviewed"
+        )
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Every redirect checked as the first URL was: urllib's own follows to any host, over http or ftp too."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
+        _http_only(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects)
 
 
 def fetch(url: str, tries: int = 4) -> bytes:
@@ -65,9 +82,9 @@ def fetch(url: str, tries: int = 4) -> bytes:
     _http_only(url)
     for attempt in range(tries):
         time.sleep(PAUSE_S)  # one page at a time, politely
-        req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https, fixed hosts
+        req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https, fixed hosts, checked
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
+            with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
                 return reply.read()
         except (urllib.error.URLError, OSError):
             if attempt == tries - 1:
@@ -80,7 +97,7 @@ def head_size(url: str) -> int | None:
     _http_only(url)
     req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": AGENT})  # noqa: S310
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
+        with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
             size = reply.headers.get("Content-Length")
             return int(size) if size and size.isdigit() else None
     except (urllib.error.URLError, OSError):
@@ -90,9 +107,9 @@ def head_size(url: str) -> int | None:
 def sha256_of(url: str) -> tuple[str, int]:
     _http_only(url)
     digest, size = hashlib.sha256(), 0
-    req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - http(s) only, checked above
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - https to ALLOWED, checked above
     # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as reply:  # noqa: S310 - http(s) only, checked above
+    with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310 - https to ALLOWED, checked above
         while chunk := reply.read(1 << 20):
             digest.update(chunk)
             size += len(chunk)
