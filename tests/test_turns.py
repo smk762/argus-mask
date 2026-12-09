@@ -205,6 +205,11 @@ def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
         {"limits": {"yaw": "far"}},
         {"poses": [{"label": "left", "yaw": 30}]},
         {"poses": [None]},
+        {"poses": [{"label": "left", "yaw": 30, "pitch": 0, "gap": float("nan"), "region": "temple"}]},
+        {"poses": [{"label": "left", "yaw": "inf", "pitch": 0, "gap": 0.1, "region": "temple"}]},
+        {"poses": [{"label": "up", "yaw": 0, "pitch": "-inf", "gap": 0.1, "region": "hairline"}]},
+        {"limits": {"yaw": float("nan")}},
+        {"limits": {"jaw": float("inf")}},
     ],
     ids=[
         "no-limits",
@@ -213,6 +218,11 @@ def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
         "limit-not-a-number",
         "pose-missing-a-field",
         "pose-not-an-object",
+        "gap-nan",  # never >= the threshold: it would pass the pose
+        "yaw-inf",
+        "pitch-minus-inf",
+        "limit-nan",
+        "limit-inf",
     ],
 )
 def test_turns_output_that_does_not_hold_up_is_refused_in_the_jobs_words(bad: dict) -> None:
