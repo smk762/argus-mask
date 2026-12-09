@@ -474,17 +474,31 @@ CLONE_TIMEOUT_S = 300.0  # a cold model loads before it clones
 MAX_REPLY_BYTES = 4 << 20  # a clone or a delete answers with a little JSON; more than this is not that contract
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _effective_port(parts: urllib.parse.SplitResult) -> int | None:
+    """The port *parts* reaches (its scheme's default when none is written), or None when it is not a port."""
+    try:
+        return parts.port or _DEFAULT_PORTS.get(parts.scheme)
+    except ValueError:
+        return None
+
+
 class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow a redirect only to http(s) on the host asked: urllib's own follows to any host and scheme it opens
-    (ftp: too), carrying the caller's headers, and any credential in them, along."""
+    """Follow a redirect only to http(s) on the host and port asked: urllib's own follows to any host and scheme it
+    opens (ftp: too), carrying the caller's headers, and any credential in them, along. Another port on the same
+    host is another service, so it is refused too; the one move between ports is plain http's default to https's."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
         asked, told = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
         downgraded = asked.scheme == "https" and told.scheme != "https"  # a bearer would cross in cleartext
-        if told.scheme not in ("http", "https") or told.hostname != asked.hostname or downgraded:
+        ports = (_effective_port(asked), _effective_port(told))
+        same_port = ports[0] is not None and (ports[0] == ports[1] or ports == (80, 443))
+        if told.scheme not in ("http", "https") or told.hostname != asked.hostname or downgraded or not same_port:
             raise ClientError(
-                f"the TTS service at {req.full_url} redirected to {newurl}, another host or scheme, which is not "
-                "followed: give the TTS service's own address"
+                f"the TTS service at {req.full_url} redirected to {newurl}, another host, port or scheme, which is "
+                "not followed: give the TTS service's own address"
             )
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
