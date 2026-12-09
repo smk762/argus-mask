@@ -143,6 +143,15 @@ def install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     return note
 
 
+class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect to https only: a release asset answers with one (GitHub's go to its asset store)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201 - urllib's signature
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise urllib.error.HTTPError(newurl, code, f"redirect to {newurl} refused: https only", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
     """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
     redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
@@ -154,6 +163,7 @@ def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.Opene
         urllib.request.UnknownHandler(),
         urllib.request.HTTPSHandler(),
         urllib.request.HTTPDefaultErrorHandler(),
+        _HttpsRedirects(),
         urllib.request.HTTPErrorProcessor(),
         *handlers,
     ):
@@ -186,7 +196,7 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
                         digest.update(block)
                         out.write(block)
             except urllib.error.HTTPError as exc:
-                raise FetchError(f"{url}: HTTP {exc.code}") from exc
+                raise FetchError(f"{url}: HTTP {exc.code} {exc.reason}") from exc
             except (urllib.error.URLError, OSError) as exc:
                 raise FetchError(f"{url}: {exc}") from exc
             out.flush()
