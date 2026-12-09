@@ -209,6 +209,26 @@ def test_an_error_status_whose_body_breaks_is_still_a_refusal() -> None:
     assert refused.value.status == 500
 
 
+def test_an_error_reply_is_read_no_further_than_its_detail_needs() -> None:
+    """A refusal that promises a body far larger than any detail: only the detail's bytes are read, so the client
+    neither buffers it nor waits on the rest (here held back until the call is over)."""
+    release = threading.Event()
+
+    def serve(conn: socket.socket) -> None:
+        conn.recv(65536)
+        conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1000000000\r\n\r\n" + b"x" * 600)
+        release.wait(5)
+
+    with one_shot_server(serve) as (port, _):
+        try:
+            with pytest.raises(client.ServiceRefused) as refused:
+                client._http_call("DELETE", f"http://127.0.0.1:{port}/clones/v", None, {}, 2)
+        finally:
+            release.set()
+    assert refused.value.status == 500
+    assert str(refused.value).endswith("x" * 500)
+
+
 def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed() -> None:
     closed = threading.Event()
 

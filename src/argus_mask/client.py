@@ -518,7 +518,7 @@ def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout
                 "check that the address is the TTS service's"
             )
     except urllib.error.HTTPError as exc:
-        detail = exc.read()[:500].decode("utf-8", "replace")
+        detail = exc.read(500).decode("utf-8", "replace")  # bounded: a refusal's body is a line, never the reply
         try:
             parsed = json.loads(detail)
             detail = str(parsed.get("error") or parsed.get("detail") or detail) if isinstance(parsed, dict) else detail
