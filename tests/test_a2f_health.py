@@ -220,5 +220,5 @@ def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
     secret = tmp_path / "secret"
     secret.write_bytes(b"not a model")
     with pytest.raises(ValueError, match="not https on huggingface.co"):
-        server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None)
+        server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None, (1, "0" * 64))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secret"]
