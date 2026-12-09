@@ -43,7 +43,7 @@ MODEL_SUFFIX = {"gltf": ".glb", "lam-splat": ".zip"}
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _SHAPE = re.compile(r"^[a-zA-Z]{3,32}$")  # an ARKit blendshape name; the server checks it against the 52
 EXPRESSIONS = "expressions.json"
-# Held across a read, change and replace of expressions.json; the editor's Expressions takes the same lock.
+# Held across a read, change and replace of expressions.json; the editor takes the same lock (editor/rest_sets.py).
 EXPRESSIONS_LOCK = ".expressions.lock"
 
 
