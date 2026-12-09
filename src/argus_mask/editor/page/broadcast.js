@@ -418,7 +418,20 @@ $('push').addEventListener('submit', (e) => {
   start(() => json(`/broadcast/push?face=${encodeURIComponent(face)}&seed=${Number($('push-seed').value) || 0}&name=${encodeURIComponent(file.name)}${also}`,
     { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: file }));
 });
-for (const b of ['stop', 'push-stop']) $(b).onclick = () => job && json(`/broadcast/${job.id}/stop`, { method: 'POST' }).catch(() => {});
+// A Stop that did not take says so in the log: the broadcast may still be speaking, and Stop stays on to try again.
+async function stopJob() {
+  if (!job) return;
+  const { id } = job;
+  try {
+    await json(`/broadcast/${id}/stop`, { method: 'POST' });
+  } catch (err) {
+    if (job?.id !== id) return;   // another broadcast since: this one's failure is not news about it
+    const text = `Stop did not take (${err.message}): the broadcast may still be playing. Press Stop again, or check the screens.`;
+    job = { ...job, events: [...(job.events || []), { at: 0, kind: 'error', text }] };
+    renderJob();
+  }
+}
+for (const b of ['stop', 'push-stop']) $(b).onclick = stopJob;
 for (const b of document.querySelectorAll('.tabs button')) {
   b.onclick = () => {
     for (const x of document.querySelectorAll('.tabs button')) x.classList.toggle('on', x === b);
