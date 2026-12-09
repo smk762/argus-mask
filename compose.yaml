@@ -41,6 +41,8 @@ services:
       # keeps it out of the environment.
       ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
+      # Hosts that may be sent a token over plain http (argus-cortex): the broker's, if it has no https address.
+      ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}
     volumes:
       - ${ASSETS_DIR:-./assets}:/assets:ro
       # The suite file, /etc/argus/suite.env: settings every Argus service on this host shares (the broker URL

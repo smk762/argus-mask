@@ -2,6 +2,11 @@
 
 Upload → scan → ``POST /scan/{id}/select`` with ``face_source``. Each image left out names which check failed
 (``face-source:<check>``). Mask maps those reasons onto the portrait step's checks; it does not re-implement them.
+
+Curator requires a service token on every write route (cortex ADR-0012): the client sends the suite-wide
+``ARGUS_CURATOR_API_TOKEN`` (the environment, then the suite file) through argus-cortex's ``peers.peer_auth_headers``,
+which keeps it back over plain http to a host that is neither loopback nor in ``ARGUS_PLAIN_HTTP_KEY_HOSTS``. A
+redirect is followed only to the same host, and never from https to http, so the token goes nowhere else.
 """
 
 from __future__ import annotations
@@ -9,22 +14,42 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http.client import HTTPException
 from typing import Any
 from urllib import error, parse, request
 
 import structlog
+from argus_cortex.peers import PLAIN_HTTP_KEY_HOSTS_VAR, peer_auth_headers, peer_token, peer_token_env
 
-from argus_mask.web import OPENER
+from argus_mask.web import http_opener
 
 log = structlog.get_logger(__name__)
 
 DELETE_BATCH = 200  # curator's own cap on one delete
+TOKEN_VAR = peer_token_env("curator")  # ARGUS_CURATOR_API_TOKEN: curator's server checks it, mask sends it
 
 
 class CuratorError(Exception):
     """Curator could not run face_source, with the reason."""
+
+
+class _SameHostRedirects(request.HTTPRedirectHandler):
+    """Follow a redirect only to http(s) on the host asked, and never from https to http: urllib's own carries the
+    request's headers, the curator token among them, to wherever the redirect points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
+        asked, told = parse.urlsplit(req.full_url), parse.urlsplit(newurl)
+        downgraded = asked.scheme == "https" and told.scheme != "https"
+        if told.scheme not in ("http", "https") or told.hostname != asked.hostname or downgraded:
+            raise CuratorError(
+                f"curator at {req.full_url} redirected to {newurl}, another host or scheme, which is not followed: "
+                "set ARGUS_MASK_CURATOR_URL to curator's own address"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = http_opener(_SameHostRedirects())
 
 
 @dataclass(frozen=True)
@@ -51,7 +76,12 @@ class CuratorClient:
 
     url: str
     timeout: float = 120.0
-    opener: Any = OPENER.open  # noqa: ANN401 - an http(s)-only urllib opener, or a test double
+    opener: Any = _OPENER.open  # noqa: ANN401 - an http(s)-only, same-host urllib opener, or a test double
+    _auth: dict[str, str] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        # Read once, as the client is made: the header, or {} when no token is set or it would go out in cleartext.
+        self._auth = peer_auth_headers("curator", self.url)
 
     def age(self, image: bytes) -> AgeReading:
         """Apparent age of the primary face in *image* (``POST /faces``, memory only)."""
@@ -198,16 +228,31 @@ class CuratorClient:
             url,
             data=body,
             method=method,
-            headers={"Content-Type": content_type},
+            headers={"Content-Type": content_type, **self._auth},
         )
         try:
             with self.opener(req, timeout=self.timeout) as reply:
                 return reply.read()
         except error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:300]
-            raise CuratorError(f"curator {method} {path}: {exc.code} {detail}") from exc
+            raise CuratorError(f"curator {method} {path}: {exc.code} {detail}{self._why(exc.code)}") from exc
         except (OSError, HTTPException) as exc:  # HTTPException: a reply cut short or malformed (IncompleteRead, ...)
             raise CuratorError(f"curator is unreachable at {self.url}: {type(exc).__name__}: {exc}") from exc
+
+    def _why(self, code: int) -> str:
+        """What to do about a 401 or 503 from curator's token check: name the variable, never the value."""
+        if code == 401:
+            if self._auth:
+                return f" ({TOKEN_VAR} was refused: set it to the token curator has)"
+            if peer_token("curator"):
+                return (
+                    f" ({TOKEN_VAR} was not sent: {self.url} is plain http to a host that is neither loopback nor in "
+                    f"{PLAIN_HTTP_KEY_HOSTS_VAR}; use https, or list the host there)"
+                )
+            return f" ({TOKEN_VAR} is not set: set it to the token curator has, in the environment or the suite file)"
+        if code == 503 and not self._auth:
+            return f" (a curator with no {TOKEN_VAR} of its own refuses every write unless it binds loopback)"
+        return ""
 
 
 def _object(payload: bytes, what: str) -> dict:

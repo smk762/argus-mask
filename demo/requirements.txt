@@ -7,14 +7,14 @@ annotated-types==0.8.0 \
     --hash=sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
     # via pydantic
-argus-cortex==0.19.0 \
-    --hash=sha256:0e37c8b38a2a26a78cb106f1fa1519f5ca992a2a409780cb17b83f2ef3dae8d7 \
-    --hash=sha256:6b847ec57cb21361b455463d7d732acdef0511f1c8ee82930f0c3d52cae4bbcb
-    # via -r /tmp/claude-1000/-home-smk-argus-mask/47f8c22d-044b-4a2a-aee7-f255fe99f7ea/scratchpad/demo-req.in
+argus-cortex==0.20.0 \
+    --hash=sha256:525a9e134ee6cc57b0317ccdbf93327ed333c8bc1e22ee56f96cb7d5d428fe09 \
+    --hash=sha256:6168e13946567f39f87894ddf0c5b9ba23fdf125a9d0539b29150bb645cb0a08
+    # via -r demo-req.in
 markdown-it-py==4.2.0 \
     --hash=sha256:04a21681d6fbb623de53f6f364d352309d4094dd4194040a10fd51833e418d49 \
     --hash=sha256:9f7ebbcd14fe59494226453aed97c1070d83f8d24b6fc3a3bcf9a38092641c4a
-    # via -r /tmp/claude-1000/-home-smk-argus-mask/47f8c22d-044b-4a2a-aee7-f255fe99f7ea/scratchpad/demo-req.in
+    # via -r demo-req.in
 mdurl==0.1.2 \
     --hash=sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8 \
     --hash=sha256:bb413d29f5eea38f31dd4754dd7377d4465116fb207585f97bf925588687c1ba

@@ -156,7 +156,8 @@ def test_the_broker_and_a_peer_are_read_from_the_suite_file_and_the_environment_
 
 
 def test_a_broker_token_line_the_suite_file_skips_refuses_startup(monkeypatch, tmp_path) -> None:
-    """Cortex skips a line with no closing quote and warns: mask would run tokenless. It refuses, naming the line."""
+    """Cortex warns about a line with no closing quote and sets the token to its text, quote included: mask would
+    send the wrong token. It refuses, naming the line."""
     from argus_mask.config import ConfigError
 
     suite = tmp_path / "suite.env"

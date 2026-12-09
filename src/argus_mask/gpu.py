@@ -107,14 +107,15 @@ def live_coordinator() -> Any:  # noqa: ANN401
     url = env("ARGUS_GPU_BROKER_URL") or None
     if (env("ARGUS_GPU_COORDINATOR").lower() or ("broker" if url else "none")) != "broker":
         return NullCoordinator()
-    if not env("ARGUS_GPU_BROKER_TOKEN") and (where := _skipped_suite_line("ARGUS_GPU_BROKER_TOKEN")):
-        # Cortex skips a line it cannot parse with only a warning: mask would run with no broker credential and
-        # learn it at the first lease. Refused here, where the operator is looking.
+    if settings.source("ARGUS_GPU_BROKER_TOKEN") != "env" and (where := _skipped_suite_line("ARGUS_GPU_BROKER_TOKEN")):
+        # Cortex only warns about a line it cannot parse, and sets the name to the line's whole value text, quotes
+        # included: mask would send the broker a token that is not the one meant and learn it at the first lease.
+        # Refused here, where the operator is looking.
         from argus_mask.config import ConfigError  # noqa: PLC0415
 
         raise ConfigError(
             f"ARGUS_GPU_BROKER_TOKEN is set at {where} but that line does not parse (an unclosed quote?), so the "
-            "broker would be asked with no token: fix the line, or set ARGUS_GPU_BROKER_TOKEN in the environment"
+            "broker would not be sent the token meant: fix the line, or set ARGUS_GPU_BROKER_TOKEN in the environment"
         )
     # find_tenant_manifest is only on newer cortex; import it only on the broker path.
     from argus_cortex.gpu import find_tenant_manifest  # noqa: PLC0415

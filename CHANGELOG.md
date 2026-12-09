@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Curator's service token (argus-cortex 0.20, cortex ADR-0012).** argus-curator now requires a bearer on every
+  write route (curator#287), and every curator call mask makes is one (`POST /upload`, `/scan/folder`,
+  `/scan/{id}/select`, `/scan/{id}/delete`, `/faces`, `DELETE /scan/{id}`). The editor's `CuratorClient` sends the
+  suite-wide `ARGUS_CURATOR_API_TOKEN` (environment, then the suite file) through cortex's
+  `peers.peer_auth_headers`, to curator and nothing else. It is kept back over plain http to a host that is neither
+  loopback nor in `ARGUS_PLAIN_HTTP_KEY_HOSTS`, and curator's redirects are followed only to the same host and never
+  from https to http. A `401` or `503` names the variable and whether it was refused, withheld or unset, never the
+  value. **Migration:** set `ARGUS_CURATOR_API_TOKEN` for the editor (ideally in the suite file, which curator reads
+  too), or the portrait and age checks come back `not_checked` from a curator that is not on loopback.
 - **`ARGUS_MASK_TTS_CLONE_TOKEN`**: argus-mask's token for a TTS service's clone routes. argus-echo is closing
   `POST /clone-voice` and `DELETE /clones/<id>` to anything but a named consumer's token
   (`ECHO_CLONE_TOKENS=argus-mask:<token>`, argus-echo#121); the Voices page and `consent revoke` now send this one
@@ -16,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ARGUS_PLAIN_HTTP_KEY_HOSTS`, nor along a redirect from https to http. A `401` from the service names the
   variable to set. **Migration:** once the engines require a token, set it for the editor (and for whoever runs
   `consent revoke`), or making a voice fails and a revocation cannot delete the person's voices from the service.
+
+### Changed
+
+- **argus-cortex pin is now `>=0.20.0,<0.21`** (and `demo/requirements.txt` with it). Two of cortex's changes reach
+  mask: the GPU broker's token is no longer sent over plain http to a host that is neither loopback nor in
+  `ARGUS_PLAIN_HTTP_KEY_HOSTS` (compose now passes that variable to `mask`), and a suite-file line that does not
+  parse now sets its name to the line's text instead of nothing, so mask's refusal of an unparseable
+  `ARGUS_GPU_BROKER_TOKEN` line checks where the value came from rather than whether it is empty. The clone token's
+  plain-http rule is cortex's `net.plaintext_credential_host` now, not a local copy.
 
 ### Fixed
 

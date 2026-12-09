@@ -500,7 +500,9 @@ def test_which_hosts_would_get_the_token_in_cleartext(
     monkeypatch: pytest.MonkeyPatch, url: str, allowed: str, refused: str | None
 ) -> None:
     monkeypatch.setenv(client.PLAIN_HTTP_KEY_HOSTS_VAR, allowed)
-    assert client._plaintext_host(url) == refused
+    from argus_cortex.net import plaintext_credential_host  # noqa: PLC0415
+
+    assert plaintext_credential_host(url) == refused  # the rule _clone_auth applies
 
 
 def test_the_clone_token_never_goes_to_a_plain_http_host_nobody_allowed(monkeypatch: pytest.MonkeyPatch) -> None:

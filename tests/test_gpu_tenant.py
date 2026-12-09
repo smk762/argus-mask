@@ -153,7 +153,7 @@ def broker(monkeypatch):
 
 
 def test_the_server_registers_at_startup_and_signs_off(broker, monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("ARGUS_GPU_BROKER_URL", "http://broker.invalid:8120")
+    monkeypatch.setenv("ARGUS_GPU_BROKER_URL", "https://broker.invalid:8120")  # cortex sends no token over plain http
     monkeypatch.setenv("ARGUS_GPU_BROKER_TOKEN", "caller-secret")
     with TestClient(create_app(Settings(assets_dir=tmp_path))):
         end = time.monotonic() + 5
