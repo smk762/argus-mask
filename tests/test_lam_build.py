@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import os
 import shutil
+import subprocess
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -38,11 +39,11 @@ pair=$1; name=${pair%%=*}; img=${pair#*=}
 mkdir -p "$WORK" "$HEADS/$name"
 echo "$img|${FIT_SHAPE:-}|$LAM_CONTAINER" >> "$FAKE/runs"
 if [ -e "$FAKE/leased" ]; then echo held >> "$FAKE/lease"; else echo free >> "$FAKE/lease"; fi
-took=; if mkdir "$FAKE/lock" 2>/dev/null; then took=1; else echo overlap >> "$FAKE/overlaps"; fi
+# Released on any way out, a failed command under set -e too; never the lock another run holds.
+if mkdir "$FAKE/lock" 2>/dev/null; then trap 'rmdir "$FAKE/lock"' EXIT; else echo overlap >> "$FAKE/overlaps"; fi
 cp "$img" "$WORK/$name.png"
 checked="FLAME core: argus-mask's; FLAME model: 2023 Open; painted texture: grey"
 BODY
-if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi  # never the lock another run holds
 """
 BUILDS = r"""
 printf '%s\n' "$checked" "DONE (519, 512, 512, 3) peak VRAM GB 8.68" "EXPORTED /work/out-$name/oac" > "$WORK/$name.log"
@@ -51,21 +52,24 @@ mkdir -p "$WORK/out-$name/likeness"
 for picture in ${PICTURES-portrait render}; do printf '\x89PNG\r\n\x1a\n%s' "$picture" > "$WORK/out-$name/likeness/$picture.png"; done
 echo "$name: $HEADS/$name/$name.zip"
 """
-# LAM loading until its container is killed; then, as the real script, no EXPORTED in the log: status 1.
+# LAM loading until its container is killed; then, as the real script, no EXPORTED in the log: status 1. Never
+# killed within HANG_S seconds (the code under test lost its docker kill): status 3, so the test fails, not hangs.
 HANGS = r"""
 echo "loading LAM" > "$WORK/$name.log"
-while [ ! -e "$FAKE/killed-$LAM_CONTAINER" ]; do sleep 0.02; done
-if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi  # as SCRIPT: never the lock another run holds
+while [ ! -e "$FAKE/killed-$LAM_CONTAINER" ]; do
+  if [ "$SECONDS" -ge "${HANG_S:-60}" ]; then
+    echo "$name: container $LAM_CONTAINER was never killed in ${HANG_S:-60} s: check the build's docker kill" >&2
+    exit 3
+  fi
+  sleep 0.02
+done
 echo "$name: LAM failed, see $WORK/$name.log"; exit 1
 """
-RELEASE = 'if [ -n "$took" ]; then rmdir "$FAKE/lock"; fi'  # what a body that exits early runs, as SCRIPT's end does
 
 
 def test_a_stand_in_that_fails_early_never_releases_a_lock_another_run_holds(tmp_path: Path) -> None:
     """The overlap check is only as good as the stand-ins: one that exits early (HANGS) while another run holds the
     lock records the overlap and leaves that run's lock, so later overlaps are still seen."""
-    import subprocess  # noqa: PLC0415
-
     fake, work, heads = tmp_path / "fake", tmp_path / "work", tmp_path / "heads"
     fake.mkdir()
     (fake / "lock").mkdir()  # another run holds it
@@ -86,6 +90,44 @@ def test_a_stand_in_that_fails_early_never_releases_a_lock_another_run_holds(tmp
     assert ran.returncode == 1 and "LAM failed" in ran.stdout
     assert (fake / "lock").is_dir(), "the stand-in released a lock another run holds"
     assert (fake / "overlaps").read_text().split() == ["overlap"]
+
+
+def _stand_in(tmp_path: Path, body: str, **env: str) -> subprocess.CompletedProcess:
+    """Run SCRIPT with *body* once, as a build would, for portrait c1 in container lam-1."""
+    fake = tmp_path / "fake"
+    fake.mkdir(exist_ok=True)
+    portrait = tmp_path / "c1.png"
+    portrait.write_bytes(b"png")
+    script = tmp_path / "make_heads.sh"
+    script.write_text(SCRIPT.replace("BODY", body))
+    dirs = {"FAKE": str(fake), "WORK": str(tmp_path / "work"), "HEADS": str(tmp_path / "heads")}
+    return subprocess.run(  # noqa: S603
+        ["bash", str(script), f"c1={portrait}"],  # noqa: S607
+        env={"PATH": os.environ["PATH"], "LAM_CONTAINER": "lam-1", **dirs, **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+def test_a_stand_in_that_fails_under_set_e_still_releases_its_lock(tmp_path: Path) -> None:
+    """A command failing in the body (a cp, a redirect) ends the script at once: its lock must not be left behind,
+    or every later run in the same fake reads as an overlap."""
+    ran = _stand_in(tmp_path, 'cp "$FAKE/missing.zip" "$HEADS/$name/$name.zip"\n')
+    assert ran.returncode != 0
+    assert not (tmp_path / "fake" / "lock").exists(), "a failed stand-in left its lock: later runs read as overlaps"
+    assert _stand_in(tmp_path, "true\n").returncode == 0
+    assert not (tmp_path / "fake" / "overlaps").exists()
+
+
+def test_a_stand_in_whose_container_is_never_killed_fails_rather_than_hangs(tmp_path: Path) -> None:
+    """HANGS waits for its container's kill; a build that never sends it must fail the test, not stall the run."""
+    started = time.monotonic()
+    ran = _stand_in(tmp_path, HANGS, HANG_S="1")
+    assert ran.returncode == 3 and "was never killed" in ran.stderr, (ran.returncode, ran.stderr)
+    assert time.monotonic() - started < 20
+    assert not (tmp_path / "fake" / "lock").exists()
 
 
 DOCKER = r"""#!/usr/bin/env bash
@@ -527,7 +569,7 @@ async def test_only_the_latest_heads_are_kept(rig: Rig) -> None:
 async def test_the_pipelines_own_refusal_is_a_refusal_with_its_reason(rig: Rig) -> None:
     """make_head.py's preflight refusing (not FLAME 2023 Open): the build is refused, never merely failed."""
     why = "model_zoo/x/flame2023.pkl is not FLAME 2023 Open (sha256 0123456789ab…): mount flame2023_Open.pkl over it"
-    rig.script(f'echo "{why}" > "$WORK/$name.log"\n{RELEASE}\necho "$name: LAM failed"; exit 1\n')
+    rig.script(f'echo "{why}" > "$WORK/$name.log"\necho "$name: LAM failed"; exit 1\n')
     rig.candidate()
     job, found = await build(rig)
     assert (job.state, found.standing) == ("failed", "refused")
