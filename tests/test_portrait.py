@@ -579,6 +579,26 @@ def test_a_reply_cut_short_is_curators_error_and_the_clean_up_still_runs() -> No
         CuratorClient("http://c", opener=CutShort("POST")).age(b"png")
 
 
+@pytest.mark.parametrize("fails", ["upload", "folder"], ids=["upload", "scan"])
+def test_portraits_left_on_curator_when_no_scan_ran_are_named_in_the_error(fails: str) -> None:
+    """Curator deletes only by scan: with no scan, nothing can take the portraits off it. The error the step keeps in
+    its record says which folder they are in, so they can still be removed."""
+    import json
+
+    from argus_mask.editor.curator import CuratorError
+
+    opener = Opener(**{fails: 500})
+    with pytest.raises(CuratorError, match="500") as caught:
+        _ask(opener, "c1", folder="mask-guided/guide")
+    asked = [p for _, p, _ in opener.asked]
+    folder = json.loads(opener.asked[1][2])["path"] if fails == "folder" else None
+    assert "left on curator in 'mask-guided/guide/" in str(caught.value)
+    assert "delete that folder" in str(caught.value)
+    if folder is not None:
+        assert repr(folder) in str(caught.value)
+    assert not any(p.endswith("/delete") for p in asked)  # no scan to delete by
+
+
 def test_a_portrait_curator_did_not_list_is_taken_off_it_too() -> None:
     """Curator's rows name only some of what was uploaded: the rest are deleted by the names they were uploaded
     under, or they would stay on curator once the scan is gone."""
