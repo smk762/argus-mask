@@ -46,6 +46,22 @@ def _stages(dockerfile: str) -> list[str]:
     return re.split(r"(?im)^[ \t]*FROM[ \t]+", dockerfile)[1:]
 
 
+def _bind_mounts(stage: str) -> list[dict[str, str]]:
+    """The options of each bind mount in *stage*. A ``--mount`` with no ``type`` is a bind (BuildKit's default), and
+    one with no ``from`` mounts the build context, so a mount is a bind unless it names another type."""
+    mounts = [dict(kv.split("=", 1) for kv in m.split(",") if "=" in kv) for m in re.findall(r"--mount=(\S+)", stage)]
+    return [m for m in mounts if m.get("type", "bind") == "bind"]
+
+
+def test_a_mount_that_names_no_type_is_checked_as_a_bind() -> None:
+    """``--mount=target=/src`` binds the whole context (.git and all): the gate must see it, not only type=bind."""
+    stage = "RUN --mount=target=/src cp -r /src /app\nRUN --mount=type=cache,target=/root/.cache true\n"
+    assert _bind_mounts(stage) == [{"target": "/src"}]
+    assert _bind_mounts("RUN --mount=type=bind,from=build,source=/dist,target=/dist true") == [
+        {"type": "bind", "from": "build", "source": "/dist", "target": "/dist"}
+    ]
+
+
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     """hatch-vcs needs .git to build, so it is in the context: only the build stage may copy the context in."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
@@ -61,11 +77,7 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     sources = [re.search(r"--from=(\S+)", line).group(1) for line in copies]
     assert all(f == "build" or "@sha256:" in f for f in sources), sources
     # Every bind mount is the build stage's /dist, read by its options, not a substring: the wheel, and only it.
-    binds = [
-        dict(kv.split("=", 1) for kv in m.split(",") if "=" in kv)
-        for m in re.findall(r"--mount=(\S+)", runtime)
-        if "type=bind" in m.split(",")
-    ]
+    binds = _bind_mounts(runtime)
     assert binds and all(b.get("from") == "build" and b.get("source") == "/dist" for b in binds), binds
     build = [st for st in stages if re.match(r"\S+\s+AS\s+build\b", st, re.I)]
     assert len(build) == 1 and build[0] is not runtime, "no single stage named build"

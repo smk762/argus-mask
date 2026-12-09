@@ -222,7 +222,7 @@ def drive(
     cfg = _settings()
     try:
         mono, rate = read_wav(audio)
-        driver = build_driver(driver_name or cfg.driver, a2f_url=cfg.a2f_url)
+        driver = build_driver(driver_name or cfg.driver, a2f_url=cfg.a2f_url, a2f_token=cfg.a2f_token)
     except (AudioError, OSError, ValueError) as exc:
         raise _fail(str(exc)) from exc
 

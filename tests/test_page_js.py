@@ -1588,3 +1588,31 @@ await showScene(async () => {{ throw new Error('gone'); }});
 console.log(JSON.stringify(warned[0]));
 """)
     assert "%c" not in out[0] and out[1:] == ["%c%s evil", "gone"]
+
+
+def test_a_stop_that_fails_says_so_and_leaves_stop_on() -> None:
+    """A Stop the editor did not take is an error in the log, not silence: the broadcast may still be speaking, so
+    Stop stays usable to try again and Send stays off."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+let job = {{ id: 'j', kind: 'say', face: 'f', summary: 's', state: 'running', events: [] }};
+const asked = [];
+const json = async (url) => {{ asked.push(url); throw new Error('the editor does not answer'); }};
+{_function(source, "function renderJob(")}
+{_function(source, "async function stopJob(")}
+renderJob();
+await stopJob();
+console.log(JSON.stringify({{ asked, state: job.state, buttons: ['send', 'stop'].map((b) => $(b).disabled),
+  said: job.events.filter((e) => e.kind === 'error').map((e) => e.text) }}));
+""")
+    assert out == {
+        "asked": ["/broadcast/j/stop"],
+        "state": "running",
+        "buttons": [True, False],
+        "said": [
+            "Stop did not take (the editor does not answer): the broadcast may still be playing. Press Stop again, "
+            "or check the screens."
+        ],
+    }

@@ -556,6 +556,41 @@ def test_a_redirect_from_https_to_http_is_never_followed() -> None:
     assert handler.redirect_request(asked, None, 302, "Found", {}, "https://tts.example/moved") is not None
 
 
+@pytest.mark.parametrize(
+    ("asked_url", "newurl"),
+    [
+        ("https://tts.example:8443/clones/v", "https://tts.example:9000/clones/v"),
+        ("https://tts.example/clones/v", "https://tts.example:8443/clones/v"),
+        ("http://tts.example:8141/clones/v", "http://tts.example/clones/v"),
+        ("http://tts.example:8141/clones/v", "https://tts.example/clones/v"),
+    ],
+)
+def test_a_redirect_to_another_port_on_the_same_host_is_never_followed(asked_url: str, newurl: str) -> None:
+    """Another port is another service on that machine: the bearer must not reach it."""
+    import urllib.request
+
+    handler = client._SameHostRedirects()
+    asked = urllib.request.Request(asked_url, headers={"Authorization": "Bearer secret"})
+    with pytest.raises(ClientError, match="another host, port or scheme"):
+        handler.redirect_request(asked, None, 302, "Found", {}, newurl)
+
+
+@pytest.mark.parametrize(
+    ("asked_url", "newurl"),
+    [
+        ("https://tts.example:8443/clones/v", "https://tts.example:8443/moved"),
+        ("https://tts.example/clones/v", "https://tts.example:443/moved"),
+        ("http://tts.example/clones/v", "https://tts.example/clones/v"),
+    ],
+)
+def test_a_redirect_on_the_same_port_or_up_to_https_is_followed(asked_url: str, newurl: str) -> None:
+    import urllib.request
+
+    handler = client._SameHostRedirects()
+    asked = urllib.request.Request(asked_url)
+    assert handler.redirect_request(asked, None, 302, "Found", {}, newurl) is not None
+
+
 @pytest.mark.parametrize("voice_id", ["", "   ", ".", ".."])
 def test_a_blank_voice_id_never_reaches_the_clone_collection(monkeypatch: pytest.MonkeyPatch, voice_id: str) -> None:
     """``DELETE …/clones/`` would address every stored clone, not one."""

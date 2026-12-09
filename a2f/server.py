@@ -19,7 +19,8 @@ loaded and is reset between streams. Nothing here imports CUDA.
 
 Config (environment): ``A2F_MODEL`` (mark | claire | james), ``A2F_GPU_SOLVER`` (0 | 1),
 ``A2F_PORT`` (8110), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
-rate the worker is warmed for, 30). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
+rate the worker is warmed for, 30), ``A2F_TOKEN`` (unset: no token; set: ``WS /drive`` needs
+``Authorization: Bearer <token>``, mask's ``ARGUS_MASK_A2F_TOKEN``). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
 ``ARGUS_BUILD`` (the image's build id) and ``A2F_VERSION`` (the argus-mask version it was built from).
 
 SPDX-License-Identifier: MIT
@@ -30,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -173,6 +175,9 @@ class Config:
         self.host = os.environ.get("A2F_HOST", "0.0.0.0").strip() or "0.0.0.0"  # noqa: S104 - a container
         self.fps = env_int("A2F_FPS", 30, 1, MAX_FPS)
         self.data = Path(os.environ.get("A2F_DATA", "/data"))
+        # A shared secret for WS /drive. Unset, anything that reaches the port may drive the GPU (publish it on
+        # loopback); set, a client must send it, so the port can be published to the broker's network.
+        self.token = os.environ.get("A2F_TOKEN", "").strip()
         self.worker = os.environ.get("A2F_WORKER", "a2f-worker")
         self.trtexec = os.environ.get("A2F_TRTEXEC", "trtexec")
         self.trt_version = os.environ.get("A2F_TRT_VERSION", "unknown")
@@ -586,6 +591,14 @@ class Server:
         # Refusing every Origin keeps a web page from driving the GPU through a visitor's browser.
         if request.headers.get("Origin"):
             return reply(403, "Forbidden", {"error": "browsers may not open this socket"})
+        if self.config.token:
+            sent = request.headers.get("Authorization", "").encode()
+            if not hmac.compare_digest(sent, f"Bearer {self.config.token}".encode()):
+                return reply(
+                    401,
+                    "Unauthorized",
+                    {"error": "this server needs its token: set ARGUS_MASK_A2F_TOKEN to the server's A2F_TOKEN"},
+                )
         return None
 
     async def drive(self, ws: ServerConnection) -> None:
