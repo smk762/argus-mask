@@ -47,7 +47,7 @@ class Driver(Protocol):
     async def open(self, fps: int) -> DriverSession: ...
 
 
-def build_driver(name: str, *, a2f_url: str = "") -> Driver:
+def build_driver(name: str, *, a2f_url: str = "", a2f_token: str = "") -> Driver:
     """A driver by name, one of :data:`DRIVERS`."""
     key = (name or "energy").strip().lower()
     if key == "energy":
@@ -57,5 +57,5 @@ def build_driver(name: str, *, a2f_url: str = "") -> Driver:
     if key == "a2f":
         from argus_mask.drivers.a2f import A2FDriver  # noqa: PLC0415
 
-        return A2FDriver(a2f_url)
+        return A2FDriver(a2f_url, a2f_token)
     raise ValueError(f"unknown driver {name!r}; choose from: {', '.join(DRIVERS)}")

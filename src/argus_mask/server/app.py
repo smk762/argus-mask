@@ -337,7 +337,7 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
     serves (``gpu-tenant.yaml``, at startup rather than at the first stream).
     """
     cfg = settings or Settings.from_env()
-    driver = driver or build_driver(cfg.driver, a2f_url=cfg.a2f_url)
+    driver = driver or build_driver(cfg.driver, a2f_url=cfg.a2f_url, a2f_token=cfg.a2f_token)
     gpu = gpu if gpu is not None else live_coordinator()
     store = FaceStore(cfg.assets_dir)
     plates = PlateStore(cfg.assets_dir)

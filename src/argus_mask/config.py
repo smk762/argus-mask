@@ -81,6 +81,8 @@ class Settings:
     assets_dir: Path = Path("assets")
     driver: str = "energy"
     a2f_url: str = ""
+    # The a2f server's A2F_TOKEN, sent on its WS /drive; empty sends none. Out of repr: it is a secret.
+    a2f_token: str = field(default="", repr=False)
     tts_url: str = ""
     tts_voice: str = ""
     # More TTS services whose voices the editor offers beside tts_url's (the default one).
@@ -124,6 +126,7 @@ class Settings:
             assets_dir=Path(_env("ASSETS_DIR", "assets")),
             driver=_env("DRIVER", "energy").lower() or "energy",
             a2f_url=_env("A2F_URL"),
+            a2f_token=_env("A2F_TOKEN"),
             tts_url=_tts_url(),
             tts_voice=_env("TTS_VOICE"),
             tts_services=_tts_services(),

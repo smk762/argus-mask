@@ -29,6 +29,7 @@ services:
       ARGUS_PEER: mask  # the argus.peer label, for /health: a process cannot read its own labels
       ARGUS_MASK_DRIVER: ${DRIVER:-energy}
       ARGUS_MASK_A2F_URL: ${A2F_URL:-}
+      ARGUS_MASK_A2F_TOKEN: ${A2F_TOKEN:-}
       ARGUS_MASK_FPS: ${FPS:-30}
       ARGUS_MASK_CORS_ORIGINS: ${CORS_ORIGINS:-}
       ARGUS_MASK_TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
@@ -67,7 +68,7 @@ services:
       # it (the a2f resident in gpu-tenant.yaml), publish it on an address the broker can reach.
       # The a2f server has no auth: anyone who reaches the port can run inference on the GPU. Beyond loopback, bind
       # it to an interface only the broker's host can reach (a private or VPN address, never 0.0.0.0) or firewall
-      # the port to that host.
+      # the port to that host, and set A2F_TOKEN in .env so a client must send it.
       - "${A2F_PUBLISH:-127.0.0.1:8110}:8110"
     # A suite peer like mask: argus-iris's node agent lists it in the suite directory by these labels, and reads
     # its /health (argus-cortex's ServiceHealth, with the server's own ready/reason/busy beside it).
@@ -80,6 +81,7 @@ services:
       ARGUS_PEER: a2f  # the argus.peer label, for /health: a process cannot read its own labels
       A2F_MODEL: ${A2F_MODEL:-james}
       A2F_GPU_SOLVER: ${A2F_GPU_SOLVER:-0}
+      A2F_TOKEN: ${A2F_TOKEN:-}
     volumes:
       # The downloaded model and the TensorRT engine built for this host's card.
       - a2f-data:/data

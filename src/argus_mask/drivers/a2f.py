@@ -151,8 +151,9 @@ class A2FSession:
 class A2FDriver:
     name = "a2f"
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, token: str = "") -> None:
         self.url = url.strip()
+        self._token = token.strip()  # the server's A2F_TOKEN, sent on WS /drive; empty sends none
         self.model: str | None = None
 
     def _health(self) -> str | None:
@@ -185,7 +186,10 @@ class A2FDriver:
         except ImportError as exc:
             raise DriverError("the a2f driver needs websockets: install argus-mask[a2f]") from exc
         try:
-            ws = await websockets.connect(_ws_url(self.url), open_timeout=OPEN_TIMEOUT_S, max_size=2**22, proxy=None)
+            auth = {"Authorization": f"Bearer {self._token}"} if self._token else None
+            ws = await websockets.connect(
+                _ws_url(self.url), open_timeout=OPEN_TIMEOUT_S, max_size=2**22, proxy=None, additional_headers=auth
+            )
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
             raise DriverError(f"the Audio2Face server at {self.url} does not answer: {exc}") from exc
         try:
