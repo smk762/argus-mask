@@ -67,3 +67,28 @@ def test_a_weight_that_is_not_a_number_is_a_driver_error(weight: object) -> None
     with pytest.raises(DriverError, match="not a number"):
         session._frame({"i": 0, "weights": [0.1, weight]})
     assert session._frame({"i": 0, "weights": [0.25, 1]})[:2].tolist() == [0.25, 1.0]
+
+
+@pytest.mark.parametrize(("token", "sent"), [("s3cret", {"Authorization": "Bearer s3cret"}), ("", None)])
+def test_the_driver_sends_the_servers_token(monkeypatch: pytest.MonkeyPatch, token: str, sent: object) -> None:
+    seen: dict = {}
+
+    async def connect(*_args: object, **kwargs: object) -> FakeSocket:
+        seen.update(kwargs)
+        return FakeSocket(ConnectionResetError("reset by peer"))
+
+    monkeypatch.setattr(websockets, "connect", connect)
+    with pytest.raises(DriverError):
+        asyncio.run(A2FDriver("http://127.0.0.1:9", token).open(30))
+    assert seen["additional_headers"] == sent
+
+
+def test_the_token_comes_from_the_environment_and_stays_out_of_repr(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus_mask.config import Settings  # noqa: PLC0415
+    from argus_mask.drivers import build_driver  # noqa: PLC0415
+
+    monkeypatch.setenv("ARGUS_MASK_A2F_TOKEN", "s3cret")
+    cfg = Settings.from_env()
+    assert cfg.a2f_token == "s3cret"
+    assert "s3cret" not in repr(cfg)
+    assert build_driver("a2f", a2f_url="http://127.0.0.1:9", a2f_token=cfg.a2f_token)._token == "s3cret"

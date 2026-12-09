@@ -90,3 +90,23 @@ def test_the_lease_adr_names_the_topologies_where_the_broker_reaches_a2f() -> No
     assert "`A2F_PUBLISH`" in adr and "never `0.0.0.0`" in adr
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     assert '"${A2F_PUBLISH:-127.0.0.1:8110}:8110"' in compose  # the knob the ADR names is the one compose has
+
+
+def test_with_a2f_token_set_the_drive_socket_needs_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A2F_TOKEN is the access control the Origin check is not: a client without it never reaches the GPU."""
+    spec = importlib.util.spec_from_file_location("a2f_server_token", ROOT / "a2f" / "server.py")
+    assert spec is not None and spec.loader is not None
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    from websockets.datastructures import Headers
+    from websockets.http11 import Request
+
+    monkeypatch.setenv("A2F_TOKEN", "s3cret")
+    a2f = server.Server(server.Config())
+    for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": "s3cret"}):
+        refused = a2f.process_request(None, Request("/drive", Headers(headers)))
+        assert refused is not None and refused.status_code == 401, headers
+        assert b"ARGUS_MASK_A2F_TOKEN" in refused.body
+    assert a2f.process_request(None, Request("/drive", Headers({"Authorization": "Bearer s3cret"}))) is None
+    health = a2f.process_request(None, Request("/health", Headers({})))
+    assert health is not None and health.status_code == 200  # argus-iris reads it with no token

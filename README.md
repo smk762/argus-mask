@@ -310,6 +310,7 @@ Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For
 | `ARGUS_MASK_ASSETS_DIR` | `assets` | Root of the faces |
 | `ARGUS_MASK_DRIVER` | `energy` | `energy` or `a2f` |
 | `ARGUS_MASK_A2F_URL` | empty | The Audio2Face server, for the `a2f` driver |
+| `ARGUS_MASK_A2F_TOKEN` | empty | The Audio2Face server's `A2F_TOKEN`, sent on its `WS /drive`; empty sends none |
 | `ARGUS_MASK_TTS_URL` | empty | The TTS stream endpoint, used by `say`, the editor and the server's `POST /speak`. Unset, the suite's XTTS engine if `ARGUS_XTTS_URL` names one (its `/synthesise/stream`); `off` for none |
 | `ARGUS_MASK_TTS_SERVICES` | empty | More TTS services the Broadcast page offers voices from, beside `ARGUS_MASK_TTS_URL`'s: comma-separated, each written as `ARGUS_MASK_TTS_URL` is. The suite's XTTS (`ARGUS_XTTS_URL`) is added on its own when set |
 | `ARGUS_MASK_TTS_VOICE` | empty | The TTS voice `say` and `/speak` ask for: a stored clone's name, a speaker number, or `speaker:<name>` |
