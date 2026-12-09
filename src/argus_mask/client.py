@@ -17,7 +17,6 @@ import asyncio
 import base64
 import contextlib
 import http.client
-import ipaddress
 import json
 import re
 import secrets
@@ -525,34 +524,6 @@ CLONE_TOKEN_VAR = "ARGUS_MASK_TTS_CLONE_TOKEN"
 PLAIN_HTTP_KEY_HOSTS_VAR = "ARGUS_PLAIN_HTTP_KEY_HOSTS"  # argus-cortex's, suite-wide
 
 
-def _plaintext_host(url: str) -> str | None:
-    """``host:port`` when *url* is plain http to a host neither loopback nor in ``ARGUS_PLAIN_HTTP_KEY_HOSTS``
-    (comma-separated ``host`` or ``host:port``), else None. argus-cortex's rule (``net.plaintext_credential_host``,
-    which the 0.19 line pinned here does not have yet): a credential sent there crosses the network in cleartext.
-    Nothing is resolved; the host is judged as written."""
-    from argus_cortex import settings  # noqa: PLC0415
-
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme.lower() != "http":
-        return None
-    host = (parts.hostname or "").lower().rstrip(".")
-    try:
-        port = parts.port or 80
-    except ValueError:
-        return host or "?"
-    try:
-        if host == "localhost" or ipaddress.ip_address(host).is_loopback:
-            return None
-    except ValueError:
-        pass
-    for entry in (settings.get(PLAIN_HTTP_KEY_HOSTS_VAR) or "").split(","):
-        allowed = entry.strip().lower().rstrip(".")
-        allowed_host, _, allowed_port = allowed.rpartition(":") if allowed.count(":") == 1 else (allowed, "", "")
-        if allowed_host == host and (not allowed_port or allowed_port == str(port)):
-            return None
-    return f"{host}:{port}"
-
-
 def _clone_auth(base: str) -> dict[str, str]:
     """The bearer header for a TTS service's clone routes: ``ARGUS_MASK_TTS_CLONE_TOKEN`` (the environment, or the
     suite file), or nothing when it is unset.
@@ -561,11 +532,12 @@ def _clone_auth(base: str) -> dict[str, str]:
     ``ECHO_CLONE_TOKENS``, ``argus-mask:<token>``). The token never goes over plain http to a host nobody allowed:
     that is a :class:`ClientError` before anything is sent."""
     from argus_cortex import settings  # noqa: PLC0415
+    from argus_cortex.net import plaintext_credential_host  # noqa: PLC0415
 
     token = (settings.get(CLONE_TOKEN_VAR) or "").strip()
     if not token:
         return {}
-    refused = _plaintext_host(base)
+    refused = plaintext_credential_host(base)
     if refused is not None:
         raise ClientError(
             f"{CLONE_TOKEN_VAR} is not sent to {refused} over plain http: give the TTS service an https:// address, "

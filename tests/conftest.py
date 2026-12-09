@@ -19,5 +19,8 @@ def _gpu_broker_unset(monkeypatch):
         "ARGUS_PEER",
         "ARGUS_BUILD",
         *SUITE_PEERS,
+        # Peer service tokens (cortex ADR-0012) and the plain-http allow-list: a shell may export them too.
+        *(name.replace("_URL", "_API_TOKEN") for name in SUITE_PEERS),
+        "ARGUS_PLAIN_HTTP_KEY_HOSTS",
     ):
         monkeypatch.delenv(name, raising=False)
