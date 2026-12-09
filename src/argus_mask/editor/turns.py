@@ -327,6 +327,15 @@ def _degrees(limit: float | None) -> str:
     return "none" if limit is None else f"{limit:g}°"
 
 
+def _measured(value: float | str) -> float:
+    """A pose's number as measured, refused unless finite: a NaN gap is never at or past the threshold, so it would
+    pass the pose. A bad type is the TypeError :func:`report_from` puts in its own words."""
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"a pose measured {value!r}, not a finite number")
+    return number
+
+
 def report_from(raw: dict, threshold: float) -> TurnReport:
     """measure_turns.py's output as a report judged at *threshold*, the one it was asked to use. A script that says
     it measured at another, or does not say, is refused: its limits and the hairline advisory would answer a question
@@ -348,9 +357,9 @@ def report_from(raw: dict, threshold: float) -> TurnReport:
             scores=tuple(
                 PoseScore(
                     label=p["label"],
-                    yaw=float(p["yaw"]),
-                    pitch=float(p["pitch"]),
-                    gap=float(p["gap"]),
+                    yaw=_measured(p["yaw"]),
+                    pitch=_measured(p["pitch"]),
+                    gap=_measured(p["gap"]),
                     region=str(p["region"]),
                 )
                 for p in raw.get("poses") or []
