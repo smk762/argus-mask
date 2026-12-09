@@ -892,6 +892,34 @@ def test_holding_a_file_never_overwrites_what_is_already_at_the_backup_name(tmp_
     assert os.path.samefile(path, before) is links
 
 
+def test_a_copy_that_cannot_open_its_source_leaves_what_is_at_the_backup_name(tmp_path: Path, monkeypatch) -> None:
+    """The copy fallback fails before it makes anything: what is already at *before* is someone else's, kept."""
+    import errno
+
+    from argus_mask.editor import guided
+
+    path, before = tmp_path / "portrait.png", tmp_path / ".portrait.png.x.was"
+    before.write_bytes(b"an earlier build's held file")
+    monkeypatch.setattr(guided.os, "link", lambda *_: (_ for _ in ()).throw(OSError(errno.EXDEV, "cross-device")))
+    with pytest.raises(FileNotFoundError):
+        guided._hold(path, before)  # no source: the copy cannot start
+    assert before.read_bytes() == b"an earlier build's held file"
+
+
+def test_a_copy_that_fails_partway_leaves_nothing_at_the_backup_name(tmp_path: Path, monkeypatch) -> None:
+    import errno
+
+    from argus_mask.editor import guided
+
+    path, before = tmp_path / "portrait.png", tmp_path / ".portrait.png.x.was"
+    path.write_bytes(b"current")
+    monkeypatch.setattr(guided.os, "link", lambda *_: (_ for _ in ()).throw(OSError(errno.EXDEV, "cross-device")))
+    monkeypatch.setattr(guided.shutil, "copystat", lambda *_: (_ for _ in ()).throw(OSError(errno.EIO, "disk gone")))
+    with pytest.raises(OSError, match="disk gone"):
+        guided._hold(path, before)
+    assert not before.exists() and path.read_bytes() == b"current"
+
+
 def _crash_during_put(store: GuidedStore, second: StepResult, new: dict, *, after_record: bool) -> None:
     """Run the put in a child process that dies (no except, no finally) just before or just after its record goes in."""
     import multiprocessing
