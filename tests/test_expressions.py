@@ -93,6 +93,27 @@ def test_a_change_builds_on_the_file_even_when_its_stat_looks_unchanged(assets) 
     assert ex.choices() == {"face-b": "calm", "face-c": "bright"}, "the instance reads what it wrote"
 
 
+def test_a_change_waits_for_another_process_writing_the_file(assets) -> None:
+    """scripts/fetch_stock_head.py writes the file too: the editor's change waits for it and builds on what it wrote."""
+    import fcntl  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    path = assets / EXPRESSIONS_NAME
+    ex = Expressions(assets)
+    chooser = threading.Thread(target=ex.choose, args=("face-a", "calm"))
+    held = os.open(assets / ".expressions.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)  # the other writer, between its read and its replace
+        chooser.start()
+        chooser.join(0.5)
+        assert chooser.is_alive(), "the editor read and replaced the file while another writer held the lock"
+        path.write_text(json.dumps({"sets": {}, "faces": {"face-b": "bright"}}))  # the other writer's change
+    finally:
+        os.close(held)
+    chooser.join(5)
+    assert json.loads(path.read_text())["faces"] == {"face-a": "calm", "face-b": "bright"}
+
+
 def test_a_hand_edited_file_is_read_again_and_its_bad_entries_ignored(assets) -> None:
     ex = Expressions(assets)
     write(assets, {"sets": {"cheery": {"weights": {"mouthSmileLeft": 0.5}, "life": 1.2},

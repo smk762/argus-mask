@@ -15,14 +15,20 @@ says why.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
+import os
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 from argus_mask.arkit import ARKIT_52
 from argus_mask.models import RestSet, is_face_id
 
 EXPRESSIONS_NAME = "expressions.json"
+# Held across each read, change and replace of the file, by the editor and by scripts/fetch_stock_head.py.
+EXPRESSIONS_LOCK = ".expressions.lock"
 DEFAULT_SET = "warm"
 _SHAPES = frozenset(ARKIT_52)
 
@@ -192,6 +198,17 @@ class Expressions:
             return sets[override]
         return sets.get(self.choices(raw, sets).get(face_id, DEFAULT_SET), sets.get(DEFAULT_SET, BUILTIN["neutral"]))
 
+    @contextlib.contextmanager
+    def _locked(self) -> Iterator[None]:
+        """One read-modify-write at a time: this process's threads, and any other process writing the file."""
+        with self._lock:
+            fd = os.open(self.path.with_name(EXPRESSIONS_LOCK), os.O_RDWR | os.O_CREAT, 0o666)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                yield
+            finally:
+                os.close(fd)
+
     def _write(self, raw: dict) -> None:
         # What was read is empty only because the file could not be: writing it would wipe every set and choice.
         if self._broken:
@@ -208,7 +225,7 @@ class Expressions:
 
     def choose(self, face_id: str, name: str | None) -> None:
         """*face_id* shows the set *name*; None (or the default) clears its choice."""
-        with self._lock:
+        with self._locked():
             raw = self.raw(fresh=True)
             if name is not None and name not in self.sets(raw):
                 raise ExpressionError(f"no rest set {name!r}")
@@ -219,7 +236,7 @@ class Expressions:
 
     def define(self, rest: RestSet) -> None:
         """Add or replace a set (a built-in one too: the file's wins)."""
-        with self._lock:
+        with self._locked():
             raw = self.raw(fresh=True)
             sets = dict(raw["sets"])
             sets[rest.name] = {"weights": rest.weights, "life": rest.life}
@@ -227,7 +244,7 @@ class Expressions:
 
     def remove(self, name: str) -> bool:
         """Remove a set of the file's own (a built-in one comes back); faces that chose it go back to the default."""
-        with self._lock:
+        with self._locked():
             raw = self.raw(fresh=True)
             if name not in raw["sets"]:
                 return False
@@ -238,7 +255,7 @@ class Expressions:
 
     def repoint(self, old: str, new: str | None) -> None:
         """A face was renamed (*new*) or deleted (None): its choice follows it, or goes."""
-        with self._lock:
+        with self._locked():
             raw = self.raw(fresh=True)
             if old not in raw["faces"]:
                 return

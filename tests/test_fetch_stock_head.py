@@ -340,6 +340,35 @@ def test_a_lock_with_a_bad_rest_set_is_refused(tmp_path, monkeypatch, rest) -> N
         fetch_stock_head.read_lock("splat-test", locks)
 
 
+def test_a_rest_set_waits_for_the_editors_lock_and_loses_no_change_made_meanwhile(tmp_path) -> None:
+    """The editor writes expressions.json too: a set it adds while a fetch installs one must survive both writes."""
+    import fcntl  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    path = assets / "expressions.json"
+    path.write_text(json.dumps({"sets": {}, "faces": {}}))
+    mine = {"weights": {"mouthSmileLeft": 0.5}, "life": 1.0}
+    done: list[str] = []
+    installer = threading.Thread(target=lambda: done.append(fetch_stock_head.install_rest(assets, "splat-test", REST)))
+    held = os.open(assets / ".expressions.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)  # the editor, between its read and its replace
+        installer.start()
+        installer.join(0.5)
+        assert installer.is_alive(), "install_rest read and replaced the file while the editor held the lock"
+        path.write_text(json.dumps({"sets": {"mine": mine}, "faces": {}}))  # the editor's write
+    finally:
+        os.close(held)
+    installer.join(5)
+    assert done == ["rest set fit-splat-test chosen for splat-test"]
+    raw = json.loads(path.read_text())
+    assert raw["sets"] == {"mine": mine, "fit-splat-test": {"weights": REST["weights"], "life": 1.0}}
+    assert raw["faces"] == {"splat-test": "fit-splat-test"}
+
+
 def test_a_fetch_can_leave_the_rest_set_out(tmp_path, monkeypatch) -> None:
     """The demo's build fetches into its site, which no server reads: each clip carries its own rest set."""
     locks, _ = _splat_lock(tmp_path, monkeypatch, rest=REST)
