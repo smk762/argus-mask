@@ -554,3 +554,11 @@ def test_a_redirect_from_https_to_http_is_never_followed() -> None:
     with pytest.raises(ClientError, match="redirected to"):
         handler.redirect_request(asked, None, 302, "Found", {}, "http://tts.example/clones/v")
     assert handler.redirect_request(asked, None, 302, "Found", {}, "https://tts.example/moved") is not None
+
+
+@pytest.mark.parametrize("voice_id", ["", "   ", ".", ".."])
+def test_a_blank_voice_id_never_reaches_the_clone_collection(monkeypatch: pytest.MonkeyPatch, voice_id: str) -> None:
+    """``DELETE …/clones/`` would address every stored clone, not one."""
+    with http_server(_json_ok) as (url, seen), pytest.raises(ClientError, match="no voice to delete"):
+        client.delete_voice(f"{url}/synthesise/stream", voice_id)
+    assert seen == []
