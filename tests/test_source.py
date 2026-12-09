@@ -577,19 +577,20 @@ def _literal(node) -> str | None:  # noqa: ANN001 - an ast node
 def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
     """Every module name *tree* imports, relative ones resolved against *package*, dynamic ones by the arguments that
     name what they load; ``<dynamic>`` for a dynamic import whose name is not a literal (which could be anything).
-    ``import_module``'s anchor package only resolves a relative name: it is not itself imported."""
+    ``import_module``'s anchor package only resolves a relative name: it is not itself imported. Importing a module
+    by name imports each package above it first, so ``import a.b.c`` imports ``a``, ``a.b`` and ``a.b.c``."""
     import ast
     import importlib.util
 
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            imported |= {name.name for name in node.names}
+            imported |= {p for name in node.names for p in _with_parents(name.name)}
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ""
             if node.level:
                 base = importlib.util.resolve_name("." * node.level + base, package)
-            imported |= {base} | {f"{base}.{name.name}" for name in node.names}
+            imported |= _with_parents(base) | {f"{base}.{name.name}" for name in node.names}
         elif isinstance(node, ast.Call):
             func = node.func
             name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
@@ -602,8 +603,23 @@ def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
                     anchor = _argument(node, 1, "package") if name == "import_module" else None
                     anchor_name = package if anchor is None else _literal(anchor)
                     word = None if anchor_name is None else importlib.util.resolve_name(word, anchor_name)
-                imported.add("<dynamic>" if word is None else word.removesuffix(".py").replace("/", "."))
+                if word is None:
+                    imported.add("<dynamic>")
+                elif name in _BY_MODULE_NAME:
+                    imported |= _with_parents(word)
+                else:
+                    imported.add(word.removesuffix(".py").replace("/", "."))
     return imported
+
+
+# The dynamic imports that load a module by its dotted name, and so each package above it too.
+_BY_MODULE_NAME = {"import_module", "__import__", "run_module"}
+
+
+def _with_parents(module: str) -> set[str]:
+    """*module* and each package above it: ``a.b.c`` is ``a``, ``a.b`` and ``a.b.c``."""
+    parts = module.split(".")
+    return {".".join(parts[:i]) for i in range(1, len(parts) + 1)}
 
 
 def _walk_leases(start: str, src: Path) -> tuple[set[str], dict[str, set[str]]]:
@@ -650,11 +666,25 @@ def test_a_dynamic_import_is_named_by_its_module_argument_only() -> None:
     # A name that is not a literal could be anything, whatever literal sits beside it; the anchor is not an import.
     assert _imports(ast.parse("importlib.import_module(name, 'argus_mask')"), "argus_mask.editor") == {"<dynamic>"}
     assert _imports(ast.parse("import_module(name=n, package='argus_mask')"), "argus_mask.editor") == {"<dynamic>"}
-    assert _imports(ast.parse("import_module('.x', 'pkg')"), "argus_mask.editor") == {"pkg.x"}
+    assert _imports(ast.parse("import_module('.x', 'pkg')"), "argus_mask.editor") == {"pkg", "pkg.x"}
     assert _imports(ast.parse("import_module('.x', anchor)"), "argus_mask.editor") == {"<dynamic>"}
     assert _imports(ast.parse("import_module(*args)"), "argus_mask.editor") == {"<dynamic>"}
     loader = "spec_from_file_location('x', where)"
     assert _imports(ast.parse(loader), "argus_mask.editor") == {"x", "<dynamic>"}
+
+
+def test_an_import_names_each_package_it_runs_on_the_way() -> None:
+    """``import a.b.c`` runs ``a`` and ``a.b`` first, by any form of import: a lease package above a module is seen."""
+    import ast
+
+    package = "argus_mask.editor"
+    assert _imports(ast.parse("import a.b.c"), package) == {"a", "a.b", "a.b.c"}
+    assert _imports(ast.parse("from a.b import c"), package) == {"a", "a.b", "a.b.c"}
+    assert _imports(ast.parse("from ..x import y"), package) == {"argus_mask", "argus_mask.x", "argus_mask.x.y"}
+    assert _imports(ast.parse("importlib.import_module('a.b')"), package) == {"a", "a.b"}
+    assert _imports(ast.parse("__import__('a.b.c')"), package) == {"a", "a.b", "a.b.c"}
+    assert _leases(ast.parse("import argus_mask.lam.lease.part"), package)
+    assert _leases(ast.parse("importlib.import_module('argus_mask.lam.lease.part')"), package)
 
 
 def _leases(tree, package: str = "argus_mask.editor") -> set[str]:  # noqa: ANN001
