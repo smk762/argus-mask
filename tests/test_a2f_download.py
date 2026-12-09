@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import urllib.request
 from pathlib import Path
 
@@ -29,7 +31,7 @@ def test_a_redirect_off_hugging_face_or_off_https_is_refused(url: str, tmp_path:
     with pytest.raises(ValueError, match="not https on huggingface.co"):
         server._ModelRedirects().redirect_request(urllib.request.Request(MODEL), None, 302, "Found", {}, url)
     with pytest.raises(ValueError, match="not https on huggingface.co"):
-        server._download(url, tmp_path / "model.onnx", lambda *_: None)
+        server._download(url, tmp_path / "model.onnx", lambda *_: None, (1, "0" * 64))
     assert not list(tmp_path.iterdir())
     assert any(isinstance(h, server._ModelRedirects) for h in server._MODEL_OPENER.handlers)
 
@@ -52,3 +54,53 @@ def test_the_model_opener_opens_nothing_but_https(scheme: str, tmp_path: Path) -
     url = {"file": secret.as_uri(), "ftp": "ftp://127.0.0.1:9/model.onnx", "data": "data:,not-a-model"}[scheme]
     with pytest.raises(urllib.error.URLError, match="unknown url type"):
         server._MODEL_OPENER.open(url, timeout=1)
+
+
+class _Reply(io.BytesIO):
+    """What the model opener hands back: a body, and headers with no Content-Length (a close-delimited reply)."""
+
+    headers: dict[str, str] = {}  # noqa: RUF012
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, body: bytes) -> None:
+    monkeypatch.setattr(server._MODEL_OPENER, "open", lambda *_a, **_k: _Reply(body))
+
+
+BODY = b"model bytes " * 1000
+DIGEST = (len(BODY), hashlib.sha256(BODY).hexdigest())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        BODY[:-7],  # the connection closed early, and no Content-Length said how much was due
+        BODY[:-1] + b"!",  # the right size, the wrong bytes
+        BODY + b"more",  # longer than the pinned file
+    ],
+)
+def test_a_download_that_does_not_match_its_pinned_digest_is_never_installed(
+    body: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, body)
+    with pytest.raises(OSError, match="cut short or changed on the way"):
+        server._download(MODEL, tmp_path / "model.onnx", lambda *_: None, DIGEST)
+    assert not list(tmp_path.iterdir())  # neither the model nor its .part
+
+
+def test_a_download_that_matches_its_pinned_digest_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, BODY)
+    seen: list[tuple[int, int]] = []
+    server._download(MODEL, tmp_path / "model.onnx", lambda done, total: seen.append((done, total)), DIGEST)
+    assert (tmp_path / "model.onnx").read_bytes() == BODY
+    assert [p.name for p in tmp_path.iterdir()] == ["model.onnx"]
+    assert seen[-1] == (len(BODY), len(BODY))  # progress has a total even with no Content-Length
+
+
+def test_every_model_file_has_a_pinned_digest() -> None:
+    for model in server.MODELS:
+        assert set(server.MODEL_DIGESTS[model]) == set(server.MODEL_FILES), model
+        for size, sha256 in server.MODEL_DIGESTS[model].values():
+            assert size > 0
+            assert len(sha256) == 64 and int(sha256, 16) >= 0

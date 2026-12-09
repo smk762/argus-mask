@@ -127,7 +127,7 @@ The engine is built for one stream. The SDK's defaults build it for 128 at once,
 - **`server.py`** owns the network and never touches the GPU. If the worker dies, mid-stream or idle, the stream in progress gets an error and a new worker is loaded; `/health` is not ready for the second that takes.
 - **`check.py`** runs the protocol against a live server with real audio: `python a2f/check.py http://127.0.0.1:8110 speech.wav`. It needs the GPU, so it is run by hand and not in CI.
 - **Engines are named for the GPU and TensorRT version** they were built with (`network-b1-trt10.13.3.9-nvidia-geforce-rtx-3090.trt`), because an engine runs on nothing else. A new card or a new image builds a new one beside the old.
-- **Model revisions are pinned** in `server.py`, so a change to the upstream repositories cannot change what a deployment runs.
+- **Model revisions are pinned** in `server.py`, so a change to the upstream repositories cannot change what a deployment runs. So is each model file's size and sha256 (`MODEL_DIGESTS`): a download that is cut short or altered is deleted, never installed.
 
 ## Licences
 
