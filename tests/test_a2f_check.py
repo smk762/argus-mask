@@ -61,6 +61,44 @@ def test_get_reads_a_json_body() -> None:
         assert check.get(base + "/health") == (200, {"ready": True})
 
 
+@contextmanager
+def raw(reply: bytes) -> Iterator[str]:
+    """A TCP server that answers every connection with *reply*, then closes it."""
+    import socket  # noqa: PLC0415
+
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def serve_forever() -> None:
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            with conn:
+                conn.recv(65536)
+                conn.sendall(reply)
+
+    threading.Thread(target=serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    finally:
+        listener.close()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"SSH-2.0-OpenSSH_9.6\r\n",  # not HTTP on that port: BadStatusLine
+        b'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{"ready"',  # cut short: IncompleteRead
+    ],
+)
+def test_get_reports_a_reply_that_is_not_http_as_status_0(reply: bytes) -> None:
+    with raw(reply) as base:
+        status, body = check.get(base + "/health")
+    assert status == 0
+    assert "did not answer as HTTP" in body["error"]
+
+
 async def _drive(handler) -> tuple[Server, str]:  # noqa: ANN001
     port = free_port()
     server = await serve(handler, "127.0.0.1", port)

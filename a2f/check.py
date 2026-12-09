@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import array
 import asyncio
+import http.client
 import json
 import sys
 import time
@@ -56,6 +57,11 @@ def get(url: str) -> tuple[int, dict]:
         return exc.code, {}
     except OSError as exc:  # URLError, refused, timed out
         return 0, {"error": str(getattr(exc, "reason", exc))}
+    except http.client.HTTPException as exc:  # not HTTP on that port, or the reply was cut short
+        return 0, {
+            "error": f"{url} did not answer as HTTP ({type(exc).__name__}: {exc}): check the address is the "
+            "Audio2Face server's port and that the server is up"
+        }
     try:
         body = json.loads(raw)
     except ValueError:
