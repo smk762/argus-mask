@@ -604,6 +604,8 @@ def delete_voice(tts_url: str, voice_id: str) -> dict:
     base = http_base(tts_url)
     if base is None:
         raise ClientError("an HTTP TTS service with the /synthesise contract is needed")
+    if voice_id.strip() in ("", ".", ".."):  # "/clones/" (or a path that resolves to it) is every clone, not one
+        raise ClientError(f"no voice to delete ({voice_id!r}): give the stored voice's id")
     url = f"{base}/clones/{urllib.parse.quote(voice_id, safe='')}"
     return _clone_call("DELETE", url, None, {}, VOICES_TIMEOUT_S, base)
 
