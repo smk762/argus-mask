@@ -162,8 +162,11 @@ def calls(rig) -> list[dict]:
 
 
 def leftovers(assets: Path) -> list[str]:
-    """Half-made builds, exports or cache entries: dot-directories other than the preview area and its cache."""
-    found = [p.name for p in assets.iterdir() if p.name.startswith(".") and p.name != ".preview"]
+    """Half-made builds, exports or cache entries: dot-directories other than the preview area and its cache (and
+    the lock expressions.json is written under, which stays)."""
+    found = [
+        p.name for p in assets.iterdir() if p.name.startswith(".") and p.name not in (".preview", ".expressions.lock")
+    ]
     preview = assets / ".preview"
     if preview.is_dir():
         found += [p.name for p in preview.iterdir() if p.name.startswith(".") and p.name != ".cache"]

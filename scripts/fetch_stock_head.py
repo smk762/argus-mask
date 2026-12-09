@@ -22,6 +22,8 @@ yourself instead, see ``scripts/README.md``. Standard library only.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -41,6 +43,8 @@ MODEL_SUFFIX = {"gltf": ".glb", "lam-splat": ".zip"}
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _SHAPE = re.compile(r"^[a-zA-Z]{3,32}$")  # an ARKit blendshape name; the server checks it against the 52
 EXPRESSIONS = "expressions.json"
+# Held across a read, change and replace of expressions.json; the editor takes the same lock (editor/rest_sets.py).
+EXPRESSIONS_LOCK = ".expressions.lock"
 
 
 class FetchError(RuntimeError):
@@ -106,8 +110,30 @@ def check_rest(rest: object, path: Path) -> None:
 def install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     """Add *rest* to the assets' expressions.json and choose it for *face_id*. Never replaces a set or a choice.
 
-    Returns what happened, for the message. The file is replaced whole, as the server writes it.
+    Returns what happened, for the message. The file is replaced whole, as the editor writes it, under the lock the
+    editor takes: a set or choice it writes meanwhile is never lost.
     """
+    with _expressions_locked(assets_dir):
+        return _install_rest(assets_dir, face_id, rest)
+
+
+@contextlib.contextmanager
+def _expressions_locked(assets_dir: Path):  # noqa: ANN202 - a context manager
+    try:
+        fd = os.open(assets_dir / EXPRESSIONS_LOCK, os.O_RDWR | os.O_CREAT, 0o666)
+    except OSError as exc:
+        raise FetchError(
+            f"{assets_dir / EXPRESSIONS_LOCK}: cannot open it ({exc}); the head is in place, its rest set is not. "
+            "Make the assets directory writable and fetch again"
+        ) from exc
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     path = assets_dir / EXPRESSIONS
     try:
         raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}

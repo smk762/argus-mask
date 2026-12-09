@@ -130,6 +130,7 @@ from argus_mask.editor.portrait import PortraitError, PortraitJobs
 from argus_mask.editor.preset import MODIFIER_GROUPS, MODIFIERS, PART_DIRS, Preset, one_way
 from argus_mask.editor.rest_fit import Busy as FittingRest
 from argus_mask.editor.rest_fit import RestError, RestFits
+from argus_mask.editor.rest_sets import LockedExpressions
 from argus_mask.editor.save import SaveError
 from argus_mask.editor.save import save as save_guided
 from argus_mask.editor.scene import SceneError
@@ -151,7 +152,7 @@ from argus_mask.editor.voices import (
     wav_bytes,
 )
 from argus_mask.expressions import BUILTIN as EXPRESSION_BUILTIN
-from argus_mask.expressions import DEFAULT_SET, ExpressionError, Expressions, check_set
+from argus_mask.expressions import DEFAULT_SET, ExpressionError, check_set
 from argus_mask.faces import AliasError, Aliases, FaceError, FaceStore
 from argus_mask.gpu import VOICE_MAKE
 from argus_mask.gpu import coordinator as gpu_coordinator
@@ -468,7 +469,7 @@ def create_editor_app(
     store = FaceStore(cfg.assets_dir)
     consents = ConsentStore(cfg.assets_dir)
     aliases = Aliases(store)
-    expressions = Expressions(cfg.assets_dir)
+    expressions = LockedExpressions(cfg.assets_dir)
     plates = PlateStore(cfg.assets_dir)
     scene_choices = SceneChoices(cfg.assets_dir, plates)
     previews = FaceStore(builder.preview_dir)
