@@ -463,15 +463,16 @@ def _hold(path: Path, before: Path) -> None:
     except FileExistsError:
         raise
     except OSError:
-        try:
-            with path.open("rb") as src, before.open("xb") as out:  # "x": refuse, as the link did, not overwrite
+        # Only what this call created is its to remove: a source that cannot be opened, or a *before* that is already
+        # there ("x": refuse, as the link did, not overwrite), fails before anything is made.
+        with path.open("rb") as src, before.open("xb") as out:
+            try:
                 shutil.copyfileobj(src, out)
-            shutil.copystat(path, before)
-        except FileExistsError:
-            raise  # not this call's to remove
-        except BaseException:
-            before.unlink(missing_ok=True)
-            raise
+                out.close()
+                shutil.copystat(path, before)
+            except BaseException:
+                before.unlink(missing_ok=True)
+                raise
 
 
 def _write_synced(path: Path, data: bytes) -> None:
