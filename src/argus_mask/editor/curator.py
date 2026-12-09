@@ -131,12 +131,21 @@ class CuratorClient:
             raise CuratorError(f"{folder!r} is not a folder to upload to")
         # A folder of this run's own: curator never overwrites, so a name uploaded before would be scored as it was.
         folder = f"{folder or 'mask-guided'}/{uuid.uuid4().hex[:12]}"
-        self._upload(folder, images)
         scan_id: str | None = None
         rows: list[dict] = []
         try:
+            self._upload(folder, images)
             scan_id = self._scan(folder)
             rows = self._select(scan_id)
+        except CuratorError as exc:
+            if scan_id is not None:
+                raise
+            # Curator deletes only by scan, and no scan ran: the portraits stay on it. Say where in the error, which
+            # the step keeps in its record, so they can still be found and removed.
+            raise CuratorError(
+                f"{exc}; any portraits uploaded for this check are left on curator in {folder!r} (curator deletes "
+                "only by scan): delete that folder from curator's library"
+            ) from exc
         finally:
             # Every image uploaded, by the path curator gave it; one curator did not list goes by the name it was
             # uploaded under, or it would stay there with no scan left to delete it by.
