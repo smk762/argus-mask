@@ -17,6 +17,7 @@ import asyncio
 import base64
 import contextlib
 import http.client
+import ipaddress
 import json
 import re
 import secrets
@@ -480,7 +481,8 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201, PLR0913 - urllib's
         asked, told = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
-        if told.scheme not in ("http", "https") or told.hostname != asked.hostname:
+        downgraded = asked.scheme == "https" and told.scheme != "https"  # a bearer would cross in cleartext
+        if told.scheme not in ("http", "https") or told.hostname != asked.hostname or downgraded:
             raise ClientError(
                 f"the TTS service at {req.full_url} redirected to {newurl}, another host or scheme, which is not "
                 "followed: give the TTS service's own address"
@@ -519,6 +521,74 @@ def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout
     return parsed if isinstance(parsed, dict) else {}
 
 
+CLONE_TOKEN_VAR = "ARGUS_MASK_TTS_CLONE_TOKEN"
+PLAIN_HTTP_KEY_HOSTS_VAR = "ARGUS_PLAIN_HTTP_KEY_HOSTS"  # argus-cortex's, suite-wide
+
+
+def _plaintext_host(url: str) -> str | None:
+    """``host:port`` when *url* is plain http to a host neither loopback nor in ``ARGUS_PLAIN_HTTP_KEY_HOSTS``
+    (comma-separated ``host`` or ``host:port``), else None. argus-cortex's rule (``net.plaintext_credential_host``,
+    which the 0.19 line pinned here does not have yet): a credential sent there crosses the network in cleartext.
+    Nothing is resolved; the host is judged as written."""
+    from argus_cortex import settings  # noqa: PLC0415
+
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() != "http":
+        return None
+    host = (parts.hostname or "").lower().rstrip(".")
+    try:
+        port = parts.port or 80
+    except ValueError:
+        return host or "?"
+    try:
+        if host == "localhost" or ipaddress.ip_address(host).is_loopback:
+            return None
+    except ValueError:
+        pass
+    for entry in (settings.get(PLAIN_HTTP_KEY_HOSTS_VAR) or "").split(","):
+        allowed = entry.strip().lower().rstrip(".")
+        allowed_host, _, allowed_port = allowed.rpartition(":") if allowed.count(":") == 1 else (allowed, "", "")
+        if allowed_host == host and (not allowed_port or allowed_port == str(port)):
+            return None
+    return f"{host}:{port}"
+
+
+def _clone_auth(base: str) -> dict[str, str]:
+    """The bearer header for a TTS service's clone routes: ``ARGUS_MASK_TTS_CLONE_TOKEN`` (the environment, or the
+    suite file), or nothing when it is unset.
+
+    argus-echo closes ``/clone-voice`` and ``DELETE /clones/<id>`` to anything but a named consumer's token (its
+    ``ECHO_CLONE_TOKENS``, ``argus-mask:<token>``). The token never goes over plain http to a host nobody allowed:
+    that is a :class:`ClientError` before anything is sent."""
+    from argus_cortex import settings  # noqa: PLC0415
+
+    token = (settings.get(CLONE_TOKEN_VAR) or "").strip()
+    if not token:
+        return {}
+    refused = _plaintext_host(base)
+    if refused is not None:
+        raise ClientError(
+            f"{CLONE_TOKEN_VAR} is not sent to {refused} over plain http: give the TTS service an https:// address, "
+            f"or list the host in {PLAIN_HTTP_KEY_HOSTS_VAR}"
+        )
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _clone_call(method: str, url: str, body: bytes | None, headers: dict, timeout: float, base: str) -> dict:
+    """:func:`_http_call` on a clone route, with mask's clone token. A 401 says whose token was refused: the
+    service's own answer reads as if the person at the page had to sign in."""
+    try:
+        return _http_call(method, url, body, {**headers, **_clone_auth(base)}, timeout)
+    except ServiceRefused as exc:
+        if exc.status != 401:
+            raise
+        raise ServiceRefused(
+            f"the TTS service refused argus-mask's clone token (401): set {CLONE_TOKEN_VAR} to the token the service "
+            "lists for argus-mask (argus-echo's ECHO_CLONE_TOKENS)",
+            401,
+        ) from exc
+
+
 def clone_voice(tts_url: str, voice_id: str, name: str, clips: list[tuple[str, bytes]], transcript: str) -> dict:
     """Store a voice on an HTTP TTS service with the ``/synthesise`` contract: ``POST …/clone-voice``.
 
@@ -547,12 +617,13 @@ def clone_voice(tts_url: str, voice_id: str, name: str, clips: list[tuple[str, b
     field("companion_id", voice_id)
     field("voice_name", name)
     parts.append(f"--{boundary}--\r\n".encode())
-    return _http_call(
+    return _clone_call(
         "POST",
         base + "/clone-voice",
         b"".join(parts),
         {"Content-Type": f"multipart/form-data; boundary={boundary}"},
         CLONE_TIMEOUT_S,
+        base,
     )
 
 
@@ -561,7 +632,8 @@ def delete_voice(tts_url: str, voice_id: str) -> dict:
     base = http_base(tts_url)
     if base is None:
         raise ClientError("an HTTP TTS service with the /synthesise contract is needed")
-    return _http_call("DELETE", f"{base}/clones/{urllib.parse.quote(voice_id, safe='')}", None, {}, VOICES_TIMEOUT_S)
+    url = f"{base}/clones/{urllib.parse.quote(voice_id, safe='')}"
+    return _clone_call("DELETE", url, None, {}, VOICES_TIMEOUT_S, base)
 
 
 def _http_voices(tts_url: str) -> list[dict] | None:
