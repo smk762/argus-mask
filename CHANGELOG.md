@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ARGUS_MASK_TTS_CLONE_TOKEN`**: argus-mask's token for a TTS service's clone routes. argus-echo is closing
+  `POST /clone-voice` and `DELETE /clones/<id>` to anything but a named consumer's token
+  (`ECHO_CLONE_TOKENS=argus-mask:<token>`, argus-echo#121); the Voices page and `consent revoke` now send this one
+  as a bearer on those two calls only. It is never sent over plain http to a host that is neither loopback nor in
+  `ARGUS_PLAIN_HTTP_KEY_HOSTS`, nor along a redirect from https to http. A `401` from the service names the
+  variable to set. **Migration:** once the engines require a token, set it for the editor (and for whoever runs
+  `consent revoke`), or making a voice fails and a revocation cannot delete the person's voices from the service.
+
 ### Fixed
 
 - **No redirect can switch a request off http(s)**: every service client (the server checks, TTS, darkroom,

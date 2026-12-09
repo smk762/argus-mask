@@ -439,3 +439,116 @@ def test_an_http_call_refuses_a_reply_larger_than_any_it_expects(monkeypatch: py
 
     with http_server(flood) as (url, _), pytest.raises(ClientError, match="more than"):
         client._http_call("DELETE", f"{url}/clones/v", None, {}, 5)
+
+
+# --- the clone token: argus-echo closes /clone-voice and DELETE /clones/<id> to a named consumer's token ----------
+
+CLONE_TOKEN = "m" * 32
+
+
+def _json_ok(req) -> None:  # noqa: ANN001
+    body = b'{"ok": true}'
+    req.send_response(200)
+    req.send_header("Content-Length", str(len(body)))
+    req.end_headers()
+    req.wfile.write(body)
+
+
+def _clone_and_delete(url: str) -> None:
+    tts = f"{url}/synthesise/stream"
+    client.clone_voice(tts, "v", "Voice", [("a.wav", b"RIFF")], "hello")
+    client.delete_voice(tts, "v")
+
+
+def test_the_clone_routes_carry_the_clone_token_and_nothing_else_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, f" {CLONE_TOKEN} ")
+    with http_server(_json_ok) as (url, seen):
+        _clone_and_delete(url)
+        client.tts_health(f"{url}/synthesise/stream")
+        client.tts_voices(f"{url}/synthesise/stream")
+    sent = {path: headers.get("Authorization") for path, headers in seen}
+    assert sent.pop("/clone-voice") == sent.pop("/clones/v") == f"Bearer {CLONE_TOKEN}"
+    assert sent
+    assert set(sent.values()) == {None}, sent
+
+
+def test_no_clone_token_means_no_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(client.CLONE_TOKEN_VAR, raising=False)
+    with http_server(_json_ok) as (url, seen):
+        _clone_and_delete(url)
+    assert [path for path, _ in seen] == ["/clone-voice", "/clones/v"]
+    assert all("Authorization" not in headers for _, headers in seen)
+
+
+@pytest.mark.parametrize(
+    ("url", "allowed", "refused"),
+    [
+        ("https://tts.example", "", None),
+        ("http://localhost:8031", "", None),
+        ("http://127.0.0.1:8031", "", None),
+        ("http://[::1]:8031", "", None),
+        ("http://morpheus:8031", "", "morpheus:8031"),
+        ("http://morpheus", "", "morpheus:80"),
+        ("http://localhost.evil.example:8031", "", "localhost.evil.example:8031"),
+        ("http://morpheus:8031", "other, Morpheus:8031", None),
+        ("http://morpheus:8031", "morpheus", None),
+        ("http://morpheus:8031", "morpheus:9000", "morpheus:8031"),
+        ("http://morpheus:8031", "morph", "morpheus:8031"),
+    ],
+)
+def test_which_hosts_would_get_the_token_in_cleartext(
+    monkeypatch: pytest.MonkeyPatch, url: str, allowed: str, refused: str | None
+) -> None:
+    monkeypatch.setenv(client.PLAIN_HTTP_KEY_HOSTS_VAR, allowed)
+    assert client._plaintext_host(url) == refused
+
+
+def test_the_clone_token_never_goes_to_a_plain_http_host_nobody_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refused before anything is opened: the message names the host and both ways out, never the token."""
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    monkeypatch.delenv(client.PLAIN_HTTP_KEY_HOSTS_VAR, raising=False)
+    opened: list[str] = []
+    monkeypatch.setattr(client, "open_http", lambda url, **_: opened.append(url))
+    tts = "http://morpheus:8031/synthesise/stream"
+    for call in (
+        lambda: client.clone_voice(tts, "v", "Voice", [("a.wav", b"RIFF")], "hello"),
+        lambda: client.delete_voice(tts, "v"),
+    ):
+        with pytest.raises(ClientError, match="morpheus:8031 over plain http") as refused:
+            call()
+        assert CLONE_TOKEN not in str(refused.value)
+        assert client.PLAIN_HTTP_KEY_HOSTS_VAR in str(refused.value)
+    assert opened == []
+
+
+def test_a_plain_http_host_gets_the_calls_without_a_token_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(client.CLONE_TOKEN_VAR, raising=False)
+    assert client._clone_auth("http://morpheus:8031") == {}
+
+
+def test_a_refused_clone_token_says_whose_token_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+
+    def unauthorised(req) -> None:  # noqa: ANN001
+        body = b'{"detail": "Not authenticated"}'
+        req.send_response(401)
+        req.send_header("Content-Length", str(len(body)))
+        req.end_headers()
+        req.wfile.write(body)
+
+    with http_server(unauthorised) as (url, _), pytest.raises(client.ServiceRefused, match="clone token") as refused:
+        client.delete_voice(f"{url}/synthesise/stream", "v")
+    assert refused.value.status == 401
+    assert client.CLONE_TOKEN_VAR in str(refused.value)
+    assert CLONE_TOKEN not in str(refused.value)
+
+
+def test_a_redirect_from_https_to_http_is_never_followed() -> None:
+    """The same host over plain http: the bearer would cross in cleartext."""
+    import urllib.request
+
+    handler = client._SameHostRedirects()
+    asked = urllib.request.Request("https://tts.example/clones/v", headers={"Authorization": "Bearer secret"})
+    with pytest.raises(ClientError, match="redirected to"):
+        handler.redirect_request(asked, None, 302, "Found", {}, "http://tts.example/clones/v")
+    assert handler.redirect_request(asked, None, 302, "Found", {}, "https://tts.example/moved") is not None
