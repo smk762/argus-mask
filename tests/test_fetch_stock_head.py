@@ -357,3 +357,49 @@ def test_the_head_opener_opens_nothing_but_https(scheme: str, tmp_path: Path) ->
     url = {"file": secret.as_uri(), "ftp": "ftp://127.0.0.1:9/head.zip", "data": "data:,not-a-head"}[scheme]
     with pytest.raises(urllib.error.URLError, match="unknown url type"):
         fetch_stock_head._OPENER.open(url, timeout=1)
+
+
+def _serve_https(monkeypatch: pytest.MonkeyPatch, routes: dict[str, tuple[int, str, bytes]]) -> None:
+    """Stand in for the network under the script's real opener: each https URL answers (status, Location, body)."""
+    import email.message
+    import io
+    import urllib.response
+
+    def https_open(self, req):  # noqa: ANN001, ANN202
+        status, location, body = routes[req.full_url]
+        headers = email.message.Message()
+        headers["Content-Length"] = str(len(body))
+        if location:
+            headers["Location"] = location
+        reply = urllib.response.addinfourl(io.BytesIO(body), headers, req.full_url, status)
+        reply.msg = "Found" if location else "OK"
+        return reply
+
+    monkeypatch.setattr(fetch_stock_head.urllib.request.HTTPSHandler, "https_open", https_open)
+
+
+def test_a_redirect_to_https_is_followed(tmp_path, monkeypatch) -> None:
+    # A release asset is served this way: github.com answers 302 to its asset store.
+    body = b"model bytes"
+    _serve_https(
+        monkeypatch,
+        {
+            "https://example.invalid/head.zip": (302, "https://assets.example.invalid/head.zip", b""),
+            "https://assets.example.invalid/head.zip": (200, "", body),
+        },
+    )
+    target = tmp_path / "head.zip"
+    fetch_stock_head.download(
+        "https://example.invalid/head.zip", len(body), fetch_stock_head.hashlib.sha256(body).hexdigest(), target
+    )
+    assert target.read_bytes() == body
+
+
+@pytest.mark.parametrize(
+    "elsewhere", ["http://assets.example.invalid/head.zip", "ftp://assets.example.invalid/head.zip"]
+)
+def test_a_redirect_off_https_is_refused(tmp_path, monkeypatch, elsewhere: str) -> None:
+    _serve_https(monkeypatch, {"https://example.invalid/head.zip": (302, elsewhere, b"")})
+    with pytest.raises(fetch_stock_head.FetchError, match="https only"):
+        fetch_stock_head.download("https://example.invalid/head.zip", 1, "0" * 64, tmp_path / "head.zip")
+    assert list(tmp_path.iterdir()) == []
