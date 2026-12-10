@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Added
 
 - **Curator's service token (argus-cortex 0.20, cortex ADR-0012).** argus-curator now requires a bearer on every
@@ -26,6 +28,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable to set. **Migration:** once the engines require a token, set it for the editor (and for whoever runs
   `consent revoke`), or making a voice fails and a revocation cannot delete the person's voices from the service.
 
+
+- **Grok voices.** The editor offers the voices of argus-echo's grok engine (Grok Voice, hosted by xAI, argus-echo#67)
+  when the suite names it (`ARGUS_GROK_URL`), beside the default service and the suite's XTTS; never as the default,
+  since xAI bills every character. Broadcast's voice list marks a hosted service (`/voices/all`'s `hosted`) and shows
+  Grok's display names (Eve, not eve). The Voices page does not make voices on a hosted engine: it refuses before any
+  clip is sent, and says to make the voice on XTTS, or in xAI's console and pick it from the list.
+
+- **The editor as a service.** `deploy/argus-mask-editor.service`, a systemd user unit with its settings in
+  `~/.config/argus/mask-editor.env` (`deploy/editor.env.example`), so the editor starts at boot and restarts when it
+  stops; `deploy/README.md` says how to install and check it.
+
+- **Share cards for the hosted demo.** The demo page and every /docs/ page carry Open Graph and Twitter card tags (each with its own title and URL, a shared 1200x630 `og.png`), so a link to them shows a preview card.
+
+- **The Audio2Face server is a suite peer.** `compose.yaml`'s `a2f` service carries the suite directory labels
+  (`argus.peer: a2f`, `argus.service: argus-mask`, `argus.health`, `argus.port`) and `ARGUS_PEER`, and its
+  `GET /health` is argus-cortex's `ServiceHealth`: `status` `ok` once the model is loaded, `starting` until then,
+  with `version` / `build` from the image's `VERSION` / `GIT_SHA` build args. Every field it had is still there
+  (`ready`, `reason`, `model`, `fps`, `gpu_solver`, `busy`, `streams`) and it still answers 200 while starting, so
+  mask's driver, `a2f/check.py`, the image's healthcheck and argus-iris's container resident read it as before.
+  The image has no argus-cortex; `tests/test_a2f_health.py` validates the body with cortex's model.
+- **Broadcast offers every model's voices.** The voice list holds the voices of every configured TTS service at
+  once, grouped by the engine each names in its `/health` (`miso`, `xtts-v2`): `ARGUS_MASK_TTS_URL`'s first, then
+  the new `ARGUS_MASK_TTS_SERVICES` (comma-separated) and the suite's XTTS when `ARGUS_XTTS_URL` names it. Picking a
+  voice sets the TTS URL to its service. The editor's `GET /voices/all` lists them by service; a configured
+  service needs no origin check, as the default never did.
+- **`GET /health` is argus-cortex's `ServiceHealth`** on the server and the editor (`install_health`): `service`,
+  `version`, `status` (`ok`, or `degraded` when the driver does not answer), `started_at`, `wire`
+  (`mask_version`), `checks` (`driver`), `read_only`, and `build` / `peer` from `ARGUS_BUILD` / `ARGUS_PEER`. Every
+  field it had is still there under the same name: the server's `driver`, `fps`, `free_vram_mb`, `faces`, `live`,
+  `screens`, `aliases`; the editor's `ready`, `reason`, `building`. It still answers 200 whenever the process does.
+  `GET /health?checks=0` skips the check; the image's healthcheck uses it.
+- **Suite-wide peer URLs** (cortex's `peers`). `ARGUS_MASK_DARKROOM_URL`, `ARGUS_MASK_CURATOR_URL` and
+  `ARGUS_MASK_OCR_URL` still win; unset, mask reads `ARGUS_DARKROOM_URL`, `ARGUS_CURATOR_URL` and `ARGUS_OCR_URL`.
+  `off` turns one off for mask. `ARGUS_MASK_TTS_URL` is used as written (a stream endpoint, or `wyoming://`); unset,
+  mask uses the suite's XTTS engine, `ARGUS_XTTS_URL`, at `/synthesise/stream`.
+- **The suite file** (`$XDG_CONFIG_HOME/argus/suite.env`, `/etc/argus/suite.env` in a container): the broker URL and token
+  and the peer URLs can be set there once. `live_coordinator()` reads the broker settings through cortex's
+  `settings`, as `coordinator_from_env()` does. `compose.yaml` mounts it (see Changed).
+- `compose.yaml` labels the server for argus-iris's directory: `argus.peer: mask`, `argus.service: argus-mask`,
+  `argus.health: /health`, `argus.port: "8109"`, and sets `ARGUS_PEER`.
+
 ### Changed
 
 - **argus-cortex pin is now `>=0.20.0,<0.21`** (and `demo/requirements.txt` with it). Two of cortex's changes reach
@@ -34,6 +77,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parse now sets its name to the line's text instead of nothing, so mask's refusal of an unparseable
   `ARGUS_GPU_BROKER_TOKEN` line checks where the value came from rather than whether it is empty. The clone token's
   plain-http rule is cortex's `net.plaintext_credential_host` now, not a local copy.
+
+
+- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
+- **The suite file is mounted by default** (#219, cortex 0.17's ADR-0009): `compose.yaml` mounts the directory
+  `/etc/argus` read-only and adds group `argus` (gid 8120), so a root-owned, mode 640 `/etc/argus/suite.env` reads
+  whatever user the image runs as. A host without the directory still starts: Docker creates `/etc/argus` empty
+  (root-owned) at the first `up`. The container sees every file in `/etc/argus`, not only `suite.env`: keep only
+  the suite's own files there, or drop the mount and `group_add` (a compose override) on a host that keeps other
+  secrets in it. `ARGUS_GPU_COORDINATOR` and `ARGUS_GPU_BROKER_FALLBACK` leave `compose.yaml` and `.env.example`:
+  `ARGUS_GPU_BROKER_URL` alone selects the broker. Cortex still reads them from the environment, as overrides.
+- **argus-cortex `>=0.19,<0.20`** (was `>=0.15,<0.16`; `>=0.16,<0.17` earlier in this release). The guided editor's
+  clock is cortex's `utc_now()` (an aware UTC `datetime`, as before) instead of mask's own copy in `editor/guided.py`
+  (#225). Cortex 0.19 reads the suite file's quoting strictly: a quoted value ends at its closing quote, so
+  `KEY="abc" # note` now reads `abc`, and a line with no closing quote is skipped with a warning and its variable
+  reads as unset. Check the broker and peer URLs in your suite file when you upgrade.
+- A peer URL that is not an absolute `http(s)` URL (`ARGUS_MASK_DARKROOM_URL`, `ARGUS_MASK_CURATOR_URL`,
+  `ARGUS_MASK_OCR_URL`, or their suite-wide names) is now a configuration error when the editor starts, naming the
+  variable. It used to surface when the step ran.
+- `argus-mask plate --darkroom` no longer reads its default through the option's `envvar`; unset, it resolves as
+  above (mask's variable, the suite's, then `http://localhost:8106`).
+- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK`: with a broker, the URL and token are enough. It keeps
+  `ARGUS_GPU_COORDINATOR`, empty, now described as the setting for a host with no broker (`lease`: the host lock
+  file). `compose.yaml` still passes both through for a host that sets them.
 
 ### Fixed
 
@@ -135,73 +201,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "NetworkError when attempting to fetch resource". When the server does not answer, the editor's reason names
   `docker compose up -d` and `--server-url`.
 
-### Added
-
-- **Grok voices.** The editor offers the voices of argus-echo's grok engine (Grok Voice, hosted by xAI, argus-echo#67)
-  when the suite names it (`ARGUS_GROK_URL`), beside the default service and the suite's XTTS; never as the default,
-  since xAI bills every character. Broadcast's voice list marks a hosted service (`/voices/all`'s `hosted`) and shows
-  Grok's display names (Eve, not eve). The Voices page does not make voices on a hosted engine: it refuses before any
-  clip is sent, and says to make the voice on XTTS, or in xAI's console and pick it from the list.
-
-- **The editor as a service.** `deploy/argus-mask-editor.service`, a systemd user unit with its settings in
-  `~/.config/argus/mask-editor.env` (`deploy/editor.env.example`), so the editor starts at boot and restarts when it
-  stops; `deploy/README.md` says how to install and check it.
-
-- **Share cards for the hosted demo.** The demo page and every /docs/ page carry Open Graph and Twitter card tags (each with its own title and URL, a shared 1200x630 `og.png`), so a link to them shows a preview card.
-
-- **The Audio2Face server is a suite peer.** `compose.yaml`'s `a2f` service carries the suite directory labels
-  (`argus.peer: a2f`, `argus.service: argus-mask`, `argus.health`, `argus.port`) and `ARGUS_PEER`, and its
-  `GET /health` is argus-cortex's `ServiceHealth`: `status` `ok` once the model is loaded, `starting` until then,
-  with `version` / `build` from the image's `VERSION` / `GIT_SHA` build args. Every field it had is still there
-  (`ready`, `reason`, `model`, `fps`, `gpu_solver`, `busy`, `streams`) and it still answers 200 while starting, so
-  mask's driver, `a2f/check.py`, the image's healthcheck and argus-iris's container resident read it as before.
-  The image has no argus-cortex; `tests/test_a2f_health.py` validates the body with cortex's model.
-- **Broadcast offers every model's voices.** The voice list holds the voices of every configured TTS service at
-  once, grouped by the engine each names in its `/health` (`miso`, `xtts-v2`): `ARGUS_MASK_TTS_URL`'s first, then
-  the new `ARGUS_MASK_TTS_SERVICES` (comma-separated) and the suite's XTTS when `ARGUS_XTTS_URL` names it. Picking a
-  voice sets the TTS URL to its service. The editor's `GET /voices/all` lists them by service; a configured
-  service needs no origin check, as the default never did.
-- **`GET /health` is argus-cortex's `ServiceHealth`** on the server and the editor (`install_health`): `service`,
-  `version`, `status` (`ok`, or `degraded` when the driver does not answer), `started_at`, `wire`
-  (`mask_version`), `checks` (`driver`), `read_only`, and `build` / `peer` from `ARGUS_BUILD` / `ARGUS_PEER`. Every
-  field it had is still there under the same name: the server's `driver`, `fps`, `free_vram_mb`, `faces`, `live`,
-  `screens`, `aliases`; the editor's `ready`, `reason`, `building`. It still answers 200 whenever the process does.
-  `GET /health?checks=0` skips the check; the image's healthcheck uses it.
-- **Suite-wide peer URLs** (cortex's `peers`). `ARGUS_MASK_DARKROOM_URL`, `ARGUS_MASK_CURATOR_URL` and
-  `ARGUS_MASK_OCR_URL` still win; unset, mask reads `ARGUS_DARKROOM_URL`, `ARGUS_CURATOR_URL` and `ARGUS_OCR_URL`.
-  `off` turns one off for mask. `ARGUS_MASK_TTS_URL` is used as written (a stream endpoint, or `wyoming://`); unset,
-  mask uses the suite's XTTS engine, `ARGUS_XTTS_URL`, at `/synthesise/stream`.
-- **The suite file** (`$XDG_CONFIG_HOME/argus/suite.env`, `/etc/argus/suite.env` in a container): the broker URL and token
-  and the peer URLs can be set there once. `live_coordinator()` reads the broker settings through cortex's
-  `settings`, as `coordinator_from_env()` does. `compose.yaml` mounts it (see Changed).
-- `compose.yaml` labels the server for argus-iris's directory: `argus.peer: mask`, `argus.service: argus-mask`,
-  `argus.health: /health`, `argus.port: "8109"`, and sets `ARGUS_PEER`.
-
-### Changed
-
-- CI calls argus-ci at its `v1.0.0` release, pinned by commit SHA, instead of the moving `@v1` tag; Dependabot proposes each later argus-ci release as a PR.
-- **The suite file is mounted by default** (#219, cortex 0.17's ADR-0009): `compose.yaml` mounts the directory
-  `/etc/argus` read-only and adds group `argus` (gid 8120), so a root-owned, mode 640 `/etc/argus/suite.env` reads
-  whatever user the image runs as. A host without the directory still starts: Docker creates `/etc/argus` empty
-  (root-owned) at the first `up`. The container sees every file in `/etc/argus`, not only `suite.env`: keep only
-  the suite's own files there, or drop the mount and `group_add` (a compose override) on a host that keeps other
-  secrets in it. `ARGUS_GPU_COORDINATOR` and `ARGUS_GPU_BROKER_FALLBACK` leave `compose.yaml` and `.env.example`:
-  `ARGUS_GPU_BROKER_URL` alone selects the broker. Cortex still reads them from the environment, as overrides.
-- **argus-cortex `>=0.19,<0.20`** (was `>=0.15,<0.16`; `>=0.16,<0.17` earlier in this release). The guided editor's
-  clock is cortex's `utc_now()` (an aware UTC `datetime`, as before) instead of mask's own copy in `editor/guided.py`
-  (#225). Cortex 0.19 reads the suite file's quoting strictly: a quoted value ends at its closing quote, so
-  `KEY="abc" # note` now reads `abc`, and a line with no closing quote is skipped with a warning and its variable
-  reads as unset. Check the broker and peer URLs in your suite file when you upgrade.
-- A peer URL that is not an absolute `http(s)` URL (`ARGUS_MASK_DARKROOM_URL`, `ARGUS_MASK_CURATOR_URL`,
-  `ARGUS_MASK_OCR_URL`, or their suite-wide names) is now a configuration error when the editor starts, naming the
-  variable. It used to surface when the step ran.
-- `argus-mask plate --darkroom` no longer reads its default through the option's `envvar`; unset, it resolves as
-  above (mask's variable, the suite's, then `http://localhost:8106`).
-- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK`: with a broker, the URL and token are enough. It keeps
-  `ARGUS_GPU_COORDINATOR`, empty, now described as the setting for a host with no broker (`lease`: the host lock
-  file). `compose.yaml` still passes both through for a host that sets them.
-
-### Fixed
 
 - **Fixes that missed 0.1.0 and #148**, pushed after their PRs merged and redone against today's code:
   - An alias to a face the server does not list is no longer shown as cleared on the Broadcast page.
@@ -230,7 +229,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lam/`: the tracker works in the job's own directory; the Gaussian refine (a spike) keeps the parameters its loss is of
   and never writes over the archive it reads.
 - The hosted demo's docs are read from the commit they name, not the working tree.
-
 
 ## [0.4.0] - 2026-11-23
 
@@ -819,7 +817,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
   when the model sends no frame for 10 s while audio waits on it.
 
-[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/smk762/argus-mask/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smk762/argus-mask/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smk762/argus-mask/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/smk762/argus-mask/compare/v0.1.0...v0.2.0
