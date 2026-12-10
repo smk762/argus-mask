@@ -524,11 +524,20 @@ def test_a_backend_failing_with_no_message_closes_its_browser_and_falls_through(
     assert len(closed) == len(record.BACKENDS)
 
 
+def _raw_ssl_error(reason: str) -> ssl.SSLError:
+    """An SSLError as the ssl module raises it, with its own short ``reason``: urllib passes one raised while the
+    reply's status line is read through unwrapped."""
+    exc = ssl.SSLError(8, f"EOF occurred in violation of protocol ({reason})")
+    exc.reason = reason
+    return exc
+
+
 @pytest.mark.parametrize(
     "exc",
     [
         urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate expired")),
         ssl.SSLError(1, "handshake failure"),
+        _raw_ssl_error("UNEXPECTED_EOF_WHILE_READING"),
     ],
 )
 def test_a_video_check_that_fails_tls_refuses(monkeypatch, exc: BaseException) -> None:
