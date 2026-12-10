@@ -841,6 +841,41 @@ def test_an_original_that_cannot_be_put_back_is_kept_and_named(tmp_path: Path, m
     assert str(held[0]) in str(caught.value)
 
 
+@pytest.mark.parametrize("failure", [OSError(28, "No space left on device"), KeyboardInterrupt()], ids=type)
+def test_an_original_left_stranded_is_put_back_by_the_next_read(tmp_path: Path, monkeypatch, failure) -> None:
+    """A put whose rollback strands an original (an error, or an interrupt that reports nothing) keeps its journal,
+    so the next read puts the original back under the record that names it."""
+    import os
+
+    from argus_mask.editor import guided
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait", "candidates/c1/crop.png": b"new crop"}
+    second = result("source", outputs=[store.artifact(f.split("/")[-1][:-4], f, d) for f, d in new.items()])
+    home = store.directory("guide")
+    replace = os.replace
+
+    def stuck(src: object, dst: object) -> None:
+        if str(src).endswith(".was"):
+            raise PermissionError("no")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_write", lambda *_, **__: (_ for _ in ()).throw(failure))
+        patch.setattr(guided.os, "replace", stuck)
+        with pytest.raises((GuidedError, KeyboardInterrupt)):
+            store.put("guide", second, new)
+    assert (home / ".put.journal").exists()  # the plan stays while an original is held
+    for art in store.load("guide").get("source", "c1").outputs:  # the next read puts it back
+        assert hashlib.sha256(store.path("guide", art.file).read_bytes()).hexdigest() == art.sha256
+    assert store.path("guide", "candidates/c1/portrait.png").read_bytes() == b"old portrait"
+    assert not store.path("guide", "candidates/c1/crop.png").exists()
+    assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
+
+
 def test_a_failure_after_the_record_is_committed_does_not_roll_the_files_back(tmp_path: Path, monkeypatch) -> None:
     """Once the record naming the new files is renamed into place, they stay: a failure after that (the folder sync)
     must not put the old files back under a record that names the new ones."""
