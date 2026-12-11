@@ -341,9 +341,10 @@ def video_refusal(base: str, face_id: str) -> str | None:
         reason = getattr(exc, "reason", exc)
         if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
             return f"{face_id} may not be recorded: the server's consent check timed out"
-        if isinstance(reason, ssl.SSLError):  # a server answered but could not be trusted: not "unreachable"
+        tls = exc if isinstance(exc, ssl.SSLError) else reason  # a raw SSLError's own .reason is a short string
+        if isinstance(tls, ssl.SSLError):  # a server answered but could not be trusted: not "unreachable"
             return (
-                f"{face_id} may not be recorded: the server's consent check failed TLS ({reason}): "
+                f"{face_id} may not be recorded: the server's consent check failed TLS ({tls}): "
                 "fix its certificate or give its plain http address"
             )
         return None  # unreachable: capture says so in its own words
