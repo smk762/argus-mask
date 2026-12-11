@@ -613,6 +613,7 @@ class GuidedStore:
                     for _, path, _ in staged
                 ]
                 journal = self.directory(build_id) / JOURNAL_NAME
+                stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
                 try:
                     if staged:  # before any file is swapped: how to undo it, and how to tell it was kept
                         plan = {
@@ -633,7 +634,6 @@ class GuidedStore:
                 except BaseException as exc:
                     if committed.is_set():
                         raise  # the record naming the new files is in place: they stay, only the sync is in doubt
-                    stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
                     for path, before in reversed(held):
                         try:
                             if before is None:
@@ -649,16 +649,17 @@ class GuidedStore:
                             moves = "; ".join(f"mv {b} {p}" for p, b in stranded)
                             raise GuidedError(
                                 f"{build_id}: keeping the step failed ({exc}), and the files it replaced could not "
-                                f"be put back: they are kept beside them. Put each back by hand ({moves}), then "
-                                "run the step again"
+                                f"be put back: they are kept beside them. The next read of the build tries again; "
+                                f"or put each back by hand ({moves}), then run the step again"
                             ) from exc
                     raise
-                finally:  # done here, kept or undone: nothing for a later read to recover
+                finally:  # kept or undone: nothing for a later read to recover; an original stranded: the journal stays
                     for _, before in held:  # a link put back onto its own file stays: rename does nothing then
                         if before is not None:
                             with contextlib.suppress(OSError):
                                 before.unlink(missing_ok=True)
-                    journal.unlink(missing_ok=True)
+                    if not stranded:  # else the next _recover, under the lock, puts the held originals back
+                        journal.unlink(missing_ok=True)
                     journal.with_name(JOURNAL_NAME + ".part").unlink(missing_ok=True)
             return kept
         finally:
