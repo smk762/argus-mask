@@ -32,8 +32,8 @@ SECRET = b"outside the root"
 
 
 def really(path: Path) -> Path | None:
-    """Where *path* leads, following each link in turn; None if it never settles or goes on past a file. A path
-    need not exist."""
+    """Where *path* leads, following each link in turn; None if it never settles, goes on past a file or back
+    up from a folder that is not there. A path need not exist."""
     todo = list(reversed(Path(os.path.abspath(path)).parts[1:]))
     at = Path("/")
     hops = 0
@@ -44,6 +44,8 @@ def really(path: Path) -> Path | None:
         if part == ".":
             continue
         if part == "..":
+            if not at.is_dir():  # there is no way back up from a folder that is not there
+                return None
             at = at.parent
             continue
         step = at / part
