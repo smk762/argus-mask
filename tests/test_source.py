@@ -589,7 +589,13 @@ def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
         elif isinstance(node, ast.ImportFrom):
             base = node.module or ""
             if node.level:
-                base = importlib.util.resolve_name("." * node.level + base, package)
+                try:
+                    base = importlib.util.resolve_name("." * node.level + base, package)
+                except (ImportError, ValueError):
+                    # More dots than the package has, or no package: the name cannot be resolved. Record it and
+                    # keep scanning, so one such import does not abort the audit.
+                    imported.add("<dynamic>")
+                    continue
             imported |= _with_parents(base) | {f"{base}.{name.name}" for name in node.names}
         elif isinstance(node, ast.Call):
             func = node.func
@@ -602,7 +608,10 @@ def _imports(tree, package: str) -> set[str]:  # noqa: ANN001
                 if word is not None and word.startswith("."):
                     anchor = _argument(node, 1, "package") if name == "import_module" else None
                     anchor_name = package if anchor is None else _literal(anchor)
-                    word = None if anchor_name is None else importlib.util.resolve_name(word, anchor_name)
+                    try:
+                        word = None if anchor_name is None else importlib.util.resolve_name(word, anchor_name)
+                    except (ImportError, ValueError):
+                        word = None
                 if word is None:
                     imported.add("<dynamic>")
                 elif name in _BY_MODULE_NAME:
@@ -671,6 +680,17 @@ def test_a_dynamic_import_is_named_by_its_module_argument_only() -> None:
     assert _imports(ast.parse("import_module(*args)"), "argus_mask.editor") == {"<dynamic>"}
     loader = "spec_from_file_location('x', where)"
     assert _imports(ast.parse(loader), "argus_mask.editor") == {"x", "<dynamic>"}
+
+
+def test_a_relative_import_past_the_package_is_recorded_and_the_scan_goes_on() -> None:
+    import ast
+
+    package = "argus_mask.editor"
+    assert _imports(ast.parse("from ....x import y"), package) == {"<dynamic>"}
+    assert _imports(ast.parse("from . import y"), "") == {"<dynamic>"}
+    assert _imports(ast.parse("from ....x import y\nimport a.b"), package) == {"<dynamic>", "a", "a.b"}
+    assert _imports(ast.parse("import_module('....x')"), package) == {"<dynamic>"}
+    assert _imports(ast.parse("import_module('.x', '')"), package) == {"<dynamic>"}
 
 
 def test_an_import_names_each_package_it_runs_on_the_way() -> None:
