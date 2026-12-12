@@ -1478,7 +1478,12 @@ def create_editor_app(
         if req.description.strip():
             body["voice_description"] = req.description.strip()
         else:
-            body = client.voiced(body, req.speaker.strip() or "0", tts)
+            # A speaker that is not one of the service's own is a stored clone (client.voiced puts it on
+            # voice_clone_id). The same consent check as /voice/try, before any audio is asked for.
+            speaker = req.speaker.strip() or "0"
+            if why := voice_refusal(ed.voices_dir, consents, speaker, use=None, at=store.clock()):
+                raise HTTPException(403, why)
+            body = client.voiced(body, speaker, tts)
         if req.instruction.strip():
             body["instruction"] = req.instruction.strip()
         if req.temperature is not None:
