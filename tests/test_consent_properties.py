@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from hypothesis import example, given, settings
+from hypothesis import event, example, given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test
 
@@ -74,49 +74,72 @@ def test_find_gives_a_record_only_when_one_release_has_the_prefix(kept: list[str
 
 # ---- check_voice: a consented voice, from its voice.json source -----------------------------------
 
-DAY = date(2026, 6, 1)
+SIGNED_ON = date(2026, 1, 10)  # the day consent_record() signs its release
 zones = st.sampled_from([UTC, timezone(timedelta(hours=14)), timezone(timedelta(hours=-12))])
 moments = st.datetimes(datetime(2025, 12, 1), datetime(2027, 3, 1), timezones=zones)
 all_uses = ("avatar", "video", "speech", "training")
-# Half the time the record's own release and one of its subject's names: a refusal for anything else is the rule
-# under test, and what the right ones get is checked against cortex.
-releases = st.just(RELEASE) | st.sampled_from(
-    [RELEASE.upper(), RELEASE[:-1], RELEASE + "\n", " " + RELEASE, RELEASE + "0", OTHER]
-    + ["", None, 12, int("1" * 64), ["ab" * 32], "consent:" + RELEASE, RELEASE[:8]]
+# Most of the time the record's own release and one of its subject's names, so most examples reach a verdict and
+# many of those allow the voice: "ok only if" says nothing about a check that is rarely ok. A refusal for anything
+# else is the rule under test; the wrong releases include well-formed hashes one character, or all but the first
+# eight, away from the record's.
+releases = st.one_of(
+    *[st.just(RELEASE)] * 4,
+    st.sampled_from(
+        [RELEASE.upper(), RELEASE[:-1], RELEASE + "\n", " " + RELEASE, RELEASE + "0", OTHER]
+        + [RELEASE[:-1] + "a", "a" + RELEASE[1:], RELEASE[:8] + "0" * 56, RELEASE[:63] + "B"]
+        + ["", None, 12, int("1" * 64), ["ab" * 32], "consent:" + RELEASE, RELEASE[:8]]
+    ),
 )
-speakers = st.sampled_from([SUBJECT, f"  {SUBJECT}\t", "consent:" + RELEASE, " consent:" + RELEASE]) | st.sampled_from(
-    [SUBJECT.lower(), SUBJECT + "x", "A.Person", "Someone Else", "consent:" + OTHER, "consent:", "", "  ", None, 7]
+speakers = st.one_of(
+    *[st.sampled_from([SUBJECT, f"  {SUBJECT}\t", "consent:" + RELEASE, " consent:" + RELEASE])] * 4,
+    st.sampled_from(
+        [SUBJECT.lower(), SUBJECT + "x", "A.Person", "Someone Else", "B. Collector", "consent:" + OTHER]
+        + ["consent:" + RELEASE[:-1] + "a", "consent:" + RELEASE[:8], "consent:", "", "  ", None, 7]
+    ),
 )
 records_ = st.fixed_dictionaries(
     {
-        "voice": st.booleans(),
+        "voice": st.sampled_from([True, True, True, False]),
         "deliveries": st.lists(st.sampled_from(["neutral", "warm"]), min_size=1, unique=True),
         "uses": st.lists(st.sampled_from(all_uses), min_size=1, unique=True),
-        "expires_on": st.none() | st.dates(date(2026, 2, 1), date(2027, 2, 1)),
+        "expires_on": st.none() | st.none() | st.dates(date(2026, 2, 1), date(2027, 2, 1)),
         "subject": st.sampled_from([SUBJECT, f" {SUBJECT} "]),
     }
 )
-revocations = st.none() | st.dates(date(2026, 1, 10), date(2027, 2, 1))
+revocations = st.none() | st.none() | st.dates(date(2026, 1, 10), date(2027, 2, 1))
 
 
+@st.composite
+def voice_checks(draw: st.DrawFn) -> tuple[dict, date | None, datetime]:
+    """A record, the day its revocation takes effect (if it has one), and a moment to ask at: half the time within
+    a day of one of the record's own days (signed, expiring, revoked), in a zone whose date may not be the UTC one."""
+    fields = draw(records_)
+    revoked_from = draw(revocations)
+    edges = [day for day in (SIGNED_ON, fields["expires_on"], revoked_from) if day is not None]
+    if draw(st.booleans()):
+        return fields, revoked_from, draw(moments)
+    edge = datetime.combine(draw(st.sampled_from(edges)), datetime.min.time(), tzinfo=UTC)
+    off = draw(st.sampled_from([-86400, -3600, -1, 0, 1, 3600, 86399, 86400]))
+    return fields, revoked_from, (edge + timedelta(seconds=off)).astimezone(draw(zones))
+
+
+# Four times the profile's budget: an example is cheap, and about one in twenty is a voice that is allowed.
+@settings(max_examples=settings().max_examples * 4)
 @given(
-    fields=records_,
-    revoked_from=revocations,
+    case=voice_checks(),
     release=releases,
     speaker=speakers,
-    delivery=st.sampled_from(["neutral", "warm", "bright", ""]),
-    use=st.none() | st.sampled_from(all_uses),
-    at=moments,
+    delivery=st.sampled_from(["neutral", "warm", "neutral", "warm", "bright", ""]),
+    use=st.sampled_from([None, *all_uses]),
 )
 def test_check_voice_is_ok_only_for_the_records_own_release_and_speaker(
-    fields: dict,
-    revoked_from: date | None,
+    case: tuple[dict, date | None, datetime],
     release: object,
     speaker: object,
     delivery: str,
     use: str | None,
-    at: datetime,
 ) -> None:
+    fields, revoked_from, at = case
     if not fields["voice"]:
         fields = fields | {"deliveries": [], "reference_recordings": []}
     with tempfile.TemporaryDirectory(prefix="consent-prop-") as assets:
@@ -145,11 +168,12 @@ def test_check_voice_is_ok_only_for_the_records_own_release_and_speaker(
         fields["voice"]
         and delivery in fields["deliveries"]
         and (use is None or use in fields["uses"])
-        and day >= date(2026, 1, 10)
+        and day >= SIGNED_ON
         and (fields["expires_on"] is None or day < fields["expires_on"])
         and (revoked_from is None or day < revoked_from)
     )
     assert ok == bool(covered)
+    event("allowed" if ok else "refused by the record")
 
 
 # ---- the store: creates and revocations in any order, against a model ------------------------------

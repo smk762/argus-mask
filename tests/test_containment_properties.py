@@ -4,6 +4,9 @@ directory, a guided build's work files under its own directory, a face's model f
 Each root here holds links as well as folders. Whatever path is asked for, the answer is a refusal in the module's
 own words or a place that is really inside: the path resolved until it stops changing, worked out here one link at
 a time by no library call the code under test uses.
+
+And the other half, so the refusals are not a check that refuses everything: a path that really is a new file inside
+its root, by no link where none is allowed, is taken.
 """
 
 from __future__ import annotations
@@ -29,12 +32,17 @@ SECRET = b"outside the root"
 
 
 def really(path: Path) -> Path | None:
-    """Where *path* leads, following each link in turn; None if it never settles. A path need not exist."""
+    """Where *path* leads, following each link in turn; None if it never settles or goes on past a file. A path
+    need not exist."""
     todo = list(reversed(Path(os.path.abspath(path)).parts[1:]))
     at = Path("/")
     hops = 0
     while todo:
+        if at.is_file():  # a file has nothing under it, and no way back up through it
+            return None
         part = todo.pop()
+        if part == ".":
+            continue
         if part == "..":
             at = at.parent
             continue
@@ -46,7 +54,7 @@ def really(path: Path) -> Path | None:
             target = os.readlink(step)
             if target.startswith("/"):
                 at = Path("/")
-            todo.extend(reversed([p for p in target.split("/") if p not in ("", ".")]))
+            todo.extend(reversed([p for p in target.split("/") if p]))
             continue
         at = step
     return at
@@ -92,6 +100,7 @@ paths = st.lists(PARTS, min_size=1, max_size=4).map("/".join)
 @example(names=["out/new.bin"])
 @example(names=["near/new.bin"])
 @example(names=["sub/new.bin"])
+@example(names=["new.bin", "packs/x.bin", "sub/sub/x.bin"])  # nothing in the way: installed
 def test_a_pack_is_refused_or_lands_inside_the_data_directory(names: list[str]) -> None:
     with a_root() as (folder, outside):
         data = folder / "data"
@@ -104,15 +113,23 @@ def test_a_pack_is_refused_or_lands_inside_the_data_directory(names: list[str]) 
                 archive.writestr(name, b"from the pack")
         (folder / "pack.zip").write_bytes(buf.getvalue())
         before = tree(data)
+        # A pack to install, said without the code: every member a new file of the data directory by no link, and
+        # none of them a folder another is in.
+        files = ["packs/hair09.json", *names]
+        sound = all(really(data / name) == data / name and not (data / name).is_dir() for name in names)
+        sound = sound and not any(other.startswith(name + "/") for name in files for other in files)
         try:
             todo, _ = plan(folder / "pack.zip", data, "hair09")
         except PackError:
+            assert not sound, names
+            assert tree(data) == before and tree(outside) == {"x.bin": SECRET}
             return
         for _, rel in todo:
             assert really(data / rel) is not None and really(data / rel).is_relative_to(data), rel
         try:
             unpack(folder / "pack.zip", data, "hair09")
         except (PackError, OSError):  # a name that is a file and a folder at once: the install fails whole
+            assert not sound, names
             assert tree(data) == before
         else:
             for name in names:  # installed: each member is a file of the data directory itself, by no link
@@ -129,12 +146,17 @@ def test_a_pack_is_refused_or_lands_inside_the_data_directory(names: list[str]) 
 @example(file="via/new.bin", data=b"")
 @example(file="out/x.bin", data=b"")
 @example(file="near/new.bin", data=b"")
+@example(file="sub/new.bin", data=b"kept")  # nothing in the way: kept
+@example(file="sub", data=b"")  # a folder already: refused in the store's words
 def test_a_builds_file_is_refused_or_kept_inside_the_build(file: str, data: bytes) -> None:
     with a_root() as (folder, outside):
         store = GuidedStore(folder)
         store.create("guide")
         build = folder / GUIDED_DIR / "guide"
         plant_links(build, outside)
+        # A file to keep, said without the code: it leads to a place in the build that is not a folder already.
+        leads = really(build / file)
+        sound = leads is not None and leads != build and leads.is_relative_to(build) and not leads.is_dir()
         try:
             path = store.path("guide", file)
         except GuidedError:
@@ -144,9 +166,10 @@ def test_a_builds_file_is_refused_or_kept_inside_the_build(file: str, data: byte
         try:
             store.keep("guide", "made", file, data)
         except GuidedError:
-            pass
+            assert not sound, file
         else:
             assert path is not None and really(path).read_bytes() == data
+            assert sound and really(path) == leads, file
         assert tree(outside) == {"x.bin": SECRET}
 
 
@@ -167,6 +190,8 @@ TARGETS = st.one_of(
 @example(target="via/x.bin", absolute=False)
 @example(target="out/x.bin", absolute=True)
 @example(target="real.glb", absolute=False)
+@example(target="sub/../real.glb", absolute=True)
+@example(target=None, absolute=False)
 def test_a_model_file_is_refused_or_is_in_the_faces_directory(target: str | None, absolute: bool) -> None:
     """The model's name is one plain segment; what it is may be a link, to anywhere. Every file it could lead to
     holds the same bytes, so only where it is decides."""
@@ -181,9 +206,11 @@ def test_a_model_file_is_refused_or_is_in_the_faces_directory(target: str | None
         else:
             (face / "head.glb").symlink_to(str(face / target) if absolute else target)
         model = ModelFile(file="head.glb", sha256=hashlib.sha256(SECRET).hexdigest())
+        leads = really(face / "head.glb")
+        sound = leads is not None and leads.is_file() and leads.parent == face
         try:
             path = FaceStore(folder)._model(face, model, "the model")
         except FaceError:
-            assert target is not None  # a plain file with the right bytes is taken
+            assert not sound, target  # a file of the face's own directory, plain or by a link, is taken
             return
-        assert really(path) is not None and really(path).parent == face, target
+        assert sound and really(path) == leads, target
