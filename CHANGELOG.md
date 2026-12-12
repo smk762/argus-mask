@@ -9,8 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A take file that is not UTF-8 text is refused with a `TakeError`, as every other unreadable take is, not a
-  `UnicodeDecodeError`.
 - A LAM splat archive's member names are checked as the archive wrote them.
 - An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
   never does is refused as a `PackError`.

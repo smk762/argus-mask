@@ -36,28 +36,25 @@ def read_take(path: str | Path) -> tuple[StreamHeader, list[Frame], StreamEnd | 
     header: StreamHeader | None = None
     frames: list[Frame] = []
     end: StreamEnd | None = None
-    try:
-        with Path(path).open(encoding="utf-8") as handle:
-            for number, raw in enumerate(handle, 1):
-                if not raw.strip():
-                    continue
-                try:
-                    data = json.loads(raw)
-                    kind = data.get("type") if isinstance(data, dict) else None
-                    if kind == "header" and header is None:
-                        header = StreamHeader.model_validate(data)
-                    elif kind == "frame" and header is not None and end is None:
-                        frames.append(Frame.model_validate(data))
-                    elif kind == "end" and header is not None and end is None:
-                        end = StreamEnd.model_validate(data)
-                    else:
-                        raise TakeError(f"{path}:{number}: unexpected {kind!r} message")
-                except (ValueError, RuntimeError) as exc:
-                    if isinstance(exc, TakeError):
-                        raise
-                    raise TakeError(f"{path}:{number}: {exc}") from exc
-    except UnicodeDecodeError as exc:  # raised as the file is read, between the lines: not text at all
-        raise TakeError(f"{path}: not UTF-8 text: {exc}") from exc
+    with Path(path).open(encoding="utf-8") as handle:
+        for number, raw in enumerate(handle, 1):
+            if not raw.strip():
+                continue
+            try:
+                data = json.loads(raw)
+                kind = data.get("type") if isinstance(data, dict) else None
+                if kind == "header" and header is None:
+                    header = StreamHeader.model_validate(data)
+                elif kind == "frame" and header is not None and end is None:
+                    frames.append(Frame.model_validate(data))
+                elif kind == "end" and header is not None and end is None:
+                    end = StreamEnd.model_validate(data)
+                else:
+                    raise TakeError(f"{path}:{number}: unexpected {kind!r} message")
+            except (ValueError, RuntimeError) as exc:
+                if isinstance(exc, TakeError):
+                    raise
+                raise TakeError(f"{path}:{number}: {exc}") from exc
     if header is None:
         raise TakeError(f"{path}: no header line")
     return header, frames, end
