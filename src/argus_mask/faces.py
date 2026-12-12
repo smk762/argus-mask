@@ -355,7 +355,8 @@ def inspect_splat(path: str | Path) -> SplatReport:
         files: dict[str, zipfile.ZipInfo] = {}
         total = 0
         for info in infos:
-            name = _member_name(info.filename, label)
+            # The name as the archive wrote it (``orig_filename``): the one the browser that unpacks the head reads.
+            name = _member_name(info.orig_filename, label)
             if info.flag_bits & 0x1:
                 raise FaceError(f"{label}: {info.filename} is encrypted")
             if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):

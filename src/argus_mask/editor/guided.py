@@ -789,7 +789,8 @@ class GuidedStore:
 
     def _folder(self, build_id: str, path: Path) -> None:
         """Make the folders *path* is in, below the build's own directory and never it: a build removed meanwhile
-        is refused, not made again without its record."""
+        is refused, not made again without its record. A *path* that is itself a folder is refused too, in the
+        store's words: a file cannot be renamed onto one."""
         folder = self.directory(build_id).resolve()  # path is resolved (self.path)
         if not folder.is_dir():
             raise NoSuchBuild(f"there is no build {build_id!r}")
@@ -804,6 +805,9 @@ class GuidedStore:
             raise GuidedError(
                 f"{rel} is a file in build {build_id!r}, not a folder: keep this file under another path"
             ) from exc
+        if path.is_dir():
+            rel = path.relative_to(self.directory(build_id).resolve())
+            raise GuidedError(f"{rel} is a folder in build {build_id!r}, not a file: keep this file under another path")
 
     @staticmethod
     def _write(directory: Path, record: GuidedBuild, replaced: Callable[[], object] | None = None) -> None:
