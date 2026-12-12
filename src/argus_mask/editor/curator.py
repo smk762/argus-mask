@@ -221,13 +221,24 @@ class CuratorClient:
             )
             return
         scan = f"/scan/{parse.quote(scan_id, safe='')}"
-        try:
-            for at in range(0, len(paths), DELETE_BATCH):
-                body = json.dumps({"rel_paths": paths[at : at + DELETE_BATCH]}).encode()
+        # One batch failing used to skip every later batch and the scan delete, so those portraits and the scan
+        # record that named them both stayed. Try every batch, then the scan, and name whatever is still there.
+        left: list[str] = []
+        reasons: list[str] = []
+        for at in range(0, len(paths), DELETE_BATCH):
+            batch = paths[at : at + DELETE_BATCH]
+            body = json.dumps({"rel_paths": batch}).encode()
+            try:
                 self._call("POST", f"{scan}/delete", body)
+            except CuratorError as exc:
+                left.extend(batch)
+                reasons.append(str(exc))
+        try:
             self._call("DELETE", scan, b"")
         except CuratorError as exc:
-            log.warning("curator_images_left", folder=folder, reason=str(exc))
+            reasons.append(str(exc))
+        if reasons:
+            log.warning("curator_images_left", folder=folder, reason="; ".join(reasons), paths=left)
 
     def _call(self, method: str, path: str, body: bytes, *, content_type: str = "application/json") -> bytes:
         url = f"{self.url.rstrip('/')}{path}"

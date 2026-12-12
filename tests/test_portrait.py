@@ -551,6 +551,28 @@ def test_the_uploaded_portraits_are_taken_off_curator_again() -> None:
     assert _ask(Opener(select={"rows": rows}, delete=403), "c1")[0].keep_reason == ""
 
 
+def test_a_failed_image_delete_still_tries_every_batch_and_the_scan() -> None:
+    """A batch that curator refuses must not skip the later batches or the scan record, and the paths that stay
+    are named so they can be removed by hand."""
+    import json
+
+    import structlog
+
+    from argus_mask.editor.curator import DELETE_BATCH, CuratorClient
+
+    paths = [f"p{i}.png" for i in range(DELETE_BATCH + 1)]
+    opener = Opener(delete=500)
+    with structlog.testing.capture_logs() as logs:
+        CuratorClient("http://c", opener=opener)._remove("s1", paths, "mask-guided/guide")
+    posts = [body for method, path, body in opener.asked if method == "POST" and path.endswith("/delete")]
+    assert len(posts) == 2
+    assert json.loads(posts[0])["rel_paths"] == paths[:DELETE_BATCH]
+    assert json.loads(posts[1])["rel_paths"] == paths[DELETE_BATCH:]
+    assert [path for method, path, _ in opener.asked if method == "DELETE"] == ["/scan/s1"]
+    (left,) = [entry for entry in logs if entry["event"] == "curator_images_left"]
+    assert left["paths"] == paths and left["folder"] == "mask-guided/guide"
+
+
 def test_a_reply_cut_short_is_curators_error_and_the_clean_up_still_runs() -> None:
     """A transport failure that is no OSError (http.client's IncompleteRead) is a CuratorError: the delete that
     hits it costs the clean-up, never the check, and every delete after it is still asked."""
