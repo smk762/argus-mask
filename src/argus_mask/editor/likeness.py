@@ -30,7 +30,7 @@ from typing import Any
 import structlog
 
 from argus_mask.config import LikenessSettings
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
 from argus_mask.faces import sha256_file
 from argus_mask.models import is_face_id
 
@@ -157,14 +157,7 @@ class LikenessJobs:
             async with self._one:
                 job.state, job.stage = "running", "scoring"
                 result = await self._score(job)
-                # A thread cannot be cancelled: once the write starts it finishes, so a stop that arrives during it
-                # waits for it and the job reports what was stored, never "stopped" beside a result in the record.
-                put = asyncio.ensure_future(asyncio.to_thread(self.store.put, job.build_id, result, job.files))
-                try:
-                    kept = await asyncio.shield(put)
-                except asyncio.CancelledError:
-                    self._ended(job, await put)
-                    raise
+                kept = await written(self.store.put, job.build_id, result, job.files)
             self._ended(job, kept)
         except GuidedError as exc:
             job.state, job.stage, job.error = "failed", "failed", str(exc)

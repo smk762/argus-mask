@@ -22,7 +22,7 @@ import structlog
 from argus_cortex import utc_now
 
 from argus_mask.config import SpeechSettings
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
 from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
@@ -174,7 +174,7 @@ class SpeechJobs:
             async with self._one:
                 job.state, job.stage = "running", "measuring"
                 result = await self._measure(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result)
+                kept = await written(self.store.put, job.build_id, result)
             job.status = kept.standing
             job.scores = dict(kept.scores) if kept.scores else None
             if kept.standing in ("passed", "advisory"):

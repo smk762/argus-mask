@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import json
 import socket
 import threading
 import time
+import urllib.error
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -617,3 +621,69 @@ def test_a_blank_voice_id_never_reaches_the_clone_collection(monkeypatch: pytest
     with http_server(_json_ok) as (url, seen), pytest.raises(ClientError, match="no voice to delete"):
         client.delete_voice(f"{url}/synthesise/stream", voice_id)
     assert seen == []
+
+
+@contextlib.contextmanager
+def _answers(send) -> Iterator[str]:  # noqa: ANN001 - writes one 200 reply's body to the handler it is given
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            with contextlib.suppress(OSError):
+                send(self.wfile)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/synthesise"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_health_reply_over_the_cap_is_not_read_into_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "MAX_REPLY_BYTES", 1000)
+    with _answers(lambda out: out.write(b'{"engine": "' + b"x" * 5000 + b'"}')) as url:
+        assert client.tts_health(url) is None
+    with _answers(lambda out: out.write(b'{"engine": "miso"}')) as url:
+        assert client.tts_health(url) == {"engine": "miso"}
+
+
+def test_a_health_reply_that_trickles_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each read is inside the socket's timeout: only the whole reply's deadline ends this one."""
+    monkeypatch.setattr(client, "VOICES_TIMEOUT_S", 0.2)
+
+    def trickle(out) -> None:  # noqa: ANN001
+        out.write(b'{"engine": "miso"')
+        for _ in range(20):
+            out.write(b" ")
+            out.flush()
+            time.sleep(0.05)
+        out.write(b"}")
+
+    with _answers(trickle) as url:
+        assert client.tts_health(url) is None
+
+
+def test_clones_still_loading_have_their_own_wait_after_speakers_used_theirs(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = [0.0]
+    monkeypatch.setattr(
+        client, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    )
+    monkeypatch.setattr(client, "VOICES_LOADING_WAIT_S", 3.0)
+    busy = {"/speakers": 3, "/clones": 1}
+
+    def get(url: str, **_: object):  # noqa: ANN202
+        path = "/" + url.rsplit("/", 1)[1]
+        if busy[path]:
+            busy[path] -= 1
+            raise urllib.error.HTTPError(url, 503, "loading", None, None)
+        body = {"speakers": [{"id": "Ana"}]} if path == "/speakers" else {"clones": []}
+        return io.BytesIO(json.dumps(body).encode())
+
+    monkeypatch.setattr(client, "open_http", get)
+    assert [v["name"] for v in client._http_voices("http://tts.test/synthesise") or []] == ["speaker:Ana"]
