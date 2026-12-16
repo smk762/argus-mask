@@ -76,7 +76,7 @@ import urllib.request
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 import numpy as np
 import structlog
@@ -1525,6 +1525,15 @@ def create_editor_app(
         if voice_store.record(req.id) is not None:
             raise HTTPException(409, f"there is already a voice called {req.id}: delete it first, or pick another name")
         health = await asyncio.to_thread(client.tts_health, tts)
+        if health is None:
+            # No answer is not "local": a hosted engine whose /health is failing may still take the clips.
+            base = client.http_base(tts)
+            raise HTTPException(
+                502,
+                f"the TTS service at {base} does not answer {base}/health with its JSON, so whether it is hosted is "
+                "not known and no recording was sent to it: check that the service is up and answers /health, then "
+                "make the voice again, or pick another TTS service",
+            )
         if client.tts_hosted(health):
             # A hosted engine (argus-echo's grok) would send these clips, a real person's voice among them, to a
             # third party, under rules the Voices page does not check (Grok: one clip of 90-120 s, an xAI
@@ -1593,9 +1602,36 @@ def create_editor_app(
                 k: made.get(k) for k in ("companion_id", "voice_clone_id", "total_seconds", "engine") if k in made
             },
         }
-        await asyncio.to_thread(voice_store.write, record, paths)
+        try:
+            # The bytes that were sent, not the staged files: those may have been evicted while the service cloned.
+            await asyncio.to_thread(voice_store.write, record, [data for _, data in clips])
+        except Exception as exc:  # noqa: BLE001 - any failure leaves the clone with no record
+            # Without its record nothing here can find the clone again, a revocation least of all: take it back.
+            await unmake_voice(tts, record, exc)
         log.info("voice_made", voice=req.id, source=source["kind"], delivery=req.delivery)
         return record
+
+    async def unmake_voice(tts: str, record: dict, failed: Exception) -> NoReturn:
+        """Delete a clone whose record could not be written from its service, and answer with what is left to do."""
+        clone, base = service_voice_id(record), client.http_base(tts)
+        why = f"the voice's record could not be saved in {ed.voices_dir} ({type(failed).__name__}: {failed})"
+        try:
+            await asyncio.to_thread(client.delete_voice, tts, clone)
+        except Exception as exc:  # noqa: BLE001 - whatever stopped the delete, the person must hear of the clone
+            if getattr(exc, "status", None) != 404:  # gone already is what was wanted
+                log.error("voice_orphaned", voice=record["id"], clone=clone, tts=base, reason=str(exc))
+                raise HTTPException(
+                    500,
+                    f"{why}, and its clone {clone!r} could not be deleted from {base} ({exc}): delete {clone!r} on "
+                    "that service by hand, since nothing here (a consent revocation included) can find it, then free "
+                    "space or fix the folder's permissions and make the voice again",
+                ) from failed
+        log.warning("voice_unmade", voice=record["id"], clone=clone, tts=base, reason=str(failed))
+        raise HTTPException(
+            500,
+            f"{why}, so its clone was deleted from {base} and no voice was made: free space or fix the folder's "
+            "permissions, then make the voice again",
+        ) from failed
 
     @app.post("/voice/try")
     async def voice_try(req: VoiceTry, request: Request) -> Response:

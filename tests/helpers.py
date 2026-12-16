@@ -334,6 +334,8 @@ def fake_tts(
     then nothing for that long, like a model that is still generating.
     """
     seen: list[dict] = []
+    if voices is not None:  # a service that lists voices says what it is, as Miso and argus-echo do
+        voices = {"health": {"engine": "miso", "device": "cuda"}, **voices}
     payload = pcm.astype("<f4").tobytes()
 
     class Handler(BaseHTTPRequestHandler):

@@ -30,6 +30,7 @@ import threading
 import time
 import uuid
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -142,7 +143,8 @@ class VoiceStore:
         except (OSError, ValueError):
             return None
 
-    def write(self, record: dict, clips: list[Path]) -> None:
+    def write(self, record: dict, clips: Sequence[Path | bytes]) -> None:
+        """Keep a voice's record and its clips, each a WAV file to copy or the WAV's bytes."""
         voice_id = record.get("id")
         if not isinstance(voice_id, str) or not re.fullmatch(VOICE_ID, voice_id):
             raise VoiceError(f"{voice_id!r} is not a voice id")
@@ -152,7 +154,7 @@ class VoiceStore:
             self._write(self.root / voice_id, record, clips)
 
     @staticmethod
-    def _write(folder: Path, record: dict, clips: list[Path]) -> None:
+    def _write(folder: Path, record: dict, clips: Sequence[Path | bytes]) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         # Everything new is copied under temp names of its own first, so a copy that fails (a staged clip evicted
         # meanwhile, a full disk) leaves the voice as it was, and a clip re-saved from the folder itself is read
@@ -161,8 +163,11 @@ class VoiceStore:
         made = [(folder / f"clip-{i + 1}.wav.{part}.part", folder / f"clip-{i + 1}.wav") for i in range(len(clips))]
         tmp = folder / f"voice.json.{part}.part"
         try:
-            for (temp, _), path in zip(made, clips, strict=True):
-                shutil.copyfile(path, temp)
+            for (temp, _), clip in zip(made, clips, strict=True):
+                if isinstance(clip, bytes):
+                    temp.write_bytes(clip)
+                else:
+                    shutil.copyfile(clip, temp)
             tmp.write_text(json.dumps(record, indent=2) + "\n")
         except BaseException:
             for temp, _ in made:

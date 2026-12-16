@@ -69,6 +69,7 @@ def test_making_a_voice_when_the_tts_cannot_list_its_voices_is_a_502(voices_page
     def refused(tts: str) -> None:
         raise client.ClientError(f"the TTS service at {tts} does not answer")
 
+    monkeypatch.setattr(client, "tts_health", lambda tts: {"engine": "miso"})  # up, but its voice list fails
     monkeypatch.setattr(client, "tts_voices", refused)
     with voices_page("http://127.0.0.1:1/synthesise") as c:
         sha = check(c, speechlike())["sha"]

@@ -11,8 +11,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from argus_mask import client
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.app import create_editor_app
+from argus_mask.editor.voices import VoiceStore
 from tests.helpers import fake_tts, write_consent
 from tests.test_voice import TEXT, speechlike
 
@@ -119,6 +121,69 @@ def test_a_hosted_engine_is_never_sent_the_clips_and_says_where_to_make_the_voic
         assert "XTTS" in refused.json()["detail"] and "ARGUS_XTTS_URL" in refused.json()["detail"]
         assert seen == []  # nothing reached the service
         assert not list((tmp_path / "voices").glob("*/voice.json"))  # and no record of a voice that was not made
+
+
+@pytest.mark.parametrize("voices", [None, {"clones": {"clones": []}, "health": None}], ids=["404", "not an object"])
+def test_a_service_whose_health_does_not_answer_is_never_sent_the_clips(voices_page, tmp_path, voices) -> None:
+    """Not knowing whether an engine is hosted is not knowing it is local: refused before anything is sent."""
+    with fake_tts(speechlike(1.0, 24000), 24000, voices=voices) as (tts, seen), voices_page(tts) as c:
+        sha = check(c, speechlike())["sha"]
+        refused = c.post("/voice/create", json=make_body(sha))
+        assert refused.status_code == 502, refused.text
+        assert "/health" in refused.json()["detail"] and "no recording was sent" in refused.json()["detail"]
+        assert seen == []  # nothing reached the service
+        assert not list((tmp_path / "voices").glob("*/voice.json"))
+
+
+def test_a_clone_whose_record_cannot_be_saved_is_deleted_from_the_service(voices_page, tmp_path, monkeypatch) -> None:
+    """Revocation finds a voice by its voice.json alone: a clone left without one could never be deleted."""
+
+    def full(*_: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(VoiceStore, "write", full)
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),
+        voices_page(tts) as c,
+    ):
+        sha = check(c, speechlike())["sha"]
+        failed = c.post("/voice/create", json=make_body(sha))
+        assert failed.status_code == 500, failed.text
+        assert "No space left" in failed.json()["detail"] and "was deleted from" in failed.json()["detail"]
+        assert [next(iter(s)) for s in seen] == ["clone", "delete"] and seen[-1] == {"delete": "ginger-warm"}
+
+        # The service will not delete it either: the answer names the clone and where it is, to delete by hand.
+        def down(*_: object) -> None:
+            raise client.ClientError("the TTS service does not answer")
+
+        monkeypatch.setattr(client, "delete_voice", down)
+        left = c.post("/voice/create", json=make_body(sha))
+        assert left.status_code == 500, left.text
+        assert "'ginger-warm'" in left.json()["detail"] and "by hand" in left.json()["detail"]
+        assert tts.split("/synthesise")[0] in left.json()["detail"]
+
+
+def test_a_clip_evicted_while_the_service_clones_is_still_kept_with_the_voice(
+    voices_page, tmp_path, monkeypatch
+) -> None:
+    """The staged clips are a cache other uploads push files out of, and a clone takes minutes."""
+    clone_voice = client.clone_voice
+
+    def evicting(*args):  # noqa: ANN002, ANN202
+        for staged in (tmp_path / "voices" / ".staged").glob("*.wav"):
+            staged.unlink()
+        return clone_voice(*args)
+
+    monkeypatch.setattr(client, "clone_voice", evicting)
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),
+        voices_page(tts) as c,
+    ):
+        sha = check(c, speechlike())["sha"]
+        made = c.post("/voice/create", json=make_body(sha))
+    assert made.status_code == 200, made.text
+    assert (tmp_path / "voices" / "ginger-warm" / "clip-1.wav").read_bytes() == wav(speechlike())
+    assert not [s for s in seen if "delete" in s]
 
 
 def test_a_personal_voice_records_where_it_came_from_and_is_not_cleared(voices_page) -> None:

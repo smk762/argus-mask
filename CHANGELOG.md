@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
 
+### Fixed
+
+- **The Voices page sends no recording to a TTS service that does not say what it is**: making a voice is refused
+  (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
+  with a failing `/health` could be sent a real person's clips.
+- **A clone whose record cannot be saved is deleted from the TTS service again**, or, when that fails too, the answer
+  names the clone and the service so it can be deleted by hand. It was left there with no `voice.json`, where a
+  consent revocation could not find it. The clips kept with a voice are now the bytes that were sent, so a staged
+  clip evicted during a long clone no longer fails the save.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added
