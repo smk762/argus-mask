@@ -22,6 +22,7 @@ a half-made face is never listed.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -493,6 +494,19 @@ def _sync_dir(directory: Path) -> None:
             os.fsync(fd)
     finally:
         os.close(fd)
+
+
+async def written[T](write: Callable[..., T], *args: object) -> T:
+    """Run a record write in a thread and see it through. A thread cannot be cancelled, so a stop that arrives once the
+    write has started waits for it: the job reports what was stored, never "stopped" beside a result in the record,
+    and keeps its place in the queue until the write is over."""
+    task = asyncio.ensure_future(asyncio.to_thread(write, *args))
+    while not task.done():
+        try:
+            await asyncio.wait([task])  # cancelling this wait leaves the write's own future alone
+        except asyncio.CancelledError:
+            continue  # once, or again and again: nothing is left to stop
+    return task.result()
 
 
 class GuidedStore:

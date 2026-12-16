@@ -1452,6 +1452,7 @@ const json = async (url) => {{
 {_function(source, "function renderJob(")}
 {_function(source, "async function follow(")}
 {_function(source, "async function start(")}
+{_function(source, "async function findStarted(")}
 const buttons = () => ['send', 'stop'].map((b) => $(b).disabled);
 await start(async () => {{ const err = new Error('no'); err.status = 403; throw err; }});
 const refused = {{ state: job.state, buttons: buttons(), calls: calls.slice() }};
@@ -1463,6 +1464,38 @@ console.log(JSON.stringify({{ refused, lost: {{ state: job.state, id: job.id, bu
     assert out["lost"]["state"] == "running" and out["lost"]["id"] == "j1"
     assert out["lost"]["buttons"] == [True, False]
     assert "/broadcast/state" in out["lost"]["calls"]
+
+
+def test_a_lost_start_the_editor_cannot_answer_for_is_asked_after_until_it_can() -> None:
+    """With the editor unreachable there is no job id: Stop stays off (there is nothing to name), Send too, and
+    /broadcast/state is asked again until it says whether the broadcast is playing."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const refresh = () => {{}}; const loadRecordings = () => {{}};
+const LOST_POLL_MS = 5000;
+const timers = [];
+globalThis.setTimeout = (fn, ms) => timers.push([fn, ms]);
+let job = null; let face = 'f';
+let up = false;
+const json = async (url) => {{
+  if (!up) throw new Error('Failed to fetch');
+  return {{ jobs: [] }};
+}};
+{_function(source, "function renderJob(")}
+{_function(source, "async function follow(")}
+{_function(source, "async function start(")}
+{_function(source, "async function findStarted(")}
+const buttons = () => ['send', 'stop'].map((b) => $(b).disabled);
+await start(async () => {{ throw new Error('Failed to fetch'); }});
+const lost = {{ state: job.state, buttons: buttons(), next: timers.map((t) => t[1]) }};
+up = true;
+await timers.shift()[0]();
+console.log(JSON.stringify({{ lost, ended: {{ state: job.state, buttons: buttons(), left: timers.length }} }}));
+""")
+    assert out["lost"] == {"state": "lost", "buttons": [True, True], "next": [5000]}
+    assert out["ended"] == {"state": "refused", "buttons": [False, True], "left": 0}
 
 
 def test_a_service_listed_without_a_voices_array_is_asked_again_not_a_crash() -> None:

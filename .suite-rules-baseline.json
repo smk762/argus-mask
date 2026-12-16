@@ -45,36 +45,6 @@
   },
   {
    "rule": "data-path-join",
-   "path": "demo/build.py",
-   "text": "(source / f[\"file\"]).is_file()",
-   "count": 1
-  },
-  {
-   "rule": "data-path-join",
-   "path": "demo/build.py",
-   "text": "and hashlib.sha256((source / f[\"file\"]).read_bytes()).hexdigest() == f[\"sha256\"]",
-   "count": 1
-  },
-  {
-   "rule": "data-path-join",
-   "path": "demo/build.py",
-   "text": "clips.append(json.loads((source / \"clip.json\").read_text(encoding=\"utf-8\")))",
-   "count": 1
-  },
-  {
-   "rule": "data-path-join",
-   "path": "demo/build.py",
-   "text": "shutil.copyfile(source / f[\"file\"], target / f[\"file\"])",
-   "count": 2
-  },
-  {
-   "rule": "data-path-join",
-   "path": "demo/build.py",
-   "text": "shutil.copytree(source, out / \"clips\" / clip_id)",
-   "count": 2
-  },
-  {
-   "rule": "data-path-join",
    "path": "demo/make_clips.py",
    "text": "index = [c[\"id\"] for c in spec[\"clips\"] if (HERE / \"clips\" / c[\"id\"] / \"clip.json\").is_file()]",
    "count": 1

@@ -24,7 +24,7 @@ from typing import Any
 import structlog
 
 from argus_mask.config import RestSettings
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
 from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
@@ -172,7 +172,7 @@ class RestFits:
             async with self._one:
                 job.state, job.stage = "running", "fitting"
                 result = await self._fit(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result, job.files)
+                kept = await written(self.store.put, job.build_id, result, job.files)
             job.status = kept.standing
             if kept.standing == "passed":
                 job.state, job.stage = "done", "done"

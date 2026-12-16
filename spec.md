@@ -72,6 +72,7 @@ The server:
 
 - It lives in this repo as `a2f/` (a Dockerfile and the server), built by compose and not published to PyPI. This is how argus-cull keeps its NudeNet and SingGuard sidecars.
 - The image is a CUDA 12.9 base with TensorRT 10.13 and the SDK built from source at a pinned commit. The model downloads on first start. Its TensorRT engine is built on the host's own card, for one stream, and cached on a volume, so the first start takes a minute or two and later ones do not.
+- `WS /drive` needs the server's token (`Authorization: Bearer <A2F_TOKEN>`, mask's `ARGUS_MASK_A2F_TOKEN`), compared in constant time; without `A2F_TOKEN` set the server refuses every stream. It refuses any request with an `Origin`. `/health` has no auth, and compose publishes the port on loopback unless `A2F_PUBLISH` says otherwise.
 - `WS /drive`: the first message is JSON (`fps`, `sample_rate`); the server answers with the names of its weights; then 16 kHz mono float32 PCM in, and one message out per animation frame (its number and the weights). `{"end": true}` flushes the tail.
 - `GET /health`: whether it is ready, which model, and why not if not.
 - One stream at a time. Mask already allows one source per face, and 0.1 runs one face at a time against it.
@@ -85,7 +86,7 @@ A face is a directory under the assets root: a `.glb` and a `manifest.json`.
 
 - **Model contract.** glTF 2.0 binary with morph targets named for the 52 ARKit blendshapes. `argus-mask inspect` lists which of the 52 are present, which are missing, and any extras. A face missing shapes still loads; the missing ones are reported and ignored.
 - **Manifest** (versioned, wire schema committed): `id`, `name`, `model` (file name and sha256), `blendshapes` (the names found), `framing` (camera distance and height for the head), and `provenance`.
-- **Provenance is required.** `kind` is `personal`, `stock`, `synthetic`, `consented` or `curated`; with it go `source`, `license` (not needed for `personal`) and `notes`, and for `consented` the `subject` and the release's sha256; a generated face may add a `generator` (model, its sha256, seed, prompt). The server refuses to list a face whose manifest has no provenance, or a `consented` face whose release's consent record (`<assets>/.consent/`, docs/consent.md) does not cover it now; a consented face always carries the disclosure label. `curated` is refused until 0.3 defines what a curated face must prove.
+- **Provenance is required.** `kind` is `personal`, `stock`, `synthetic`, `consented` or `curated`; with it go `source`, `license` (not needed for `personal`) and `notes`, and for `consented` the `subject` and the release's sha256; a generated face may add a `generator` (model, its sha256, seed, prompt). The server refuses to serve a face (to list it, or to answer any `/face/{id}` route: manifest, model, rest set, scene, consent verdict) whose manifest has no provenance, or a `consented` face whose release's consent record (`<assets>/.consent/`, docs/consent.md) does not cover it now: one loader checks, and a refused face is a 404, as an unknown id is; a consented face always carries the disclosure label. `curated` is refused until 0.3 defines what a curated face must prove.
 - **Personal and cleared.** `personal` is the user's own use, anything lawful in private (a cartoon, a film character), and is never `cleared`; `stock`, `synthetic` and `consented` are. The floor is the law: what argus-darkroom refuses is not a face here either. Only cleared faces and voices go in the repo, its fixtures, its examples, demos or anything commercial.
 
 ### The stock head
@@ -171,7 +172,8 @@ The package is scaffolded from `argus-pkg-template` with the CLI and server opti
 - `WS /session/{face_id}/view`: first message is the stream header, then binary audio chunks and JSON frames, then an `end`. A viewer that joins mid-stream gets the header and then whatever comes next.
 - Both sockets apply the write guard's origin rule by hand, because neither CORS nor `WriteGuard` covers a WebSocket: no `Origin`, the server's own host, or a configured origin.
 - `GET /`: the viewer. Static files in the package (plain ES modules, three.js vendored, no build step), the pattern argus-survey uses for its bundled viewer.
-- `WriteGuard` and `cross_site_refuse` from cortex. Opening a source socket is a write.
+- `POST /push` and `POST /speak`: a source over HTTP (`/speak` through the TTS service at `TTS_URL`). Both are writes.
+- `WriteGuard` and `cross_site_refuse` from cortex. Opening a source socket is a write, and so is every `POST`: a cross-site one is refused, and with `READ_ONLY` set every write is.
 
 **Wire** (`schema/mask-wire.schema.json`, from `argus-mask schema`):
 
