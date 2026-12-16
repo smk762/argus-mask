@@ -13,10 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The Audio2Face server needs `A2F_TOKEN`** (suite rule `admin-fail-open`). With none set it refuses every
   `WS /drive` with 503, where it used to let any client that reached the port drive the GPU; its `/health` answers
   `ready: false` with the reason, which mask's own `/health` shows. There is no opt-out: the server listens on every
-  address of its container, so it cannot tell who reaches it. `a2f/check.py` sends the token from `A2F_TOKEN`.
+  address of its container, so it cannot tell who reaches it. `a2f/check.py` sends the token from `A2F_TOKEN`, and
+  `demo/make_clips.py` from `ARGUS_MASK_A2F_TOKEN`.
   **Migration:** before updating the a2f image, set `A2F_TOKEN` (`openssl rand -hex 32`) in compose's `.env`, which
   gives it to both services, or set it on the server and `ARGUS_MASK_A2F_TOKEN` to the same value on mask; then
   recreate both.
+- **argus-cortex `>=0.22,<0.23`** (was `>=0.20,<0.21`; `demo/requirements.txt` with it). Cortex now refuses an on/off
+  setting it does not recognise instead of reading it as off, so `ARGUS_MASK_READ_ONLY=enabled`, which used to leave
+  writes open, stops the server and the editor at startup with an error that names the variable. **Migration:** set it
+  to `1` or `0` (`true`, `yes`, `on` and their opposites also work).
+- CI calls argus-ci at its `v1.3.0` release (python-ci, suite-rules, suite-check, pages-deploy), from `v1.0.0`. The
+  suite-rules baseline takes the hits of the rules new to it (`data-path-join` 12, `dockerfile-user-copy` 4,
+  `entrypoints-on-top` 3, `agent-instruction-owners` 2, `admin-fail-open` 1) as their to-do list.
 
 ## [0.5.0] - 2026-12-10
 

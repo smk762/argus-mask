@@ -2,7 +2,148 @@
  "version": 1,
  "tools": {
   "ruff": "0.15.16",
-  "semgrep": "1.180.0"
+  "semgrep": "1.188.0",
+  "pyyaml": "6.0.4"
  },
- "entries": []
+ "rules": [
+  "admin-fail-open",
+  "agent-instruction-owners",
+  "agpl-import",
+  "blocking-in-async",
+  "compose-loopback",
+  "cortex-copy",
+  "cortex-fs-copy",
+  "data-path-join",
+  "dockerfile-user-copy",
+  "entrypoints-on-top",
+  "handler-scans-all",
+  "handrolled-health",
+  "missing-timeout",
+  "model-call-bypass",
+  "peer-url-fallback",
+  "predictable-tmp",
+  "request-path-to-fs",
+  "request-url-outbound",
+  "service-peer-label",
+  "sibling-checkout-read",
+  "silent-except",
+  "token-compare",
+  "urllib-scheme-allowlist"
+ ],
+ "entries": [
+  {
+   "rule": "admin-fail-open",
+   "path": "a2f/server.py",
+   "text": "if self.config.token:",
+   "count": 1
+  },
+  {
+   "rule": "agent-instruction-owners",
+   "path": ".cursor/rules/agent-coding-packs.mdc",
+   "text": "---",
+   "count": 1
+  },
+  {
+   "rule": "agent-instruction-owners",
+   "path": "AGENTS.md",
+   "text": "<!-- ai-audit:agent-packs:start -->",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/build.py",
+   "text": "(source / f[\"file\"]).is_file()",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/build.py",
+   "text": "and hashlib.sha256((source / f[\"file\"]).read_bytes()).hexdigest() == f[\"sha256\"]",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/build.py",
+   "text": "clips.append(json.loads((source / \"clip.json\").read_text(encoding=\"utf-8\")))",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/build.py",
+   "text": "shutil.copyfile(source / f[\"file\"], target / f[\"file\"])",
+   "count": 2
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/build.py",
+   "text": "shutil.copytree(source, out / \"clips\" / clip_id)",
+   "count": 2
+  },
+  {
+   "rule": "data-path-join",
+   "path": "demo/make_clips.py",
+   "text": "index = [c[\"id\"] for c in spec[\"clips\"] if (HERE / \"clips\" / c[\"id\"] / \"clip.json\").is_file()]",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "src/argus_mask/editor/guided.py",
+   "text": "elif held.exists():",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "src/argus_mask/editor/guided.py",
+   "text": "held.unlink(missing_ok=True)",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "src/argus_mask/editor/guided.py",
+   "text": "os.replace(held, path)",
+   "count": 1
+  },
+  {
+   "rule": "data-path-join",
+   "path": "src/argus_mask/editor/lam_build.py",
+   "text": "data[name] = (listed[\"file\"], (entry / listed[\"file\"]).read_bytes())",
+   "count": 1
+  },
+  {
+   "rule": "dockerfile-user-copy",
+   "path": "tests/test_image.py",
+   "text": "assert \"useradd --uid 10001\" in base",
+   "count": 1
+  },
+  {
+   "rule": "dockerfile-user-copy",
+   "path": "tests/test_image.py",
+   "text": "assert re.search(r\"useradd --uid 1000 --gid mask \", text)",
+   "count": 1
+  },
+  {
+   "rule": "dockerfile-user-copy",
+   "path": "tests/test_image.py",
+   "text": "users = re.findall(r\"^USER\\s+(\\S+)\", text, flags=re.MULTILINE)",
+   "count": 2
+  },
+  {
+   "rule": "entrypoints-on-top",
+   "path": "src/argus_mask/cli.py",
+   "text": "\"\"\"The ``argus-mask`` command (the ``[cli]`` extra).\"\"\"",
+   "count": 1
+  },
+  {
+   "rule": "entrypoints-on-top",
+   "path": "src/argus_mask/editor/app.py",
+   "text": "from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body",
+   "count": 1
+  },
+  {
+   "rule": "entrypoints-on-top",
+   "path": "src/argus_mask/editor/scripts.py",
+   "text": "from argus_mask.server.app import create_app",
+   "count": 1
+  }
+ ]
 }
