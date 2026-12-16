@@ -87,12 +87,6 @@
   },
   {
    "rule": "data-path-join",
-   "path": "scripts/make_modifiers.py",
-   "text": "if not (root / group / f\"{stem}.target.gz\").is_file():",
-   "count": 1
-  },
-  {
-   "rule": "data-path-join",
    "path": "src/argus_mask/editor/guided.py",
    "text": "elif held.exists():",
    "count": 1
