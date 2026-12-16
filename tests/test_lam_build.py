@@ -121,6 +121,35 @@ def test_a_stand_in_that_fails_under_set_e_still_releases_its_lock(tmp_path: Pat
     assert not (tmp_path / "fake" / "overlaps").exists()
 
 
+def test_a_cached_file_that_leaves_the_cache_is_dropped(tmp_path: Path) -> None:
+    """A result.json that names a path outside its cache entry is not a head: it is dropped, unread."""
+    import json  # noqa: PLC0415
+
+    secret = tmp_path / "secret.txt"
+    secret.write_bytes(b"not-a-head")
+    store = GuidedStore(tmp_path)
+    builds = LamBuilds(store, LamSettings(cache=4))
+    key = "abc"
+    entry = builds.cache_dir / key
+    entry.mkdir(parents=True)
+    (entry / "result.json").write_text(
+        json.dumps(
+            {
+                "files": {
+                    "head": {
+                        "file": "../../../../secret.txt",
+                        "sha256": hashlib.sha256(b"not-a-head").hexdigest(),
+                    }
+                },
+                "checks": [],
+                "scores": {},
+            }
+        )
+    )
+    assert builds._from_cache(key, LamJob(id="j", build_id="g", candidate="c1")) is None
+    assert secret.read_bytes() == b"not-a-head"
+
+
 def test_a_stand_in_whose_container_is_never_killed_fails_rather_than_hangs(tmp_path: Path) -> None:
     """HANGS waits for its container's kill; a build that never sends it must fail the test, not stall the run."""
     started = time.monotonic()

@@ -841,6 +841,39 @@ def test_an_original_that_cannot_be_put_back_is_kept_and_named(tmp_path: Path, m
     assert str(held[0]) in str(caught.value)
 
 
+def test_a_new_file_that_cannot_be_removed_keeps_the_journal(tmp_path: Path, monkeypatch) -> None:
+    """A put that added a file and then failed must not drop the journal when that file cannot be removed: the
+    next read removes it, under the record that does not name it."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait", "candidates/c1/crop.png": b"new crop"}
+    second = result("source", outputs=[store.artifact(f.split("/")[-1][:-4], f, d) for f, d in new.items()])
+    home = store.directory("guide")
+    real_unlink = Path.unlink
+
+    def stuck(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "crop.png":
+            raise OSError(13, "Permission denied")
+        real_unlink(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_write", lambda *_a, **_k: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        patch.setattr(Path, "unlink", stuck)
+        with pytest.raises(GuidedError, match="could not be removed") as caught:
+            store.put("guide", second, new)
+    assert "crop.png" in str(caught.value)
+    assert (home / ".put.journal").is_file()
+    assert (home / "candidates" / "c1" / "portrait.png").read_bytes() == b"old portrait"
+    assert (home / "candidates" / "c1" / "crop.png").is_file()
+    for art in store.load("guide").get("source", "c1").outputs:
+        assert hashlib.sha256(store.path("guide", art.file).read_bytes()).hexdigest() == art.sha256
+    assert not (home / "candidates" / "c1" / "crop.png").exists()
+    assert not (home / ".put.journal").exists()
+    assert (home / "candidates" / "c1" / "portrait.png").read_bytes() == b"old portrait"
+
+
 @pytest.mark.parametrize("failure", [OSError(28, "No space left on device"), KeyboardInterrupt()], ids=type)
 def test_an_original_left_stranded_is_put_back_by_the_next_read(tmp_path: Path, monkeypatch, failure) -> None:
     """A put whose rollback strands an original (an error, or an interrupt that reports nothing) keeps its journal,

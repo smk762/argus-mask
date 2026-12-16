@@ -340,6 +340,21 @@ def test_a_lock_with_a_bad_rest_set_is_refused(tmp_path, monkeypatch, rest) -> N
         fetch_stock_head.read_lock("splat-test", locks)
 
 
+def test_installing_a_rest_set_does_not_change_the_process_umask(tmp_path, monkeypatch) -> None:
+    """The mode is set on the file. umask is the whole process: another thread could create a file while it is 0."""
+    assets = tmp_path / "assets"
+    assets.mkdir()
+
+    def refuse_umask(*_args: object) -> int:
+        raise AssertionError("umask is process-wide")
+
+    monkeypatch.setattr(fetch_stock_head.os, "umask", refuse_umask)
+    note = fetch_stock_head.install_rest(assets, "splat-test", REST)
+    path = assets / "expressions.json"
+    assert note == "rest set fit-splat-test chosen for splat-test"
+    assert path.stat().st_mode & 0o777 == 0o644
+
+
 def test_a_rest_set_waits_for_the_editors_lock_and_loses_no_change_made_meanwhile(tmp_path) -> None:
     """The editor writes expressions.json too: a set it adds while a fetch installs one must survive both writes."""
     import fcntl  # noqa: PLC0415

@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
+from argus_cortex.fs import safe_join
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
 
 from argus_mask.config import LamSettings
@@ -624,7 +625,9 @@ class LamBuilds:
             kept = json.loads((entry / "result.json").read_text(encoding="utf-8"))
             data = {}
             for name, listed in kept["files"].items():
-                data[name] = (listed["file"], (entry / listed["file"]).read_bytes())
+                # result.json is data this process wrote; a file swapped in later must still stay under the entry.
+                kept_file = safe_join(entry, listed["file"], label="cached file")
+                data[name] = (listed["file"], kept_file.read_bytes())
                 if hashlib.sha256(data[name][1]).hexdigest() != listed["sha256"]:
                     raise ValueError(f"{listed['file']} is not what was kept")
             checks = [Check.model_validate(c) for c in kept["checks"]]

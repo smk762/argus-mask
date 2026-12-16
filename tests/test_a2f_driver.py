@@ -83,6 +83,27 @@ def test_the_driver_sends_the_servers_token(monkeypatch: pytest.MonkeyPatch, tok
     assert seen["additional_headers"] == sent
 
 
+def test_a_token_is_not_sent_in_clear_off_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Loopback may carry the token (it never leaves the host). Another host on http may not, unless asked."""
+    seen: dict = {}
+
+    async def connect(*_args: object, **kwargs: object) -> FakeSocket:
+        seen.update(kwargs)
+        return FakeSocket(ConnectionResetError("reset by peer"))
+
+    monkeypatch.setattr(websockets, "connect", connect)
+    monkeypatch.delenv("ARGUS_MASK_A2F_INSECURE_TOKEN", raising=False)
+    driver = A2FDriver("http://10.0.0.8:8110", "s3cret")
+    with pytest.raises(DriverError, match="in clear"):
+        asyncio.run(driver.open(30))
+    assert seen == {}
+    assert "in clear" in (asyncio.run(driver.check()) or "")
+    monkeypatch.setenv("ARGUS_MASK_A2F_INSECURE_TOKEN", "1")
+    with pytest.raises(DriverError, match="reset by peer"):
+        asyncio.run(driver.open(30))
+    assert seen["additional_headers"] == {"Authorization": "Bearer s3cret"}
+
+
 def test_the_token_comes_from_the_environment_and_stays_out_of_repr(monkeypatch: pytest.MonkeyPatch) -> None:
     from argus_mask.config import Settings  # noqa: PLC0415
     from argus_mask.drivers import build_driver  # noqa: PLC0415

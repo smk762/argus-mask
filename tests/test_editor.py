@@ -572,9 +572,26 @@ def test_an_earlier_build_can_be_shown_by_its_key(client, rig) -> None:
     first = client.post("/build", json=preset()).json()
     client.post("/build", json=preset(targets={"head-square": 0.5}))
     assert client.get(f"/cache/{first['key']}").json()["model"]["sha256"] == first["manifest"]["model"]["sha256"]
-    assert client.get(f"/cache/{first['key']}/model").content[:4] == b"glTF"
+    model = client.get(f"/cache/{first['key']}/model")
+    assert model.content[:4] == b"glTF" and model.headers["content-type"].startswith("model/gltf-binary")
     for bad in ["0" * 64, "nothex", "A" * 64, "0" * 63 + "g"]:  # unknown, or not a key at all
         assert client.get(f"/cache/{bad}").status_code == 404
+
+
+def test_a_cached_splat_is_served_as_a_zip(client, rig, tmp_path) -> None:
+    """The cache key's model is typed from the manifest, as /face/{id}/model is: a splat is a zip, not a glb."""
+    from tests.helpers import make_splat_face  # noqa: PLC0415
+
+    face = make_splat_face(tmp_path, "splat-head")
+    key = "ab" * 32
+    cache = rig["assets"] / ".preview" / ".cache" / key
+    cache.mkdir(parents=True)
+    for item in face.iterdir():
+        shutil.copy(item, cache / item.name)
+    served = client.get(f"/cache/{key}/model")
+    assert served.status_code == 200, served.text
+    assert served.headers["content-type"].split(";")[0] == "application/zip"
+    assert served.content == (face / "head.zip").read_bytes()
 
 
 def test_the_cache_keeps_the_most_recently_used(rig) -> None:

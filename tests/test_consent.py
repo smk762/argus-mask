@@ -414,6 +414,44 @@ def test_say_refuses_a_voice_out_of_scope(tmp_path, monkeypatch) -> None:
 # ── revocation ────────────────────────────────────────────────────────────────
 
 
+def test_one_trash_failure_does_not_stop_the_rest_of_a_revocation(tmp_path, monkeypatch) -> None:
+    """A folder that will not move is reported and left. Later voices are still deleted, and later faces still go."""
+    import errno  # noqa: PLC0415
+
+    from argus_mask import consent as consent_mod  # noqa: PLC0415
+
+    voices = tmp_path / "voices"
+    make_voice(voices, "a-person-neutral")
+    make_voice(voices)
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    make_face(tmp_path, "zulu", provenance=CONSENTED)
+    write_consent(tmp_path)
+    real = consent_mod._trash
+
+    def stuck(folder, bin_, stamp):  # noqa: ANN001
+        if folder.name in {"a-person-neutral", "agreed"}:
+            raise OSError(errno.EPERM, f"{folder} could not be moved")
+        return real(folder, bin_, stamp)
+
+    monkeypatch.setattr(consent_mod, "_trash", stuck)
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert "could not be moved" in done.voices_failed["a-person-neutral"]
+    assert (voices / "a-person-neutral").is_dir()
+    assert done.voices_removed == ["a-person-warm"]
+    assert "could not be moved" in done.unreadable[str(tmp_path / "agreed")]
+    assert (tmp_path / "agreed").is_dir()
+    assert done.faces_trashed == ["zulu"]
+    assert (tmp_path / ".trash" / "zulu-t" / "manifest.json").is_file()
+
+
 def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
     voices = tmp_path / "voices"
     make_voice(voices)

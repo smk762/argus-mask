@@ -159,9 +159,9 @@ def _install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(json.dumps(raw, indent=2) + "\n")
-        mask = os.umask(0)
-        os.umask(mask)
-        os.chmod(partial, 0o666 & ~mask)
+        # mkstemp is 0o600. The editor and the server both read this file, so it is owner-writable and
+        # world-readable. chmod, never umask: umask is the whole process, and another thread may create a file.
+        os.chmod(partial, 0o644)
         os.replace(partial, path)
     finally:
         if os.path.exists(partial):

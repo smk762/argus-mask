@@ -1402,6 +1402,39 @@ console.log(JSON.stringify([still, s.camera.aspect, sizes.at(-2), sizes.at(-1)])
     assert out[2:] == [["renderer", 800, 600], ["look", 800, 600]]
 
 
+def test_a_lost_start_reply_checks_whether_the_broadcast_is_already_playing() -> None:
+    """An HTTP error is a refusal and Send comes back. A reply that never arrives may mean the broadcast
+    started: Send stays off until /broadcast/state shows one running, and that one is followed."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const refresh = () => {{}}; const loadRecordings = () => {{}};
+globalThis.setTimeout = () => 0;
+let job = null; let face = 'f';
+const calls = [];
+const running = {{ id: 'j1', kind: 'say', face: 'f', summary: 'hi', state: 'running', events: [], files: [] }};
+const json = async (url) => {{
+  calls.push(url);
+  if (url === '/broadcast/state') return {{ jobs: [running] }};
+  return running;
+}};
+{_function(source, "function renderJob(")}
+{_function(source, "async function follow(")}
+{_function(source, "async function start(")}
+const buttons = () => ['send', 'stop'].map((b) => $(b).disabled);
+await start(async () => {{ const err = new Error('no'); err.status = 403; throw err; }});
+const refused = {{ state: job.state, buttons: buttons(), calls: calls.slice() }};
+calls.length = 0;
+await start(async () => {{ throw new Error('Failed to fetch'); }});
+console.log(JSON.stringify({{ refused, lost: {{ state: job.state, id: job.id, buttons: buttons(), calls }} }}));
+""")
+    assert out["refused"] == {"state": "refused", "buttons": [False, True], "calls": []}
+    assert out["lost"]["state"] == "running" and out["lost"]["id"] == "j1"
+    assert out["lost"]["buttons"] == [True, False]
+    assert "/broadcast/state" in out["lost"]["calls"]
+
+
 def test_a_service_listed_without_a_voices_array_is_asked_again_not_a_crash() -> None:
     """A down or loading service may come as ``{tts_url, reason}`` alone: the count reads it as none, and the
     cold-service retry is still scheduled (as for a typed URL whose reply has no list)."""

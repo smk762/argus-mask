@@ -82,7 +82,9 @@ def check_new(record: ConsentRecord) -> None:
 def consent_holds(
     record: ConsentRecord, *, likeness: Likeness, at: datetime, delivery: str | None = None
 ) -> ConsentVerdict:
-    """Whether *record* holds for *likeness* at all, whatever the use: for making a voice, or trying a line.
+    """Whether *record* holds for *likeness* at all, whatever the use: for making a voice.
+
+    A line that is spoken or tried names its use (``speech``). This check does not.
 
     Cortex's :func:`consent_valid` always names a use. Every check but the use's is the same for every use, and a
     use the record lists passes the use's check, so asking for any one of the record's own uses answers this.
@@ -516,7 +518,14 @@ def withdraw(
             if getattr(exc, "status", None) != 404:  # gone already: the record still goes
                 done.voices_failed[voice_id] = f"not deleted from {made_on}: {exc}"
                 continue
-        _trash(path.parent, voices / ".trash", stamp)
+        try:
+            _trash(path.parent, voices / ".trash", stamp)
+        except OSError as exc:
+            # One folder that will not move must not abandon the rest: they stay served until this is run again.
+            done.voices_failed[voice_id] = (
+                f"not moved to the trash ({exc}): it is revoked and refused; remove {path.parent}, then run it again"
+            )
+            continue
         done.voices_removed.append(voice_id)
     assets = Path(assets_dir)
     for path in sorted(assets.glob("*/manifest.json")):
@@ -529,6 +538,13 @@ def withdraw(
             continue
         provenance = manifest.get("provenance") if isinstance(manifest, dict) else None
         if isinstance(provenance, dict) and provenance.get("release_sha256") == record.release_sha256:
-            _trash(path.parent, assets / ".trash", stamp)
+            try:
+                _trash(path.parent, assets / ".trash", stamp)
+            except OSError as exc:
+                done.unreadable[str(path.parent)] = (
+                    f"not moved to the trash ({exc}): it is revoked and refused; remove {path.parent}, "
+                    "then run it again"
+                )
+                continue
             done.faces_trashed.append(path.parent.name)
     return done
