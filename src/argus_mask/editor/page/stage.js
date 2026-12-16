@@ -173,6 +173,8 @@ export class Stage {
     if (gen !== this.loads) return false;
     this.dropSplat();
     this.dropBackdrop();   // a splat head draws its own backdrop: a mesh one would stay allocated, unseen
+    // A mesh backdrop still loading is no longer the latest scene: it must not install under this head.
+    this.sceneLoads = (this.sceneLoads || 0) + 1;
     for (const child of [...this.pivot.children]) dispose(child);
     this.pivot.clear();
     this.targets = new Map();
@@ -269,6 +271,15 @@ export class Stage {
       return;
     }
     const made = name ? await Backdrop.create(THREE, this.renderer, name, { quality: this.look.summary.quality }) : null;
+    if (this.splat) {
+      made?.dispose();
+      // loadSplat drops the mesh backdrop and bumps sceneLoads once, so this request is still the latest
+      // scene when the count moved by that one. A newer setScene has moved it further, and wins.
+      if (this.sceneLoads === gen || this.sceneLoads === gen + 1) {
+        await this.splat.setScene(name, { quality: this.look.summary.quality });
+      }
+      return;
+    }
     if (gen !== this.sceneLoads) { made?.dispose(); return; }
     this.backdrop?.dispose();
     this.backdrop = made;

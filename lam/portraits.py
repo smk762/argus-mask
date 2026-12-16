@@ -120,15 +120,21 @@ def generate(darkroom: str, prompt: str, seed: int, width: int, height: int, pol
 
 def save(darkroom: str, seed: int, record: dict, out: Path) -> Path:
     """Fetch the record's image and write ``<seed>.png`` and ``<seed>.generation.json``, or raise DarkroomError and
-    write nothing. The PNG lands under a temporary name first, so a download cut short never leaves a half image."""
+    write nothing. The sidecar is committed before the PNG, each under a temporary name first, so a download or a
+    write cut short never leaves an image without its record, or a half file of either."""
     record_id = record.get("id")
     if not isinstance(record_id, str) or not record_id:
         raise DarkroomError(f"darkroom's record for seed {seed} has no id: see darkroom's log")
     want = image_sha256(record)
     if want is None:
         raise DarkroomError(f"darkroom's record for seed {seed} has no image sha256: see darkroom's log")
+    try:
+        sidecar = json.dumps(record, indent=2) + "\n"
+    except (TypeError, ValueError) as exc:
+        raise DarkroomError(f"darkroom's record for seed {seed} cannot be written ({exc}): see darkroom's log") from exc
     image = f"{darkroom_base(darkroom)}/image/{urllib.parse.quote(record_id, safe='')}"
     png, partial = out / f"{seed}.png", out / f".{seed}.png.part"
+    side, side_part = out / f"{seed}.generation.json", out / f".{seed}.generation.json.part"
     try:
         with open_http(image, timeout=120) as reply:
             data = reply.read()
@@ -139,13 +145,17 @@ def save(darkroom: str, seed: int, record: dict, out: Path) -> Path:
                 f"changed. Re-run with --seeds {seed}"
             )
         partial.write_bytes(data)
+        side_part.write_text(sidecar, encoding="utf-8")
+        os.replace(side_part, side)
+        os.replace(partial, png)
     except (urllib.error.URLError, http.client.HTTPException, OSError, DarkroomError) as exc:
         partial.unlink(missing_ok=True)
+        side_part.unlink(missing_ok=True)
+        if not png.exists():
+            side.unlink(missing_ok=True)
         if isinstance(exc, DarkroomError):
             raise
         raise DarkroomError(f"could not fetch {image} ({exc}): is darkroom up? Re-run with --seeds {seed}") from exc
-    os.replace(partial, png)
-    (out / f"{seed}.generation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return png
 
 
