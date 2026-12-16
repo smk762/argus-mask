@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
+- **The Audio2Face server needs `A2F_TOKEN`** (suite rule `admin-fail-open`). With none set it refuses every
+  `WS /drive` with 503, where it used to let any client that reached the port drive the GPU; its `/health` answers
+  `ready: false` with the reason, which mask's own `/health` shows. There is no opt-out: the server listens on every
+  address of its container, so it cannot tell who reaches it. `a2f/check.py` sends the token from `A2F_TOKEN`, and
+  `demo/make_clips.py` from `ARGUS_MASK_A2F_TOKEN`.
+  **Migration:** before updating the a2f image, set `A2F_TOKEN` (`openssl rand -hex 32`) in compose's `.env`, which
+  gives it to both services, or set it on the server and `ARGUS_MASK_A2F_TOKEN` to the same value on mask; then
+  recreate both.
 - **Python 3.12 is the floor, and 3.13 the version to run** (`requires-python = ">=3.12"`, was `>=3.11`). The image is
   built on `python:3.13-slim` (was 3.15, which no test ran on), CI tests 3.12 and 3.13, and `make install`, the demo
   build and the `lam` job use 3.13. The Audio2Face and LAM images keep the Python 3.10 their bases need.

@@ -103,9 +103,9 @@ def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: 
     assert ("stale=true" in output.read_text(encoding="utf-8").splitlines()) is stale
 
 
-def test_compose_warns_that_the_a2f_port_has_no_auth() -> None:
+def test_compose_says_what_guards_the_a2f_port() -> None:
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    assert "The a2f server has no auth" in compose and "never 0.0.0.0" in compose
+    assert "takes a stream only with A2F_TOKEN" in compose and "never 0.0.0.0" in compose
 
 
 def test_every_workflow_sets_its_token_s_permissions() -> None:

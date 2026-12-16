@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 
 import pytest
+from argus_cortex.service import ServiceHealth
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,7 +61,7 @@ def test_an_honest_disclaimer_about_the_origin_check_passes(sentence: str) -> No
 
 def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -> None:
     readme = (ROOT / "a2f" / "README.md").read_text(encoding="utf-8")
-    assert "There is no authentication" in readme
+    assert "There is no authentication on `/health`" in readme and "while the server has none set it refuses" in readme
     assert "guards against browser hijacking only" in readme and "any other client simply sends no `Origin`" in readme
     assert "`-p 8110:8110` puts the GPU on every network the host is on" in readme
     # No sentence about the Origin check calls it authentication, access control or protection, anywhere in the docs.
@@ -68,9 +70,10 @@ def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -
             assert not _oversells(sentence), f"{doc.relative_to(ROOT)}: {sentence.strip()}"
 
 
-def test_the_a2f_server_refuses_a_browser_and_nothing_else() -> None:
-    """What the README says the Origin check does, the code does: a socket a page opens is refused; a client that
-    sends no Origin (any non-browser) is let through. So it is a browser-hijacking guard, not access control."""
+def test_the_origin_check_refuses_a_browser_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the README says the Origin check does, the code does: a socket a page opens is refused, even with the
+    token; a client that sends no Origin (any non-browser) passes it, and only the token is between it and the GPU."""
+    monkeypatch.setenv("A2F_TOKEN", "s3cret")
     spec = importlib.util.spec_from_file_location("a2f_server_docs", ROOT / "a2f" / "server.py")
     assert spec is not None and spec.loader is not None
     server = importlib.util.module_from_spec(spec)
@@ -79,9 +82,10 @@ def test_the_a2f_server_refuses_a_browser_and_nothing_else() -> None:
     from websockets.http11 import Request
 
     a2f = server.Server(server.Config())
-    page = a2f.process_request(None, Request("/drive", Headers({"Origin": "https://example.org"})))
+    token = {"Authorization": "Bearer s3cret"}
+    page = a2f.process_request(None, Request("/drive", Headers({"Origin": "https://example.org", **token})))
     assert page is not None and page.status_code == 403
-    assert a2f.process_request(None, Request("/drive", Headers({}))) is None  # no Origin, no credential: let in
+    assert a2f.process_request(None, Request("/drive", Headers(token))) is None
 
 
 def test_the_lease_adr_names_the_topologies_where_the_broker_reaches_a2f() -> None:
@@ -110,3 +114,31 @@ def test_with_a2f_token_set_the_drive_socket_needs_it(monkeypatch: pytest.Monkey
     assert a2f.process_request(None, Request("/drive", Headers({"Authorization": "Bearer s3cret"}))) is None
     health = a2f.process_request(None, Request("/health", Headers({})))
     assert health is not None and health.status_code == 200  # argus-iris reads it with no token
+
+
+@pytest.mark.parametrize("token", [None, "", "  "])
+def test_with_no_a2f_token_every_stream_is_refused_and_health_says_why(
+    monkeypatch: pytest.MonkeyPatch, token: str | None
+) -> None:
+    """Unset fails closed: an open port is never an open GPU, and whoever reads /health (mask's driver) is told."""
+    spec = importlib.util.spec_from_file_location("a2f_server_no_token", ROOT / "a2f" / "server.py")
+    assert spec is not None and spec.loader is not None
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    from websockets.datastructures import Headers
+    from websockets.http11 import Request
+
+    if token is None:
+        monkeypatch.delenv("A2F_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("A2F_TOKEN", token)
+    a2f = server.Server(server.Config())
+    for headers in ({}, {"Authorization": "Bearer "}, {"Authorization": "Bearer guess"}):
+        refused = a2f.process_request(None, Request("/drive", Headers(headers)))
+        assert refused is not None and refused.status_code == 503, headers
+        assert b"A2F_TOKEN is not set" in refused.body and b"ARGUS_MASK_A2F_TOKEN" in refused.body
+    health = a2f.process_request(None, Request("/health", Headers({})))
+    assert health is not None and health.status_code == 200
+    body = json.loads(health.body)
+    assert body["ready"] is False and body["status"] == "degraded" and "A2F_TOKEN is not set" in body["reason"]
+    ServiceHealth.model_validate(body)

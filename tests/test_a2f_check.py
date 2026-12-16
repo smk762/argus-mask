@@ -105,6 +105,23 @@ async def _drive(handler) -> tuple[Server, str]:  # noqa: ANN001
     return server, f"ws://127.0.0.1:{port}/drive"
 
 
+async def test_the_check_sends_the_server_s_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str | None] = []
+
+    async def handler(ws) -> None:  # noqa: ANN001
+        sent.append(ws.request.headers.get("Authorization"))
+        await ws.recv()
+        await ws.send(json.dumps({"error": "busy"}))
+
+    server, url = await _drive(handler)
+    async with server:
+        monkeypatch.setenv("A2F_TOKEN", "s3cret")
+        assert await check.stream(url, PCM) == {"error": "busy"}
+        monkeypatch.delenv("A2F_TOKEN")
+        await check.stream(url, PCM)
+    assert sent == ["Bearer s3cret", None]
+
+
 async def test_a_stream_closed_without_its_end_marker_fails() -> None:
     async def handler(ws) -> None:  # noqa: ANN001
         await ws.recv()

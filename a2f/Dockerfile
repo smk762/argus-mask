@@ -2,7 +2,7 @@
 # keeps one model loaded, and a Python front that speaks mask's /drive protocol.
 #
 #   docker build -t argus-mask-a2f a2f/
-#   docker run --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data argus-mask-a2f
+#   docker run --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data -e A2F_TOKEN=<secret> argus-mask-a2f
 #
 # Two stages. `build` compiles the SDK and the worker against the CUDA and TensorRT
 # development packages; it is large (its apt layer unpacks to about 19 GB, a third of it

@@ -32,12 +32,6 @@
  ],
  "entries": [
   {
-   "rule": "admin-fail-open",
-   "path": "a2f/server.py",
-   "text": "if self.config.token:",
-   "count": 1
-  },
-  {
    "rule": "agent-instruction-owners",
    "path": ".cursor/rules/agent-coding-packs.mdc",
    "text": "---",
