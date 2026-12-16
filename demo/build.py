@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from argus_cortex.fs import PathRefused, safe_join
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 VIEWER = ROOT / "src" / "argus_mask" / "viewer"
@@ -172,6 +174,27 @@ def csp(page: str) -> str:
     )
 
 
+def under(root: Path, name: str, what: str) -> Path:
+    """*name*, read from a committed JSON file, inside *root*: a name that leads out of it stops the build."""
+    try:
+        return safe_join(root, name, label=what)
+    except PathRefused as exc:
+        sys.exit(f"{what} {name!r} leads out of {root}: {exc}. Fix the name in the file it came from.")
+
+
+def copy_clips(out: Path) -> list[dict]:
+    """Each clip demo/clips/index.json lists, copied under *out*/clips; returns their clip.json."""
+    index = json.loads((HERE / "clips" / "index.json").read_text(encoding="utf-8"))
+    clips = []
+    (out / "clips").mkdir()  # here, not by the first clip's copy: an empty index still writes its index.json
+    for clip_id in index:
+        source = under(HERE / "clips", clip_id, "clip")
+        clips.append(json.loads((source / "clip.json").read_text(encoding="utf-8")))
+        shutil.copytree(source, under(out / "clips", clip_id, "clip"))
+    shutil.copyfile(HERE / "clips" / "index.json", out / "clips" / "index.json")
+    return clips
+
+
 def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
     for face in sorted({c["face"] for c in clips}):
         lock = LOCKS / f"{face}.lock.json"
@@ -188,15 +211,15 @@ def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
         copied = False
         if local and (local / face).is_dir():
             source = local / face
+            found = {f["file"]: under(source, f["file"], "model file") for f in files}
             ok = all(
-                (source / f["file"]).is_file()
-                and hashlib.sha256((source / f["file"]).read_bytes()).hexdigest() == f["sha256"]
+                found[f["file"]].is_file() and hashlib.sha256(found[f["file"]].read_bytes()).hexdigest() == f["sha256"]
                 for f in files
             )
             if ok:
                 target.mkdir(parents=True, exist_ok=True)
                 for f in files:
-                    shutil.copyfile(source / f["file"], target / f["file"])
+                    shutil.copyfile(found[f["file"]], under(target, f["file"], "model file"))
                 copied = True
         if not copied:
             subprocess.run(  # noqa: S603 - our own script, fixed arguments
@@ -239,14 +262,7 @@ def main() -> None:
         shutil.copyfile(HERE / "vendor" / "dh" / name, out / "vendor" / "dh" / name)
     shutil.copytree(VIEWER, out / "viewer", ignore=shutil.ignore_patterns("index.html", "__pycache__"))
 
-    index = json.loads((HERE / "clips" / "index.json").read_text(encoding="utf-8"))
-    clips = []
-    (out / "clips").mkdir()  # here, not by the first clip's copy: an empty index still writes its index.json
-    for clip_id in index:
-        source = HERE / "clips" / clip_id
-        clips.append(json.loads((source / "clip.json").read_text(encoding="utf-8")))
-        shutil.copytree(source, out / "clips" / clip_id)
-    shutil.copyfile(HERE / "clips" / "index.json", out / "clips" / "index.json")
+    clips = copy_clips(out)
     try:
         docs = docs_page.build(out, shell, clips)
     except docs_page.Refused as exc:

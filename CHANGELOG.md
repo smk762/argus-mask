@@ -10,9 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
+### Changed
+
+- The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
 
 ### Fixed
 
+- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
+  not "stopped", and the next job does not start early.
+- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
+  asks the editor until it can say whether one is playing.
+- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
+  list has its own wait while the service loads its model.
 - A LAM splat archive's member names are checked as the archive wrote them.
 - An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
   never does is refused as a `PackError`.

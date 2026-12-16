@@ -205,7 +205,8 @@ window.addEventListener('scroll', hidePeek, { passive: true });
 function picker(library, [key, title, part, optional, slot, enlarge]) {
   if (!slot) fields.set(`assets.${part}`, { label: title, show: (ref) => (ref ? ref.split('/')[1].replaceAll('_', ' ') : 'none') });
   const all = library[part] || [];
-  const choices = slot ? all.filter((a) => a.slot === slot) : all;
+  // An asset with a warning (a bob that covers an eye) goes last; the sort keeps the rest in order.
+  const choices = (slot ? all.filter((a) => a.slot === slot) : [...all]).sort((a, b) => Boolean(a.warning) - Boolean(b.warning));
   const slotOf = new Map((library.clothes || []).map((a) => [a.ref, a.slot]));
   const current = slot
     ? () => (preset.assets.clothes || []).find((r) => slotOf.get(r) === slot) ?? null
@@ -227,10 +228,11 @@ function picker(library, [key, title, part, optional, slot, enlarge]) {
     if (asset) {
       const src = `/library/${encodeURIComponent(part)}/${encodeURIComponent(asset.name)}/thumb`;
       const name = asset.name.replaceAll('_', ' ');
-      const credit = `${asset.license}${asset.author ? ` · ${asset.author}` : ''}`;
+      const credit = `${asset.warning ? `${asset.warning} · ` : ''}${asset.license}${asset.author ? ` · ${asset.author}` : ''}`;
       const img = el('img', { loading: 'lazy', alt: '', src });
       img.onerror = () => img.replaceWith(el('div', { className: 'none', textContent: '?' }));
       tile.append(img, el('span', { textContent: name }));
+      if (asset.warning) tile.append(el('span', { className: 'warning', textContent: asset.warning }));
       if (enlarge) {
         const show = () => showPeek(tile, src, name, credit);
         tile.addEventListener('mouseenter', show);

@@ -47,7 +47,7 @@ from argus_cortex.fs import safe_join
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
 
 from argus_mask.config import LamSettings
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
 from argus_mask.faces import FaceError, inspect_splat, sha256_file
 from argus_mask.gpu import LAM_HEAD, lease
 from argus_mask.models import is_face_id
@@ -269,7 +269,8 @@ class LamBuilds:
         return job
 
     async def stop(self, job_id: str) -> LamJob | None:
-        """Stop a build: its container is killed, and nothing is written to the record."""
+        """Stop a build: its container is killed, and nothing is written to the record. A write already started
+        finishes, and the job says what it stored."""
         job = self.jobs.get(job_id)
         if job is not None and job.task is not None and not job.task.done():
             job.task.cancel()
@@ -289,7 +290,7 @@ class LamBuilds:
                 result, files = await self._build(job)
                 # put() holds the record's rule again: a step this ran on that changed meanwhile refuses it, and then
                 # the head the record already has keeps its files.
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result, files)
+                kept = await written(self.store.put, job.build_id, result, files)
             job.status = kept.standing
             if kept.standing == "passed":
                 job.state, job.stage = "done", "done"
