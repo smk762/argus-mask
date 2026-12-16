@@ -72,6 +72,40 @@ def test_a_stage_named_like_build_is_not_the_build_stage() -> None:
     assert not _BUILD_STAGE.match("python:3.13 AS build.x\n")
 
 
+def _copies_more_than_the_wheel(stage: str) -> list[str]:
+    """The COPY and ADD lines of *stage* that take from the build stage anything outside its /dist, where only the
+    wheel is: the build stage holds the whole context, .git and all."""
+    bad = []
+    for line in re.findall(r"(?im)^[ \t]*(?:COPY|ADD)[ \t].*$", stage.replace("\\\n", " ")):
+        words = line.split()[1:]
+        if "--from=build" not in words:
+            continue
+        sources = [w for w in words if not w.startswith("--")][:-1]  # the last operand is where they go
+        if not sources or not all(re.fullmatch(r"/dist(/(?!\.\.(/|$))[^/\[\]\s\"]+)?", s) for s in sources):
+            bad.append(line.strip())
+    return bad
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "COPY --from=build /src /app",
+        "COPY --from=build . .",
+        "copy --chown=1:1 --from=build /dist /src /app/",
+        "COPY --from=build /dist/../src /app",
+        "COPY --from=build \\\n  /src /app",
+        'COPY --from=build ["/src", "/app"]',
+        "ADD --from=build / /app",
+    ],
+)
+def test_a_copy_of_the_build_stage_s_tree_is_seen(line: str) -> None:
+    assert _copies_more_than_the_wheel(line)
+
+
+def test_a_copy_of_the_wheel_alone_passes() -> None:
+    assert not _copies_more_than_the_wheel("COPY --from=build /dist/*.whl /tmp/\nCOPY --from=build /dist /dist")
+
+
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     """hatch-vcs needs .git to build, so it is in the context: only the build stage may copy the context in."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
@@ -79,6 +113,7 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     # every FROM is a stage: one written in a way the split missed would leave a stage unchecked
     assert len(stages) == len(re.findall(r"(?im)^\s*FROM\s", dockerfile)) >= 2
     *_, runtime = stages
+    assert not _copies_more_than_the_wheel(runtime), _copies_more_than_the_wheel(runtime)
     # COPY and ADD (any case) bring files in; so does a bind mount. In the runtime stage, only from the build stage.
     copies = re.findall(r"(?im)^\s*(?:COPY|ADD)\s.*$", runtime)
     assert copies and all("--from=" in line for line in copies), copies

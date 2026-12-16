@@ -24,7 +24,7 @@ from argus_cortex import utc_now
 from argus_mask.age_eval import OLDER_YEARS, AgeReport, score
 from argus_mask.config import AgeSettings
 from argus_mask.editor.curator import AgeReading, CuratorClient, CuratorError
-from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
 from argus_mask.models import is_face_id
 
 log = structlog.get_logger(__name__)
@@ -158,7 +158,7 @@ class AgeJobs:
             async with self._one:
                 job.state, job.stage = "running", "reading"
                 result = await self._measure(job)
-                kept = await asyncio.to_thread(self.store.put, job.build_id, result)
+                kept = await written(self.store.put, job.build_id, result)
             job.status = kept.standing
             job.scores = dict(kept.scores) if kept.scores else None
             if kept.standing in ("passed", "advisory"):

@@ -59,12 +59,19 @@ def ftp_trap() -> Iterator[tuple[str, list[int]]]:
 
 
 @pytest.fixture
-def redirect_to_ftp() -> Iterator[tuple[str, list[int]]]:
+def asked() -> list[str]:
+    """The requests the redirecting server got, so a test can tell its client got as far as asking."""
+    return []
+
+
+@pytest.fixture
+def redirect_to_ftp(asked: list[str]) -> Iterator[tuple[str, list[int]]]:
     """An http server that answers every request with a 302 to the ftp trap: (its base URL, the trap's hits)."""
     with ftp_trap() as (target, hits):
 
         class Redirect(BaseHTTPRequestHandler):
             def _send(self) -> None:
+                asked.append(f"{self.command} {self.path}")
                 self.send_response(302)
                 self.send_header("Location", target)
                 self.send_header("Content-Length", "0")
@@ -146,7 +153,7 @@ def test_no_service_client_follows_a_redirect_to_ftp(redirect_to_ftp, site: str)
     assert hits == [], f"{site} followed a redirect to ftp:"
 
 
-def test_lam_portraits_follow_no_redirect_to_ftp(redirect_to_ftp, monkeypatch, tmp_path: Path) -> None:
+def test_lam_portraits_follow_no_redirect_to_ftp(redirect_to_ftp, asked, monkeypatch, tmp_path: Path) -> None:
     import sys  # noqa: PLC0415
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "lam"))
@@ -155,8 +162,11 @@ def test_lam_portraits_follow_no_redirect_to_ftp(redirect_to_ftp, monkeypatch, t
 
     try:
         base, hits = redirect_to_ftp
-        _swallow(lambda: portraits.generate(base, "a prompt", 1, 64, 64, "default"))
-        _swallow(lambda: portraits.save(base, 1, {"id": "r1", "image": {"sha256": "0" * 64}}, tmp_path))
+        with pytest.raises(portraits.DarkroomError, match="unknown url type"):
+            portraits.generate(base, "a prompt", 1, 64, 64, "default")
+        with pytest.raises(portraits.DarkroomError, match="unknown url type"):
+            portraits.save(base, 1, {"id": "r1", "image": {"sha256": "0" * 64}}, tmp_path)
+        assert [a.split()[0] for a in asked] == ["POST", "GET"], asked
         assert hits == []
     finally:
         sys.modules.pop("portraits", None)

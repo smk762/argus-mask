@@ -805,3 +805,31 @@ async def test_a_cache_that_cannot_be_written_costs_a_rebuild_never_the_head(rig
     (rig.store.root / ".cache").write_text("a file, where the cache's directory would be")
     job, found = await build(rig)
     assert (job.state, job.error) == ("done", None) and found.standing == "passed"
+
+
+async def test_a_stop_while_the_head_is_written_reports_what_was_stored(rig: Rig, monkeypatch) -> None:
+    """The write runs in a thread, which a stop cannot cancel: the job waits for it and says done, not stopped, and a
+    second stop does not give up on it either."""
+    import threading
+
+    rig.candidate()
+    builds = rig.builds()
+    writing, release = threading.Event(), threading.Event()
+    put = rig.store.put
+
+    def slow_put(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        writing.set()
+        release.wait(10)
+        return put(*args, **kwargs)
+
+    monkeypatch.setattr(rig.store, "put", slow_put)
+    job = builds.start("guide", "c1")
+    assert await asyncio.to_thread(writing.wait, 20)
+    stops = [asyncio.ensure_future(builds.stop(job.id))]
+    await asyncio.sleep(0.05)
+    stops.append(asyncio.ensure_future(builds.stop(job.id)))
+    await asyncio.sleep(0.05)
+    assert job.live, "the job gave up on a write that is still going, and freed the one-build lock"
+    release.set()
+    await asyncio.wait_for(asyncio.gather(*stops), 20)
+    assert rig.built() is not None and (job.state, job.status) == ("done", "passed")
