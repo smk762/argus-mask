@@ -1,6 +1,6 @@
 """Check a running Audio2Face server against the /drive protocol, with real audio.
 
-    python a2f/check.py http://127.0.0.1:8110 speech-16k-mono.wav
+    A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8110 speech-16k-mono.wav
 
 Needs ``websockets`` (argus-mask's ``[a2f]`` extra has it) and a 16 kHz mono 16-bit WAV of
 speech. It is a live check, not a unit test: it needs the GPU and the model, so it is run by
@@ -15,6 +15,7 @@ import array
 import asyncio
 import http.client
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -69,9 +70,16 @@ def get(url: str) -> tuple[int, dict]:
     return status, body if isinstance(body, dict) else {}
 
 
+def connect(ws_url: str, **options):  # noqa: ANN003, ANN201
+    """A /drive socket, with the server's token (``A2F_TOKEN`` here too, so it is never on the command line)."""
+    token = os.environ.get("A2F_TOKEN", "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    return websockets.connect(ws_url, proxy=None, additional_headers=headers, **options)
+
+
 async def stream(ws_url: str, pcm: bytes, *, fps: int = 30, chunk_ms: int = 40, realtime: bool = False) -> dict:
     """One whole stream. Returns the names, the frames and, per frame, how late it arrived."""
-    async with websockets.connect(ws_url, proxy=None, max_size=2**22) as ws:
+    async with connect(ws_url, max_size=2**22) as ws:
         await ws.send(json.dumps({"fps": fps, "sample_rate": RATE}))
         hello = json.loads(await ws.recv())
         if "error" in hello:
@@ -145,7 +153,7 @@ async def main(base: str, wav: str) -> int:
     check(again["frames"] == frames, "a second stream, chunked differently, gives the same frames")
 
     # A client that vanishes mid-stream must not leave its audio in the model.
-    async with websockets.connect(ws_url, proxy=None) as ws:
+    async with connect(ws_url) as ws:
         await ws.send(json.dumps({"fps": 30, "sample_rate": RATE}))
         await ws.recv()
         await ws.send(pcm[: len(pcm) // 3 // 4 * 4])
@@ -154,7 +162,7 @@ async def main(base: str, wav: str) -> int:
     check(after.get("frames") == frames, "a stream after an abandoned one gives the same frames")
 
     # One stream at a time.
-    async with websockets.connect(ws_url, proxy=None) as holder:
+    async with connect(ws_url) as holder:
         await holder.send(json.dumps({"fps": 30, "sample_rate": RATE}))
         await holder.recv()
         second = await stream(ws_url, pcm)
@@ -166,12 +174,12 @@ async def main(base: str, wav: str) -> int:
 
     wrong = await stream(ws_url, pcm[:6400], fps=0)
     check("fps" in str(wrong.get("error", "")), f"fps 0 is refused: {wrong.get('error')}")
-    async with websockets.connect(ws_url, proxy=None) as ws:
+    async with connect(ws_url) as ws:
         await ws.send(json.dumps({"fps": 30, "sample_rate": 24000}))
         reply = json.loads(await ws.recv())
         check("sample_rate" in str(reply.get("error", "")), f"24 kHz is refused: {reply.get('error')}")
     try:
-        async with websockets.connect(ws_url, proxy=None, origin="https://example.com"):
+        async with connect(ws_url, origin="https://example.com"):
             check(False, "a socket with an Origin header was accepted")
     except websockets.InvalidStatus as exc:
         check(exc.response.status_code == 403, "a browser's socket (Origin header) is refused with 403")

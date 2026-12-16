@@ -11,6 +11,7 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | The same audio, driver and seed give a different take | `test_engine::test_a_clip_gives_the_same_take_every_time`; `must_never::test_the_engine_reads_no_clock_and_no_unseeded_random` (no clock, `uuid` or unseeded RNG in `ENGINE`'s modules) |
 | Mask falls back from `a2f` to `energy` | `test_push::test_a_down_driver_refuses_with_its_reason_and_never_falls_back`, `test_server::test_a2f_down_refuses_the_source_and_sends_no_energy_frames` |
 | The Audio2Face server's `/health` stops being a `ServiceHealth`, or drops a field mask's driver or `a2f/check.py` reads | `test_a2f_health::test_the_body_is_a_service_health_whether_ready_or_not`, `::test_the_legacy_fields_stay_for_the_driver_and_check`, `::test_the_driver_reads_the_new_body_as_before` |
+| The Audio2Face server takes a stream without its `A2F_TOKEN`, or with none set | `test_a2f_exposure_docs::test_with_a2f_token_set_the_drive_socket_needs_it`, `::test_with_no_a2f_token_every_stream_is_refused_and_health_says_why` |
 | Sound reaches a viewer before the mouth for it | `test_server::test_audio_is_held_until_the_frames_for_it_exist` |
 | A viewer sends more than its status (≤ 1 KB): media, a command | `test_server::test_a_viewer_saying_anything_else_is_ignored` |
 | A socket opens for another site, or a write runs for one | `must_never::test_every_socket_refuses_another_site`, `::test_every_write_refuses_another_site` (every route of both apps, so a new one is caught) |

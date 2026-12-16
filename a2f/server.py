@@ -19,8 +19,8 @@ loaded and is reset between streams. Nothing here imports CUDA.
 
 Config (environment): ``A2F_MODEL`` (mark | claire | james), ``A2F_GPU_SOLVER`` (0 | 1),
 ``A2F_PORT`` (8110), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
-rate the worker is warmed for, 30), ``A2F_TOKEN`` (unset: no token; set: ``WS /drive`` needs
-``Authorization: Bearer <token>``, mask's ``ARGUS_MASK_A2F_TOKEN``). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
+rate the worker is warmed for, 30), ``A2F_TOKEN`` (required: ``WS /drive`` needs
+``Authorization: Bearer <token>``, mask's ``ARGUS_MASK_A2F_TOKEN``; unset, every stream is refused). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
 ``ARGUS_BUILD`` (the image's build id) and ``A2F_VERSION`` (the argus-mask version it was built from).
 
 SPDX-License-Identifier: MIT
@@ -69,6 +69,10 @@ MAX_MESSAGE = 2**22  # 4 MiB: about a minute of audio in one chunk
 # /health is argus-cortex's ServiceHealth (argus_cortex.service), built here by hand: this image has no
 # argus-cortex. tests/test_a2f_health.py validates health_body() with cortex's own model, so the two cannot drift.
 SERVICE = "argus-mask"
+NO_TOKEN = (
+    "A2F_TOKEN is not set on the Audio2Face server, so it refuses every stream: give it one (openssl rand -hex 32), "
+    "set argus-mask's ARGUS_MASK_A2F_TOKEN to the same value, and restart both (compose: A2F_TOKEN in .env sets both)"
+)
 SERVICE_VERSION = "1.1"
 UNKNOWN_VERSION = "0.0.0+unknown"  # what cortex reports for a package it cannot find
 PEER_NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")  # argus_cortex.peers.PEER_NAME_PATTERN
@@ -175,8 +179,8 @@ class Config:
         self.host = os.environ.get("A2F_HOST", "0.0.0.0").strip() or "0.0.0.0"  # noqa: S104 - a container
         self.fps = env_int("A2F_FPS", 30, 1, MAX_FPS)
         self.data = Path(os.environ.get("A2F_DATA", "/data"))
-        # A shared secret for WS /drive. Unset, anything that reaches the port may drive the GPU (publish it on
-        # loopback); set, a client must send it, so the port can be published to the broker's network.
+        # The shared secret WS /drive asks for. Unset, every stream is refused: the server listens on every address of
+        # its container, so it cannot tell that only this host reaches it, and there is no opt-out.
         self.token = os.environ.get("A2F_TOKEN", "").strip()
         self.worker = os.environ.get("A2F_WORKER", "a2f-worker")
         self.trtexec = os.environ.get("A2F_TRTEXEC", "trtexec")
@@ -186,6 +190,13 @@ class Config:
         self.peer = os.environ.get("ARGUS_PEER", "").strip() or None
         if self.peer is not None and (len(self.peer) > 100 or not PEER_NAME.match(self.peer)):
             raise SystemExit(f"ARGUS_PEER={self.peer!r} is not a peer name: lower-case words joined by '-'")
+
+
+def token_matches(header: str | None, token: str) -> bool:
+    """Whether an ``Authorization`` header carries *token*, compared in constant time. An unset token never matches."""
+    if not token:
+        return False
+    return hmac.compare_digest((header or "").encode(), f"Bearer {token}".encode())
 
 
 def _utc_text(moment: datetime) -> str:
@@ -501,7 +512,7 @@ class Server:
         return self.worker is not None and self.worker.process.returncode is None
 
     def health(self) -> dict:
-        return health_body(
+        body = health_body(
             ready=self.ready,
             reason=self.phase,
             started_at=self.started_at,
@@ -514,6 +525,9 @@ class Server:
             build=self.config.build,
             peer=self.config.peer,
         )
+        if not self.config.token:  # loaded or not, it takes no stream: mask's driver shows this reason
+            body |= {"status": "degraded", "ready": False, "reason": NO_TOKEN}
+        return body
 
     async def bring_up(self) -> None:
         """Download, build and load, retrying until it works. ``/health`` says where it is."""
@@ -591,14 +605,14 @@ class Server:
         # Refusing every Origin keeps a web page from driving the GPU through a visitor's browser.
         if request.headers.get("Origin"):
             return reply(403, "Forbidden", {"error": "browsers may not open this socket"})
-        if self.config.token:
-            sent = request.headers.get("Authorization", "").encode()
-            if not hmac.compare_digest(sent, f"Bearer {self.config.token}".encode()):
-                return reply(
-                    401,
-                    "Unauthorized",
-                    {"error": "this server needs its token: set ARGUS_MASK_A2F_TOKEN to the server's A2F_TOKEN"},
-                )
+        if not token_matches(request.headers.get("Authorization"), self.config.token):
+            if not self.config.token:
+                return reply(503, "Service Unavailable", {"error": NO_TOKEN})
+            return reply(
+                401,
+                "Unauthorized",
+                {"error": "this server needs its token: set ARGUS_MASK_A2F_TOKEN to the server's A2F_TOKEN"},
+            )
         return None
 
     async def drive(self, ws: ServerConnection) -> None:
@@ -735,6 +749,8 @@ class Server:
             self.drive, self.config.host, self.config.port, process_request=self.process_request, max_size=MAX_MESSAGE
         ):
             log(f"listening on {self.config.host}:{self.config.port} (model {self.config.model})")
+            if not self.config.token:
+                log(NO_TOKEN)
             await stop
         self._closing = True
         bring_up.cancel()

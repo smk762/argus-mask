@@ -74,11 +74,12 @@ That uses the `energy` driver, which moves the mouth from loudness and nothing m
 
 ```bash
 docker build -t argus-mask-a2f a2f/      # once; see a2f/README.md for what it needs
-docker run -d --name a2f --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data argus-mask-a2f
-ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8110 uv run argus-mask serve --assets-dir assets
+export A2F_TOKEN="$(openssl rand -hex 32)"   # the server refuses every stream without one
+docker run -d --name a2f --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data -e A2F_TOKEN argus-mask-a2f
+ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8110 ARGUS_MASK_A2F_TOKEN="$A2F_TOKEN" uv run argus-mask serve --assets-dir assets
 ```
 
-Or both in containers: `docker compose --profile a2f up --build`, with `DRIVER=a2f` and `A2F_URL=http://a2f:8110` in `.env`.
+Or both in containers: `docker compose --profile a2f up --build`, with `DRIVER=a2f`, `A2F_URL=http://a2f:8110` and an `A2F_TOKEN` in `.env`.
 
 ## Commands
 
@@ -310,7 +311,7 @@ Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For
 | `ARGUS_MASK_ASSETS_DIR` | `assets` | Root of the faces |
 | `ARGUS_MASK_DRIVER` | `energy` | `energy` or `a2f` |
 | `ARGUS_MASK_A2F_URL` | empty | The Audio2Face server, for the `a2f` driver |
-| `ARGUS_MASK_A2F_TOKEN` | empty | The Audio2Face server's `A2F_TOKEN`, sent on its `WS /drive`; empty sends none |
+| `ARGUS_MASK_A2F_TOKEN` | empty | The Audio2Face server's `A2F_TOKEN`, sent on its `WS /drive`; needed by the `a2f` driver, since the server refuses a stream without it |
 | `ARGUS_MASK_TTS_URL` | empty | The TTS stream endpoint, used by `say`, the editor and the server's `POST /speak`. Unset, the suite's XTTS engine if `ARGUS_XTTS_URL` names one (its `/synthesise/stream`); `off` for none |
 | `ARGUS_MASK_TTS_SERVICES` | empty | More TTS services the Broadcast page offers voices from, beside `ARGUS_MASK_TTS_URL`'s: comma-separated, each written as `ARGUS_MASK_TTS_URL` is. The suite's XTTS (`ARGUS_XTTS_URL`) is added on its own when set |
 | `ARGUS_MASK_TTS_VOICE` | empty | The TTS voice `say` and `/speak` ask for: a stored clone's name, a speaker number, or `speaker:<name>` |
