@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Migration:** before updating the a2f image, set `A2F_TOKEN` (`openssl rand -hex 32`) in compose's `.env`, which
   gives it to both services, or set it on the server and `ARGUS_MASK_A2F_TOKEN` to the same value on mask; then
   recreate both.
+- **Python 3.12 is the floor, and 3.13 the version to run** (`requires-python = ">=3.12"`, was `>=3.11`). The image is
+  built on `python:3.13-slim` (was 3.15, which no test ran on), CI tests 3.12 and 3.13, and `make install`, the demo
+  build and the `lam` job use 3.13. The Audio2Face and LAM images keep the Python 3.10 their bases need.
+  **Migration:** a virtualenv on 3.11 has to be made again (`rm -rf .venv && make install`).
 - **argus-cortex `>=0.22,<0.23`** (was `>=0.20,<0.21`; `demo/requirements.txt` with it). Cortex now refuses an on/off
   setting it does not recognise instead of reading it as off, so `ARGUS_MASK_READ_ONLY=enabled`, which used to leave
   writes open, stops the server and the editor at startup with an error that names the variable. **Migration:** set it
@@ -25,6 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI calls argus-ci at its `v1.3.0` release (python-ci, suite-rules, suite-check, pages-deploy), from `v1.0.0`. The
   suite-rules baseline takes the hits of the rules new to it (`data-path-join` 12, `dockerfile-user-copy` 4,
   `entrypoints-on-top` 3, `agent-instruction-owners` 2, `admin-fail-open` 1) as their to-do list.
+
+### Fixed
+
+- **The Voices page sends no recording to a TTS service whose `/health` does not answer**: making a voice is refused
+  (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
+  with a failing `/health` could be sent a real person's clips. A service still loading its model (503) is
+  waited for, then reported as still loading.
+- **A clone whose record cannot be saved is deleted from the TTS service again**, or, when that fails too, the answer
+  names the clone and the service so it can be deleted by hand. It was left there with no `voice.json`, where a
+  consent revocation could not find it. The clips kept with a voice are now the bytes that were sent, so a staged
+  clip evicted during a long clone no longer fails the save. When the clone call times out or its answer is
+  lost, the error says the clone may be on the service and where to delete it.
 
 ## [0.5.0] - 2026-12-10
 

@@ -268,4 +268,4 @@ Repo conventions from day one: `main` for releases, `dev` for work, PRs into `de
 uvx copier copy gh:smk762/argus-pkg-template ../argus-mask   # has_cli, has_server: true
 ```
 
-Package `argus-mask`, module `argus_mask`, port 8109, MIT, Python >=3.11. Extras: `[cli]`, `[server]`, `[a2f]` (the service client), `[all]`.
+Package `argus-mask`, module `argus_mask`, port 8109, MIT, Python >=3.12. Extras: `[cli]`, `[server]`, `[a2f]` (the service client), `[all]`.
