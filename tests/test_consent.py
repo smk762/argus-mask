@@ -21,10 +21,13 @@ from argus_mask.config import Settings
 from argus_mask.consent import (
     ConsentError,
     ConsentStore,
+    Outstanding,
     Revocation,
     consent_holds,
     consent_matches,
     consent_valid,
+    finish,
+    outstanding,
     uses_of,
     utc_today,
     voice_disclosed,
@@ -783,8 +786,36 @@ def test_a_voice_whose_service_is_down_stays_refused_until_a_rerun(tmp_path) -> 
     def gone(url, voice_id):
         raise Gone
 
+    (left,) = outstanding(tmp_path, voices, today=date(2026, 6, 1))
+    assert (left.voice_id, left.tts, left.release_sha256) == ("a-person-warm", "http://127.0.0.1:9", RELEASE)
     again = withdraw(tmp_path, voices, RELEASE, revocation, today=date(2026, 6, 2), stamp="u", delete_clone=gone)
     assert again.voices_removed == ["a-person-warm"] and not (voices / "a-person-warm").exists()
+    assert outstanding(tmp_path, voices, today=date(2026, 6, 2)) == []
+    # A second run that had read the voice as outstanding before this one finished: done, not a failure.
+    assert finish(voices, left, stamp="v", delete_clone=gone) is None
+
+
+def test_only_a_revoked_voice_is_ever_outstanding_or_finished(tmp_path) -> None:
+    """The same name taken by another voice since is not the one revoked; a voice in force is not outstanding."""
+    voices = tmp_path / "voices"
+    make_voice(voices)
+    make_voice(voices, "made-up", kind="generated")
+    write_consent(tmp_path)
+    assert outstanding(tmp_path, voices, today=date(2026, 6, 1)) == []
+    other = Outstanding("a-person-warm", "http://127.0.0.1:9", "cd" * 32, date(2026, 6, 1))
+    assert finish(voices, other, stamp="t", delete_clone=lambda *_: pytest.fail("deleted another voice")) is None
+    assert (voices / "a-person-warm" / "voice.json").is_file()
+
+
+def test_consent_list_names_a_revoked_voice_still_on_its_service(tmp_path) -> None:
+    make_voice(tmp_path / "voices")
+    write_consent(tmp_path)
+    ConsentStore(tmp_path).revoke(RELEASE, Revocation(requested_on="2026-01-11", effective_on="2026-01-11", by="B"))
+    listed = CliRunner().invoke(
+        cli, ["consent", "list", "--assets", str(tmp_path), "--voices", str(tmp_path / "voices")]
+    )
+    assert listed.exit_code == 0 and "voice a-person-warm: revoked from 2026-01-11" in listed.output
+    assert "http://127.0.0.1:9" in listed.output and "consent revoke" in listed.output
 
 
 def test_a_revocation_for_later_removes_nothing_yet(tmp_path) -> None:

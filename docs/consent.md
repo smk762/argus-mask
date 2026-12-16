@@ -70,6 +70,8 @@ A consented face carries `disclosure` in its manifest, and a stream in a consent
 - each face under the release moves to `assets/.trash/`;
 - recordings already made aren't tracked, so it reminds you what the release agreed (`on_revoke`). Deal with them as it says.
 
-If a TTS service can't be reached, that voice stays where it is. It is refused, because its record is revoked. The command fails and names the voice, and running it again finishes the job (the first revocation stands). A revocation dated in the future removes nothing yet: run the command again on or after that day.
+If a TTS service can't be reached, that voice stays where it is. It is refused, because its record is revoked. The command fails and names the voice, whose clone anything that reaches the TTS service directly can still use. It stays an **outstanding deletion** until the service confirms: the editor tries it again at startup and every 15 minutes, and it shows on the Voices page, in `argus-mask consent list` and as the `revoked_voices` check of the editor's `/health` (which is `degraded` meanwhile). A read-only editor shows it but deletes nothing. Running `revoke` again also finishes the job (the first revocation stands).
+
+A revocation dated in the future removes nothing yet. From that day the editor deletes the voices by itself; run the command again on or after it to move the faces to the trash too.
 
 The record itself stays, revoked, as the account of what was agreed and when it ended. Empty the `.trash/` folders, and delete the source captures and the signed release, as the release's retention terms say.

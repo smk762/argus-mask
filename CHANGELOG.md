@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A revoked voice's failed TTS delete is retried and shown until the service confirms it** (#243). The editor tries
+  again at startup and every 15 minutes, and deletes the voices of a revocation dated in the future once it takes
+  effect. What is left shows on the Voices page, in `argus-mask consent list` (which takes `--voices`) and as the
+  editor's `/health` check `revoked_voices`.
 - The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
 - The hosted demo is tested by Bombadil (`demo/bombadil`, #291): on every PR a browser walks round the built site at
   random and checks the play button, clip buttons, captions, scrubber and credits dialog in each state it reaches.
