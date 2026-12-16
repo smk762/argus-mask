@@ -180,6 +180,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: The built image reports the tag at /health
+        id: version-check
         # Compared as PEP 440 versions: a v0.3.0-rc1 tag reports 0.3.0rc1.
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/argus-mask:${{ steps.meta.outputs.version }}

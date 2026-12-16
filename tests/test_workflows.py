@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 import yaml
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -137,3 +140,42 @@ def test_every_workflow_sets_its_token_s_permissions() -> None:
         flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         assert flow["permissions"] == {"contents": "read"}, name
         assert all("permissions" not in j for j in flow["jobs"].values()), f"a job in {name} widens the token"
+
+
+def _requires_python() -> SpecifierSet:
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return SpecifierSet(project["requires-python"])
+
+
+def _python_versions(node: object) -> list[str]:
+    """Every ``python-version`` (scalar or matrix list) and ``python-versions`` (JSON list string) value, less the
+    expressions (``${{ matrix.python-version }}``), whose values are checked where they are defined."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "python-version":
+                found += [str(v) for v in value] if isinstance(value, list) else [str(value)]
+            elif key == "python-versions":
+                found += [str(v) for v in (json.loads(value) if isinstance(value, str) else value)]
+            else:
+                found += _python_versions(value)
+    elif isinstance(node, list):
+        for item in node:
+            found += _python_versions(item)
+    return [v for v in found if "${{" not in v]
+
+
+@pytest.mark.parametrize("workflow", _workflows(), ids=lambda p: p.name)
+def test_a_workflow_tests_only_pythons_the_package_supports(workflow: Path) -> None:
+    """A package with a 3.12 floor once inherited a hard-coded 3.11 release matrix and failed its first release."""
+    spec = _requires_python()
+    bad = [v for v in _python_versions(yaml.safe_load(workflow.read_text(encoding="utf-8"))) if not spec.contains(v)]
+    assert not bad, f"{workflow.name} uses Python {bad}, outside requires-python {spec}: use versions it allows"
+
+
+def test_ci_and_release_test_the_minimum_python() -> None:
+    """argus-ci's default matrix is 3.11 + 3.12, so ci.yml passes its own; release must match it."""
+    minimum = str(_requires_python()).removeprefix(">=")
+    for name in ("ci.yml", "release.yml"):
+        versions = _python_versions(yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8")))
+        assert minimum in versions, f"{name} does not test Python {minimum}: {versions}"

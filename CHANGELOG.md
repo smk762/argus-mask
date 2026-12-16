@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
+- Updated from argus-pkg-template 8937f34: CI checks the branch rules and the published docs, `docs/cli.md` is the
+  generated CLI reference (`make docs`), and tests hold the version, image and Python-matrix rules.
 
 ### Fixed
 
