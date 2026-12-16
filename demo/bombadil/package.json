@@ -1,0 +1,12 @@
+{
+  "name": "argus-mask-demo-properties",
+  "private": true,
+  "description": "Bombadil property tests for the hosted demo (demo/)",
+  "license": "MIT",
+  "scripts": {
+    "test": "./run.sh"
+  },
+  "devDependencies": {
+    "@antithesishq/bombadil": "0.7.10"
+  }
+}

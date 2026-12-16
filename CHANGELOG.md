@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   effect. What is left shows on the Voices page, in `argus-mask consent list` (which takes `--voices`) and as the
   editor's `/health` check `revoked_voices`.
 - The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
+- The hosted demo is tested by Bombadil (`demo/bombadil`, #291): on every PR a browser walks round the built site at
+  random and checks the play button, clip buttons, captions, scrubber and credits dialog in each state it reaches.
 
 ### Changed
 
@@ -29,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asks the editor until it can say whether one is playing.
 - A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
   list has its own wait while the service loads its model.
+- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
+- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
 - A LAM splat archive's member names are checked as the archive wrote them.
 - An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
   never does is refused as a `PackError`.
