@@ -390,9 +390,36 @@ async function start(request) {
     follow(job.id);
     refresh();
   } catch (err) {
-    job = { kind: '', face, summary: '', state: 'refused', events: [{ at: 0, kind: 'error', text: err.message }] };
+    // An HTTP status is the editor refusing. No status is a lost reply: the broadcast may already be
+    // speaking. Keep Send off until /broadcast/state says whether one is running.
+    if (typeof err.status === 'number') {
+      job = { kind: '', face, summary: '', state: 'refused', events: [{ at: 0, kind: 'error', text: err.message }] };
+      renderJob();
+      for (const b of ['send', 'push-send']) $(b).disabled = false;
+      return;
+    }
+    const text = `The reply was lost (${err.message}): the broadcast may already be playing. Checking.`;
+    job = { kind: '', face, summary: '', state: 'lost', events: [{ at: 0, kind: 'error', text }] };
     renderJob();
-    for (const b of ['send', 'push-send']) $(b).disabled = false;
+    let running = null;
+    let answered = false;
+    try {
+      const state = await json('/broadcast/state');
+      answered = true;
+      running = (state.jobs || []).find((item) => item.state === 'running') || null;
+    } catch { /* the editor is not answering: whether it started cannot be told */ }
+    if (running) {
+      job = running;
+      renderJob();
+      follow(job.id);
+      return;
+    }
+    if (answered) {
+      const done = `${text} Nothing is playing.`;
+      job = { kind: '', face, summary: '', state: 'refused', events: [{ at: 0, kind: 'error', text: done }] };
+      renderJob();
+      for (const b of ['send', 'push-send']) $(b).disabled = false;
+    }
   }
 }
 

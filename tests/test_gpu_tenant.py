@@ -37,13 +37,16 @@ class Recording:
         self.events.append(("ask", {"caller": caller, "min_vram_mb": min_vram_mb, **options}))
         if self.refuse:
             raise GpuLeaseRefused("no room")
+        granted = False
         try:
             if self.block:
                 await asyncio.Event().wait()  # queued for ever
             self.events.append(("granted", {}))
+            granted = True
             yield
         finally:
-            self.events.append(("released" if ("granted", {}) in self.events else "gave up", {}))
+            # This lease, not an earlier one: a later give-up must not read as released because one was granted.
+            self.events.append(("released" if granted else "gave up", {}))
 
     @property
     def kinds(self) -> list[str]:
@@ -95,6 +98,20 @@ async def test_cancelling_the_work_still_cancels_it() -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_a_later_abandoned_lease_is_a_give_up_after_one_was_granted() -> None:
+    """A give-up is this lease, not any grant still in the log: a later one cancelled while queued is not released."""
+    rec = Recording()
+    async with rec.alease(caller="first", min_vram_mb=1):
+        pass
+    rec.block = True
+    entered = asyncio.create_task(rec.alease(caller="second", min_vram_mb=1).__aenter__())
+    await asyncio.sleep(0)
+    entered.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await entered
+    assert [e for e, _ in rec.events] == ["ask", "granted", "released", "ask", "gave up"]
 
 
 def test_the_live_lease_goes_only_to_the_broker_with_no_fallback(monkeypatch) -> None:
@@ -185,7 +202,13 @@ def test_a_live_a2f_stream_holds_a_realtime_lease_for_its_length(tmp_path) -> No
             source.send_text(HELLO)
             assert source.receive_json()["type"] == "ready"
             source.send_bytes(tone(0.5, 16000).astype("<f4").tobytes())
+            # send_bytes returns once the bytes are queued. Wait until the server has the lease, and
+            # check it is still held, before ending the stream.
+            deadline = time.monotonic() + 2
+            while [e for e, _ in rec.events] != ["ask", "granted"] and time.monotonic() < deadline:
+                time.sleep(0.01)
             assert [e for e, _ in rec.events] == ["ask", "granted"]  # held while the stream runs
+            assert rec.events[-1][0] == "granted"
             source.send_text(json.dumps({"type": "end"}))
             assert source.receive_json()["type"] == "done"
     asked = rec.events[0][1]

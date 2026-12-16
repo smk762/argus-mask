@@ -261,7 +261,7 @@ def test_each_generated_clip_keeps_what_made_it(voices_page) -> None:
 
 def test_a_voice_is_made_recorded_tried_and_deleted(voices_page, tmp_path) -> None:
     clones = {"clones": [{"companion_id": "inara-nobility", "name": "Inara"}]}
-    write_consent(tmp_path / "assets")
+    write_consent(tmp_path / "assets", uses=["avatar", "video", "speech"])
     with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": clones}) as (tts, seen), voices_page(tts) as c:
         sha = check(c, speechlike())["sha"]
         source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
@@ -348,7 +348,7 @@ def test_generating_a_consented_voice_asks_the_same_consent_check_as_trying_it(v
         refused = c.post("/voice/generate", json={"script": script, "speaker": "a-person-warm"})
         assert refused.status_code == 403 and "may not be used" in refused.json()["detail"]
         assert seen == []
-        write_consent(tmp_path / "assets")
+        write_consent(tmp_path / "assets", uses=["avatar", "video", "speech"])
         allowed = c.post("/voice/generate", json={"script": script, "speaker": "clone:a-person-warm"})
         assert allowed.status_code == 200, allowed.text
         end = time.monotonic() + 10
@@ -387,6 +387,59 @@ def test_a_synthetic_candidate_is_generated_and_checked(voices_page) -> None:
         assert described["state"] == "done", described
         assert described["result"]["transcript"] == script and len(described["result"]["sha"]) == 64
         assert len(seen) == 2 and seen[-1] == {"text": script, "voice_description": "warm, calm, alto"}
+
+
+def test_trying_or_generating_a_voice_needs_the_speech_use(voices_page, tmp_path) -> None:
+    """A preview and a generated line are speech. A record that allows only avatar does not cover them."""
+    script = "Good morning. I keep an eye on the systems, and I read out what matters."
+    folder = tmp_path / "voices" / "a-person-warm"
+    folder.mkdir(parents=True)
+    (folder / "voice.json").write_text(
+        json.dumps(
+            {
+                "id": "a-person-warm",
+                "delivery": "warm",
+                "source": {"kind": "consented", "speaker": "A. Person", "release_sha256": RELEASE, "confirmed": True},
+                "service": {},
+            }
+        )
+    )
+    write_consent(tmp_path / "assets", uses=["avatar"])
+    with fake_tts(speechlike(1.0, 24000), 24000) as (tts, seen), voices_page(tts) as c:
+        tried = c.post("/voice/try", json={"voice": "a-person-warm", "text": "Hello there."})
+        generated = c.post("/voice/generate", json={"script": script, "speaker": "a-person-warm"})
+        assert tried.status_code == 403 and "may not be used" in tried.json()["detail"]
+        assert generated.status_code == 403 and "may not be used" in generated.json()["detail"]
+        assert seen == []
+
+
+def test_a_voice_revoked_while_it_is_cloned_is_deleted_and_not_kept(voices_page, tmp_path, monkeypatch) -> None:
+    """withdraw only sees a voice.json. One written after the clone would miss a revocation that landed during it."""
+    from argus_mask.consent import ConsentStore, Revocation  # noqa: PLC0415
+    from argus_mask.editor import app as editor_app  # noqa: PLC0415
+
+    write_consent(tmp_path / "assets")
+    real = editor_app.client.clone_voice
+
+    def revoke_during(*args: object, **kwargs: object) -> dict:
+        made = real(*args, **kwargs)
+        ConsentStore(tmp_path / "assets").revoke(
+            RELEASE, Revocation(requested_on="2026-01-10", effective_on="2026-01-10", by="B")
+        )
+        return made
+
+    monkeypatch.setattr(editor_app.client, "clone_voice", revoke_during)
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),
+        voices_page(tts) as c,
+    ):
+        sha = check(c, speechlike())["sha"]
+        source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
+        refused = c.post("/voice/create", json=make_body(sha, source=source))
+        assert refused.status_code == 403, refused.text
+        assert "may not be made" in refused.json()["detail"]
+        assert {"delete": "ginger-warm"} in seen
+        assert not (tmp_path / "voices" / "ginger-warm" / "voice.json").exists()
 
 
 def test_a_wyoming_service_cannot_make_voices(voices_page) -> None:

@@ -153,7 +153,7 @@ from argus_mask.editor.voices import (
 )
 from argus_mask.expressions import BUILTIN as EXPRESSION_BUILTIN
 from argus_mask.expressions import DEFAULT_SET, ExpressionError, check_set
-from argus_mask.faces import AliasError, Aliases, FaceError, FaceStore
+from argus_mask.faces import MEDIA_TYPES, AliasError, Aliases, FaceError, FaceStore
 from argus_mask.gpu import VOICE_MAKE
 from argus_mask.gpu import coordinator as gpu_coordinator
 from argus_mask.gpu import lease as gpu_lease
@@ -672,8 +672,11 @@ def create_editor_app(
     def cache_model(key: str) -> FileResponse:
         manifest, path = from_cache(key)
         # The key names what the build was made from, so its model never changes: cache it hard.
+        # A splat head is a zip; the same map /face/{id}/model uses, or a client caches the wrong type.
         return FileResponse(
-            path, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400, immutable"}
+            path,
+            media_type=MEDIA_TYPES[manifest.model.format],
+            headers={"Cache-Control": "private, max-age=86400, immutable"},
         )
 
     @app.get("/saved")
@@ -1481,7 +1484,7 @@ def create_editor_app(
             # A speaker that is not one of the service's own is a stored clone (client.voiced puts it on
             # voice_clone_id). The same consent check as /voice/try, before any audio is asked for.
             speaker = req.speaker.strip() or "0"
-            if why := voice_refusal(ed.voices_dir, consents, speaker, use=None, at=store.clock()):
+            if why := voice_refusal(ed.voices_dir, consents, speaker, use="speech", at=store.clock()):
                 raise HTTPException(403, why)
             body = client.voiced(body, speaker, tts)
         if req.instruction.strip():
@@ -1586,6 +1589,26 @@ def create_editor_app(
             raise HTTPException(502, str(exc)) from exc
         except (GpuLeaseRefused, GpuLeaseTimeout) as exc:
             raise HTTPException(503, f"no GPU for the voice yet: {exc}") from exc
+        if source["kind"] == "consented":
+            # The check before the clone misses a revocation that lands while it runs: withdraw only sees a
+            # voice.json, and this one is not written yet. Check again, and take the clone off the service if the
+            # record no longer allows the voice, so a revoked person's voice does not stay there.
+            again = consents.check_voice(source, delivery=req.delivery, use=None, at=store.clock())
+            if (why := refusal(again)) is not None:
+                companion = made.get("companion_id") if isinstance(made, dict) else None
+                clone_id = service_voice_id({"id": req.id, "service": {"companion_id": companion}})
+                leftover: BaseException | None = None
+                try:
+                    await asyncio.to_thread(client.delete_voice, tts, clone_id)
+                except client.ServiceRefused as exc:
+                    if exc.status != 404:  # already gone: nothing left on the service
+                        leftover = exc
+                except client.ClientError as exc:
+                    leftover = exc
+                detail = f"this voice may not be made: {why}"
+                if leftover is not None:
+                    detail += f"; the clone {clone_id!r} is still on the service ({leftover}): delete it there"
+                raise HTTPException(403, detail) from leftover
         record = {
             "id": req.id,
             "name": req.name,
@@ -1652,7 +1675,7 @@ def create_editor_app(
         tts = chosen_tts(request, req.tts_url)
         if not tts.startswith(("http://", "https://", "wyoming://")):
             raise HTTPException(422, "a TTS service is needed: set ARGUS_MASK_TTS_URL")
-        if why := voice_refusal(ed.voices_dir, consents, req.voice, use=None, at=store.clock()):
+        if why := voice_refusal(ed.voices_dir, consents, req.voice, use="speech", at=store.clock()):
             raise HTTPException(403, why)
         body = client.voiced(
             {"text": req.text, **({"temperature": req.temperature} if req.temperature else {})}, req.voice, tts

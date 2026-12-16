@@ -26,6 +26,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+from argus_cortex.fs import PathRefused, safe_join
 
 from argus_mask import __version__, client
 from argus_mask.audio import PcmDecoder
@@ -37,6 +38,16 @@ from argus_mask.take import render_take
 
 HERE = Path(__file__).resolve().parent
 LOCKS = HERE.parent / "scripts" / "stock_heads"
+
+
+def clip_directory(clip_id: object) -> Path:
+    """``demo/clips/<id>``, or exit: an id from clips.json must not leave that directory."""
+    try:
+        if not isinstance(clip_id, str):
+            raise PathRefused("clip is not a name")
+        return safe_join(HERE / "clips", clip_id, label="clip")
+    except PathRefused as exc:
+        raise SystemExit(f"clip id {clip_id!r} is not a path under demo/clips ({exc})") from exc
 
 
 def rest_for(face: str) -> dict:
@@ -126,7 +137,7 @@ def encode(wav: Path, out: Path) -> None:
 
 
 async def make(spec: dict, clip: dict, driver_name: str, a2f_url: str, tts_url: str, made: str) -> None:
-    out = HERE / "clips" / clip["id"]
+    out = clip_directory(clip["id"])
     out.mkdir(parents=True, exist_ok=True)
     mono, rate, captions = await speak(tts_url, clip["voice"], clip["sentences"])
     driver = build_driver(driver_name, a2f_url=a2f_url)
@@ -182,7 +193,11 @@ def main() -> None:
     for clip in spec["clips"]:
         if not args.only or clip["id"] in args.only:
             asyncio.run(make(spec, clip, args.driver, args.a2f_url, tts_url, made))
-    index = [c["id"] for c in spec["clips"] if (HERE / "clips" / c["id"] / "clip.json").is_file()]
+    index = []
+    for clip in spec["clips"]:
+        made_clip = clip_directory(clip["id"]) / "clip.json"
+        if made_clip.is_file():
+            index.append(clip["id"])
     (HERE / "clips" / "index.json").write_text(json.dumps(index) + "\n", encoding="utf-8")
 
 

@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import numpy as np
@@ -156,6 +158,27 @@ class A2FDriver:
         self._token = token.strip()  # the server's A2F_TOKEN, sent on WS /drive; empty sends none
         self.model: str | None = None
 
+    def _cleartext_token(self) -> str | None:
+        """Why a configured token must not be sent on this URL, or None if it may.
+
+        https (and wss) is fine. So is loopback: the token never leaves this machine. Any other http URL sends
+        it across the network in clear unless ``ARGUS_MASK_A2F_INSECURE_TOKEN=1`` says the network is trusted.
+        """
+        if not self._token:
+            return None
+        parts = urllib.parse.urlsplit(self.url)
+        if parts.scheme in {"https", "wss"}:
+            return None
+        host = (parts.hostname or "").lower()
+        if host in {"localhost", "127.0.0.1", "::1"}:
+            return None
+        if os.environ.get("ARGUS_MASK_A2F_INSECURE_TOKEN") == "1":
+            return None
+        return (
+            f"ARGUS_MASK_A2F_TOKEN would be sent in clear to {self.url}: use https, or set "
+            "ARGUS_MASK_A2F_INSECURE_TOKEN=1 to allow it on a trusted network"
+        )
+
     def _health(self) -> str | None:
         if not self.url:
             return "ARGUS_MASK_A2F_URL is not set"
@@ -174,6 +197,8 @@ class A2FDriver:
         return None
 
     async def check(self) -> str | None:
+        if why := self._cleartext_token():
+            return why
         if not self.url.startswith(("http://", "https://")):
             return (
                 "ARGUS_MASK_A2F_URL is not set" if not self.url else f"ARGUS_MASK_A2F_URL {self.url!r} is not http(s)"
@@ -185,6 +210,8 @@ class A2FDriver:
             import websockets  # noqa: PLC0415
         except ImportError as exc:
             raise DriverError("the a2f driver needs websockets: install argus-mask[a2f]") from exc
+        if why := self._cleartext_token():
+            raise DriverError(why)
         try:
             auth = {"Authorization": f"Bearer {self._token}"} if self._token else None
             ws = await websockets.connect(

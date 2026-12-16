@@ -612,6 +612,7 @@ class GuidedStore:
                 ]
                 journal = self.directory(build_id) / JOURNAL_NAME
                 stranded: list[tuple[Path, Path]] = []  # an original that could not go back: kept where it is
+                left_new: list[Path] = []  # a file this put added, which could not be removed
                 try:
                     if staged:  # before any file is swapped: how to undo it, and how to tell it was kept
                         plan = {
@@ -641,22 +642,32 @@ class GuidedStore:
                         except OSError:
                             if before is not None:
                                 stranded.append((path, before))
-                    if stranded:
+                            else:
+                                left_new.append(path)  # still in place under a record that does not name it
+                    if stranded or left_new:
                         held[:] = [(p, b) for p, b in held if (p, b) not in stranded]
                         if isinstance(exc, Exception):
-                            moves = "; ".join(f"mv {b} {p}" for p, b in stranded)
+                            bits = []
+                            if stranded:
+                                moves = "; ".join(f"mv {b} {p}" for p, b in stranded)
+                                bits.append(
+                                    f"the files it replaced could not be put back: they are kept beside them ({moves})"
+                                )
+                            if left_new:
+                                removes = "; ".join(f"remove {p}" for p in left_new)
+                                bits.append(f"a new file could not be removed ({removes})")
                             raise GuidedError(
-                                f"{build_id}: keeping the step failed ({exc}), and the files it replaced could not "
-                                f"be put back: they are kept beside them. The next read of the build tries again; "
-                                f"or put each back by hand ({moves}), then run the step again"
+                                f"{build_id}: keeping the step failed ({exc}), and "
+                                + "; ".join(bits)
+                                + ". The next read of the build tries again; or do that by hand, then run the step again"
                             ) from exc
                     raise
-                finally:  # kept or undone: nothing for a later read to recover; an original stranded: the journal stays
+                finally:  # kept or undone: nothing for a later read to recover; something stranded: the journal stays
                     for _, before in held:  # a link put back onto its own file stays: rename does nothing then
                         if before is not None:
                             with contextlib.suppress(OSError):
                                 before.unlink(missing_ok=True)
-                    if not stranded:  # else the next _recover, under the lock, puts the held originals back
+                    if not stranded and not left_new:  # else the next _recover, under the lock, finishes the undo
                         journal.unlink(missing_ok=True)
                     journal.with_name(JOURNAL_NAME + ".part").unlink(missing_ok=True)
             return kept
