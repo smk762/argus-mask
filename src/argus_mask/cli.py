@@ -645,12 +645,15 @@ def consent_new(
 @consent_app.command("list")
 def consent_list(
     assets: Path | None = Option(None, "--assets", help="The assets root; default: ARGUS_MASK_ASSETS_DIR"),
+    voices: Path | None = Option(None, "--voices", help="The voices directory; default: ARGUS_MASK_VOICES_DIR"),
 ) -> None:
-    """Every consent record, and whether it holds today."""
-    from argus_mask.consent import ConsentStore, consent_holds, uses_of
+    """Every consent record, whether it holds today, and the revoked voices still on a TTS service."""
+    from argus_mask.consent import ConsentStore, consent_holds, outstanding, uses_of, utc_today
     from argus_mask.faces import local_now
 
-    records, broken = ConsentStore(assets or _settings().assets_dir).all()
+    settings = _settings()
+    assets_dir = assets or settings.assets_dir
+    records, broken = ConsentStore(assets_dir).all()
     now = local_now()
     for r in records:
         likeness = "face" if r.face else "voice"
@@ -664,6 +667,12 @@ def consent_list(
         )
     for name, why in broken.items():
         typer.echo(f"{name}: unreadable: {why}", err=True)
+    for v in outstanding(assets_dir, voices or settings.voices_dir, today=utc_today(now)):
+        typer.echo(
+            f"voice {v.voice_id}: revoked from {v.effective_on}, but may still be on {v.tts or 'its TTS service'}: "
+            f"the editor retries while it runs, or run argus-mask consent revoke {v.release_sha256[:16]} --by NAME again",
+            err=True,
+        )
     if not records and not broken:
         typer.echo("no consent records")
 
@@ -733,7 +742,9 @@ def consent_revoke(
     if done.voices_failed:
         for voice_id, why in done.voices_failed.items():
             typer.echo(f"voice {voice_id}: {why}", err=True)
-        raise _fail("some voices are still on their TTS service (refused here, being revoked): run this again")
+        raise _fail(
+            "some voices are still on their TTS service (refused here, being revoked): the editor retries them while it runs, or run this again"
+        )
     if done.unreadable:
         raise _fail(
             "some folders could not be read, so may hold what was made under this release: fix or remove them, then run this again"

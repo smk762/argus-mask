@@ -16,7 +16,8 @@ argus-mask#26. This module keeps what is mask's own:
   write-side rules on top of cortex's (:func:`check_new`: delivery names the Voices page can use, bounded text);
 - :func:`consent_holds`: whether a record holds for a likeness at all, whatever the use (making a voice, Try);
 - the face and voice checks, with mask's own reasons (no record, another person) beside cortex's verdicts;
-- :func:`withdraw`, which is ``consent revoke``.
+- :func:`withdraw`, which is ``consent revoke``, and :func:`outstanding` and :func:`finish`: the voices it could not
+  delete from their TTS service, and trying one again.
 
 The checks are pure: the caller passes the time. Cortex reads a record's dates as UTC days, so mask's own "today"
 (a revocation's default day, whether one is in effect yet) is the UTC day too: :func:`utc_today`.
@@ -464,6 +465,102 @@ def _taken(to: Path) -> bool:
         return True
 
 
+def _voice_files(voices: Path) -> list[Path]:
+    return sorted(voices.glob("*/voice.json")) if voices.is_dir() else []
+
+
+def _release_of(voice: object) -> str | None:
+    """The release a ``voice.json`` names, or None (no release, or not a voice's record at all)."""
+    source = voice.get("source") if isinstance(voice, dict) else None
+    release = source.get("release_sha256") if isinstance(source, dict) else None
+    return release if isinstance(release, str) else None
+
+
+def _remove_voice(path: Path, voice: dict, *, stamp: str, delete_clone: Callable[[str, str], object]) -> str | None:
+    """Delete a revoked voice (*path* is its ``voice.json``) from its TTS service, then move its folder to the
+    voices' ``.trash/``. None once both are done, else why the voice is still here."""
+    folder, voice_id = path.parent, path.parent.name
+    made_on = voice.get("tts")
+    clone = service_voice_id({**voice, "id": voice_id})
+    if not isinstance(made_on, str) or not made_on:
+        # Every voice made here names its service. Without one the clone cannot be deleted, and trashing the
+        # record would lose the only trace of it: it stays, revoked and refused, for the person to finish.
+        return (
+            f"its voice.json names no TTS service, so the clone {clone!r} could not be deleted: delete it on the "
+            f"service it was made on, then remove {folder}"
+        )
+    try:
+        # by the service's own id: a 404 for ours would read as "gone" and leave the voice on the service
+        delete_clone(f"{made_on}/synthesise", clone)
+    except Exception as exc:  # noqa: BLE001 - every failure is reported, and the voice kept for a re-run
+        if getattr(exc, "status", None) != 404:  # gone already: the record still goes
+            return f"not deleted from {made_on}: {exc}"
+    try:
+        _trash(folder, folder.parent / ".trash", stamp)
+    except OSError as exc:
+        if not folder.exists() and not folder.is_symlink():
+            return None  # another run (the editor's retry beside `consent revoke`) moved it meanwhile
+        # One folder that will not move must not abandon the rest: they stay served until this is run again.
+        return f"not moved to the trash ({exc}): it is revoked and refused; remove {folder}, then run it again"
+    return None
+
+
+@dataclass(frozen=True)
+class Outstanding:
+    """A voice still here although its release is revoked: its clone may still be on its TTS service."""
+
+    voice_id: str
+    tts: str  # the service it was made on; "" if its record names none
+    release_sha256: str
+    effective_on: date
+
+
+def outstanding(assets_dir: str | Path, voices_dir: str | Path, *, today: date) -> list[Outstanding]:
+    """The voices whose revocation is in effect but whose clone no TTS service has confirmed deleted.
+
+    Nothing is kept to say so: :func:`withdraw` moves a voice to the trash only once its service confirms, so a
+    voice of a revoked release that is still in *voices_dir* is the outstanding deletion, and no list can disagree
+    with it. A voice.json or a consent record that cannot be read is left out: ``consent revoke`` reports the first,
+    ``consent list`` the second, and neither is spoken.
+    """
+    store = ConsentStore(assets_dir)
+    found = []
+    for path in _voice_files(Path(voices_dir)):
+        voice = _voice_json(path)
+        release = _release_of(voice)
+        if voice is None or release is None or not re.fullmatch(SHA256_PATTERN, release):
+            continue
+        try:
+            record = store.get(release)
+        except ConsentError:
+            continue
+        if record is None or record.revocation is None or today < record.revocation.effective_on:
+            continue
+        made_on = voice.get("tts")
+        found.append(
+            Outstanding(
+                voice_id=path.parent.name,
+                tts=made_on if isinstance(made_on, str) else "",
+                release_sha256=release,
+                effective_on=record.revocation.effective_on,
+            )
+        )
+    return found
+
+
+def finish(
+    voices_dir: str | Path, left: Outstanding, *, stamp: str, delete_clone: Callable[[str, str], object]
+) -> str | None:
+    """Try an outstanding deletion again, as ``consent revoke`` would. None once it is done, else why not."""
+    path = Path(voices_dir) / left.voice_id / "voice.json"
+    voice = _voice_json(path)
+    if voice is None:
+        return None if not path.parent.exists() else f"{path} could not be read: fix it, or remove {path.parent}"
+    if _release_of(voice) != left.release_sha256:
+        return None  # another voice has taken the name since: not the one that was revoked
+    return _remove_voice(path, voice, stamp=stamp, delete_clone=delete_clone)
+
+
 def withdraw(
     assets_dir: str | Path,
     voices_dir: str | Path,
@@ -480,7 +577,8 @@ def withdraw(
     else fails. Then, once it is in effect: each voice made under it is deleted from the TTS service it was made
     on (*delete_clone(tts_url, voice_id)*, the Voices page's Delete) and its record and clips go to the voices'
     ``.trash/``; each face goes to the assets' ``.trash/``. A voice whose service cannot be reached stays, revoked
-    and refused, and is reported: run it again to finish. So does one whose record names no service: it is deleted
+    and refused, and is reported: it is :func:`outstanding` until a re-run, or the editor's retry (:func:`finish`),
+    gets the service's confirmation. So does one whose record names no service: it is deleted
     by hand. Running it again is safe: the first revocation stands.
     """
     store = ConsentStore(assets_dir)
@@ -491,42 +589,19 @@ def withdraw(
         done.pending = True
         return done
     voices = Path(voices_dir)
-    for path in sorted(voices.glob("*/voice.json")) if voices.is_dir() else []:
+    for path in _voice_files(voices):
         try:
             voice = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             done.unreadable[str(path.parent)] = f"voice.json could not be read ({exc})"
             continue
-        source = voice.get("source") if isinstance(voice, dict) else None
-        if not isinstance(source, dict) or source.get("release_sha256") != record.release_sha256:
+        if _release_of(voice) != record.release_sha256:
             continue
-        voice_id = path.parent.name
-        made_on = voice.get("tts")
-        clone = service_voice_id({**voice, "id": voice_id})
-        if not isinstance(made_on, str) or not made_on:
-            # Every voice made here names its service. Without one the clone cannot be deleted, and trashing the
-            # record would lose the only trace of it: it stays, revoked and refused, for the person to finish.
-            done.voices_failed[voice_id] = (
-                f"its voice.json names no TTS service, so the clone {clone!r} could not be deleted: delete it on the "
-                f"service it was made on, then remove {path.parent}"
-            )
-            continue
-        try:
-            # by the service's own id: a 404 for ours would read as "gone" and leave the voice on the service
-            delete_clone(f"{made_on}/synthesise", clone)
-        except Exception as exc:  # noqa: BLE001 - every failure is reported, and the voice kept for a re-run
-            if getattr(exc, "status", None) != 404:  # gone already: the record still goes
-                done.voices_failed[voice_id] = f"not deleted from {made_on}: {exc}"
-                continue
-        try:
-            _trash(path.parent, voices / ".trash", stamp)
-        except OSError as exc:
-            # One folder that will not move must not abandon the rest: they stay served until this is run again.
-            done.voices_failed[voice_id] = (
-                f"not moved to the trash ({exc}): it is revoked and refused; remove {path.parent}, then run it again"
-            )
-            continue
-        done.voices_removed.append(voice_id)
+        why = _remove_voice(path, voice, stamp=stamp, delete_clone=delete_clone)
+        if why is None:
+            done.voices_removed.append(path.parent.name)
+        else:
+            done.voices_failed[path.parent.name] = why
     assets = Path(assets_dir)
     for path in sorted(assets.glob("*/manifest.json")):
         if path.parent.name.startswith("."):

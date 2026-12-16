@@ -295,6 +295,14 @@ async function refresh() {
       el('span', { className: 'id', textContent: r.id }),
       el('span', { className: 'hint', textContent: `${src} · ${r.check.speech_seconds}s · ${new Date(r.created * 1000).toLocaleDateString()}` }));
   });
+  // Revoked, but the TTS service has not confirmed the delete: first, until it does. The editor keeps trying.
+  if (state.outstanding.length) {
+    cards.unshift(el('div', { className: 'hint', textContent: `Revoked, but the clone may still be on its TTS service. ${state.retries ? 'The editor retries every 15 minutes' : 'This editor is read-only, so it does not retry: run argus-mask consent revoke again'}; mask refuses these voices meanwhile:` }),
+      ...state.outstanding.map((v) => el('div', { className: 'voice' },
+        el('div', { className: 'top' }, el('span', { className: 'name', textContent: v.id }), el('span', { className: 'badge bad', textContent: 'delete outstanding' })),
+        el('span', { className: 'id', textContent: v.tts || 'no TTS service in its record' }),
+        el('span', { className: 'hint', textContent: v.reason || 'Not tried since the editor started: check that its TTS service is up.' }))));
+  }
   const orphans = listed.filter((v) => v.name.startsWith('clone:') && !records.has(v.name.slice(6)));
   if (orphans.length) {
     cards.push(el('div', { className: 'hint', style: 'margin-top:8px', textContent: 'On the TTS service with no record here (made elsewhere: where they came from is not known):' }),
