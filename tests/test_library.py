@@ -18,6 +18,13 @@ def test_a_face_of_no_listed_assets_is_cc0_not_an_empty_licence() -> None:
     assert licence_expression({}) == "CC0-1.0"
 
 
+def test_a_bob_that_covers_an_eye_is_offered_with_a_warning() -> None:
+    """Still offered: a saved preset that wears one must keep building (#59)."""
+    assert asset("bob01", "CC0-1.0").public()["warning"] == asset("bob02", "CC0-1.0").public()["warning"]
+    assert asset("bob01", "CC0-1.0").public()["warning"] == "covers an eye"
+    assert "warning" not in asset("short02", "CC0-1.0").public()
+
+
 def test_a_compound_licence_keeps_its_meaning_when_joined() -> None:
     joined = licence_expression({"hair": asset("h1", "MIT OR Apache-2.0"), "skin": asset("s1", "CC-BY-4.0")})
     assert joined == "CC-BY-4.0 AND (MIT OR Apache-2.0)"

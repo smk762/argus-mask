@@ -29,6 +29,11 @@ _SPDX = {"CC0": "CC0-1.0", "CC-0": "CC0-1.0", "CC0-1.0": "CC0-1.0"}
 _COMPOUND = re.compile(r"\b(?:AND|OR)\b", re.IGNORECASE)
 
 
+# Hairstyles that hide part of the face on both stock heads, at rest and through a nod or a turn (#59, seen in
+# `record` frames). Still offered, because saved presets may wear them, but the picker says so and lists them last.
+HAIR_WARNINGS = {"bob01": "covers an eye", "bob02": "covers an eye"}
+
+
 class LibraryError(ValueError):
     """A preset names an asset that is not installed, or not licensed."""
 
@@ -53,10 +58,17 @@ class Asset:
             return "hat"
         return "shoes" if _SHOE_TAGS & set(self.tags) else "outfit"
 
+    @property
+    def warning(self) -> str:
+        """Why this asset suits a talking face badly, or empty."""
+        return HAIR_WARNINGS.get(self.name, "") if self.part == "hair" else ""
+
     def public(self) -> dict:
         out = {"part": self.part, "name": self.name, "ref": self.ref, "license": self.license, "author": self.author}
         if self.slot:
             out["slot"] = self.slot
+        if self.warning:
+            out["warning"] = self.warning
         return out
 
 

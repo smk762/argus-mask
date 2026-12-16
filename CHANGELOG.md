@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
+
 ### Fixed
 
 - A LAM splat archive's member names are checked as the archive wrote them.
