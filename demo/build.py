@@ -9,7 +9,8 @@ Only stock heads: a clip names a face by id and only scripts/stock_heads/ is loo
 that allows the import map by its hash. /docs/ is the README and docs/*.md rendered at this commit (docs_page.py,
 which needs markdown-it-py), and 404.html makes Pages answer unknown paths with a real 404, not the demo page.
 Every page but the 404 carries Open Graph and Twitter card tags pointing at og.png (1200x630): the demo page has them
-in index.html, the docs pages get them from shell().
+in index.html, the docs pages get them from shell(). The same pages name their own canonical URL and are listed in
+sitemap.xml.
 """
 
 from __future__ import annotations
@@ -56,9 +57,11 @@ def attr(text: str) -> str:
 
 
 def share_tags(title: str, path: str, description: str) -> str:
-    """The page's description, Open Graph and Twitter card tags: its own title and canonical URL, the shared card."""
+    """The page's canonical link, description, Open Graph and Twitter card tags: its own title and URL, the shared
+    card."""
     t, d, alt, image = attr(title), attr(description), attr(OG_ALT), f"{SITE}/og.png"
-    return f"""<meta name="description" content="{d}">
+    return f"""<link rel="canonical" href="{SITE}{path}">
+<meta name="description" content="{d}">
 <meta property="og:title" content="{t}">
 <meta property="og:description" content="{d}">
 <meta property="og:url" content="{SITE}{path}">
@@ -125,6 +128,17 @@ def shell(title: str, body: str, path: str | None = None) -> str:
 </body>
 </html>
 """
+
+
+def sitemap(out: Path) -> str:
+    """sitemap.xml: every page built into *out*, by the same absolute URL its canonical link gives. The 404 is not a
+    page of the site, so it is in neither."""
+    paths = sorted(p.parent.relative_to(out).as_posix() for p in out.rglob("index.html"))
+    urls = "".join(f"  <url><loc>{SITE}/{'' if p == '.' else p + '/'}</loc></url>\n" for p in paths)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+    )
 
 
 NOT_FOUND = """<div class="missing">
@@ -253,6 +267,7 @@ def main() -> None:
         docs = docs_page.build(out, shell, clips)
     except docs_page.Refused as exc:
         sys.exit(str(exc))
+    (out / "sitemap.xml").write_text(sitemap(out), encoding="utf-8")
     (out / "404.html").write_text(shell("Not found · Argus Mask", NOT_FOUND), encoding="utf-8")
     faces_for(clips, out, args.faces_from)
 

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   again at startup and every 15 minutes, and deletes the voices of a revocation dated in the future once it takes
   effect. What is left shows on the Voices page, in `argus-mask consent list` (which takes `--voices`) and as the
   editor's `/health` check `revoked_voices`.
+- The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
 
 ### Changed
 
