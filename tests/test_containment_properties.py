@@ -34,7 +34,8 @@ SECRET = b"outside the root"
 def really(path: Path) -> Path | None:
     """Where *path* leads, following each link in turn; None if it never settles, goes on past a file or back
     up from a folder that is not there. A path need not exist."""
-    todo = list(reversed(Path(os.path.abspath(path)).parts[1:]))
+    # Not os.path.abspath: it drops ".." by the text alone, before the link it follows is read.
+    todo = list(reversed(Path(os.getcwd(), path).parts[1:]))
     at = Path("/")
     hops = 0
     while todo:
@@ -216,3 +217,11 @@ def test_a_model_file_is_refused_or_is_in_the_faces_directory(target: str | None
             assert not sound, target  # a file of the face's own directory, plain or by a link, is taken
             return
         assert sound and really(path) == leads, target
+
+
+def test_really_follows_a_link_before_going_back_up_from_it(tmp_path: Path) -> None:
+    """The checker the properties trust: ".." after a link is the target's parent, not the link's."""
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "root").mkdir()
+    (tmp_path / "root" / "link").symlink_to(tmp_path / "a" / "b")
+    assert really(tmp_path / "root" / "link" / ".." / "x") == tmp_path.resolve() / "a" / "x"

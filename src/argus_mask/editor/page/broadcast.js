@@ -350,7 +350,7 @@ function renderJob() {
   // off until a poll says how it ended.
   const running = job.state === 'running' || job.state === 'lost';
   for (const b of ['send', 'push-send']) $(b).disabled = running;
-  for (const b of ['stop', 'push-stop']) $(b).disabled = !running;
+  for (const b of ['stop', 'push-stop']) $(b).disabled = !running || !job.id;   // no id: nothing to stop yet
 }
 
 async function follow(id, misses = 0) {
@@ -401,26 +401,30 @@ async function start(request) {
     const text = `The reply was lost (${err.message}): the broadcast may already be playing. Checking.`;
     job = { kind: '', face, summary: '', state: 'lost', events: [{ at: 0, kind: 'error', text }] };
     renderJob();
-    let running = null;
-    let answered = false;
-    try {
-      const state = await json('/broadcast/state');
-      answered = true;
-      running = (state.jobs || []).find((item) => item.state === 'running') || null;
-    } catch { /* the editor is not answering: whether it started cannot be told */ }
-    if (running) {
-      job = running;
-      renderJob();
-      follow(job.id);
-      return;
-    }
-    if (answered) {
-      const done = `${text} Nothing is playing.`;
-      job = { kind: '', face, summary: '', state: 'refused', events: [{ at: 0, kind: 'error', text: done }] };
-      renderJob();
-      for (const b of ['send', 'push-send']) $(b).disabled = false;
-    }
+    await findStarted(text);
   }
+}
+
+// After a lost reply: ask /broadcast/state until it answers, then follow the broadcast that is running, or free
+// Send when none is. The lost job has no id, so there is nothing to stop until then.
+async function findStarted(text) {
+  let state;
+  try {
+    state = await json('/broadcast/state');
+  } catch {
+    setTimeout(() => findStarted(text), LOST_POLL_MS);   // whether it started cannot be told yet
+    return;
+  }
+  const running = (state.jobs || []).find((item) => item.state === 'running');
+  if (running) {
+    job = running;
+    renderJob();
+    follow(job.id);
+    return;
+  }
+  job = { kind: '', face, summary: '', state: 'refused', events: [{ at: 0, kind: 'error', text: `${text} Nothing is playing.` }] };
+  renderJob();
+  for (const b of ['send', 'push-send']) $(b).disabled = false;
 }
 
 $('say').addEventListener('submit', (e) => {

@@ -444,13 +444,28 @@ def http_base(tts_url: str) -> str | None:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path[: match.start()], "", ""))
 
 
+def _read_reply(reply, limit: int, seconds: float) -> bytes:  # noqa: ANN001 - an HTTPResponse
+    """A reply's whole body, or ValueError when it is over *limit* bytes or still coming after *seconds*: the socket's
+    own timeout bounds each read, not a service that trickles or floods its answer."""
+    deadline = time.monotonic() + seconds
+    read = getattr(reply, "read1", reply.read)  # read1 returns what has arrived, so the clock is looked at in between
+    body = bytearray()
+    while block := read(1 << 16):
+        body += block
+        if len(body) > limit:
+            raise ValueError(f"the reply is over {limit} bytes")
+        if time.monotonic() > deadline:
+            raise ValueError(f"the reply was not over within {seconds:g} s")
+    return bytes(body)
+
+
 def _get_json(base: str, path: str, deadline: float | None = None) -> dict | None:
     """A TTS service's JSON object at *path*, or None when it gives none. With a *deadline* (``time.monotonic``), a 503
     is "still loading": it is asked again until then, and after that :class:`ClientError` says so."""
     while True:
         try:
             with open_http(base + path, timeout=VOICES_TIMEOUT_S) as reply:
-                body = json.loads(reply.read())
+                body = json.loads(_read_reply(reply, MAX_REPLY_BYTES, VOICES_TIMEOUT_S))
                 return body if isinstance(body, dict) else None
         except urllib.error.HTTPError as exc:
             if exc.code != 503 or deadline is None:
@@ -660,8 +675,9 @@ def _http_voices(tts_url: str) -> list[dict] | None:
     base = http_base(tts_url)
     if base is None:
         return None  # not the /synthesise contract: no known place to ask
-    deadline = time.monotonic() + VOICES_LOADING_WAIT_S
-    speakers, clones = _get_json(base, "/speakers", deadline), _get_json(base, "/clones", deadline)
+    # Each ask has its own wait: what /speakers used of its budget is not taken from /clones.
+    speakers = _get_json(base, "/speakers", time.monotonic() + VOICES_LOADING_WAIT_S)
+    clones = _get_json(base, "/clones", time.monotonic() + VOICES_LOADING_WAIT_S)
     if speakers is None and clones is None:
         return None
     voices = []

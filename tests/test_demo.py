@@ -314,6 +314,20 @@ def test_every_page_but_the_404_carries_a_share_card(docs_site: tuple[Path, dict
     assert "og:" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
 
 
+def test_every_page_names_its_canonical_url_and_the_sitemap_lists_just_those(docs_site: tuple[Path, dict]) -> None:
+    """Without them Google files the pages as duplicates it picked no canonical for (#213)."""
+    build = _build()
+    docs, _ = docs_site
+    demo = (DEMO / "index.html").read_text(encoding="utf-8")
+    canonical = [demo, *(p.read_text(encoding="utf-8") for p in docs.glob("docs/**/index.html"))]
+    links = [re.findall(r'<link rel="canonical" href="([^"]+)">', html) for html in canonical]
+    assert all(len(found) == 1 for found in links) and links[0] == [f"{build.SITE}/"]
+    assert f"{build.SITE}/docs/consent/" in sum(links, [])
+    listed = re.findall(r"<loc>([^<]+)</loc>", build.sitemap(docs))
+    assert sorted([*listed, f"{build.SITE}/"]) == sorted(sum(links, []))  # docs_site has no demo page of its own
+    assert "canonical" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
+
+
 def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     """pages.yml installs argus-cortex for demo/docs_page.py on its own, from demo/requirements.txt's hashed pin; the
     pinned version stays in pyproject.toml's range (#228)."""
@@ -337,3 +351,33 @@ def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     requirements = (root / "demo" / "requirements.txt").read_text(encoding="utf-8")
     version = re.search(r"(?m)^argus-cortex==(\S+)", requirements)
     assert version and Version(version.group(1)) in SpecifierSet(pinned.group(1))
+
+
+@pytest.mark.parametrize("where", ["index", "lock"])
+def test_a_name_from_a_committed_file_cannot_lead_the_build_out_of_its_folder(
+    where: str, tmp_path: Path, monkeypatch
+) -> None:
+    build = _build()
+    monkeypatch.setattr(build, "HERE", tmp_path / "demo")
+    monkeypatch.setattr(build, "LOCKS", tmp_path / "locks")
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    out = tmp_path / "site" / "out"
+    out.mkdir(parents=True)
+    (tmp_path / "demo" / "clips").mkdir(parents=True)
+    if where == "index":
+        (tmp_path / "demo" / "outside").mkdir()
+        (tmp_path / "demo" / "outside" / "clip.json").write_text("{}")
+        (tmp_path / "demo" / "clips" / "index.json").write_text('["../outside"]')
+        with pytest.raises(SystemExit, match="leads out"):
+            build.copy_clips(out)
+        assert not (out / "outside").exists()
+    else:
+        body = b"not this face's model"
+        (tmp_path / "locks").mkdir()
+        model = {"file": "../secret.glb", "sha256": hashlib.sha256(body).hexdigest()}
+        (tmp_path / "locks" / "f.lock.json").write_text(json.dumps({"manifest": {"model": model}}))
+        (tmp_path / "assets" / "f").mkdir(parents=True)
+        (tmp_path / "assets" / "secret.glb").write_bytes(body)
+        with pytest.raises(SystemExit, match="leads out"):
+            build.faces_for([{"face": "f", "framing": "head"}], out, tmp_path / "assets")
+        assert not (out / "faces" / "secret.glb").exists()

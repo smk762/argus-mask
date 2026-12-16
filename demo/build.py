@@ -9,7 +9,8 @@ Only stock heads: a clip names a face by id and only scripts/stock_heads/ is loo
 that allows the import map by its hash. /docs/ is the README and docs/*.md rendered at this commit (docs_page.py,
 which needs markdown-it-py), and 404.html makes Pages answer unknown paths with a real 404, not the demo page.
 Every page but the 404 carries Open Graph and Twitter card tags pointing at og.png (1200x630): the demo page has them
-in index.html, the docs pages get them from shell().
+in index.html, the docs pages get them from shell(). The same pages name their own canonical URL and are listed in
+sitemap.xml.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from argus_cortex.fs import PathRefused, safe_join
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -54,9 +57,11 @@ def attr(text: str) -> str:
 
 
 def share_tags(title: str, path: str, description: str) -> str:
-    """The page's description, Open Graph and Twitter card tags: its own title and canonical URL, the shared card."""
+    """The page's canonical link, description, Open Graph and Twitter card tags: its own title and URL, the shared
+    card."""
     t, d, alt, image = attr(title), attr(description), attr(OG_ALT), f"{SITE}/og.png"
-    return f"""<meta name="description" content="{d}">
+    return f"""<link rel="canonical" href="{SITE}{path}">
+<meta name="description" content="{d}">
 <meta property="og:title" content="{t}">
 <meta property="og:description" content="{d}">
 <meta property="og:url" content="{SITE}{path}">
@@ -125,6 +130,17 @@ def shell(title: str, body: str, path: str | None = None) -> str:
 """
 
 
+def sitemap(out: Path) -> str:
+    """sitemap.xml: every page built into *out*, by the same absolute URL its canonical link gives. The 404 is not a
+    page of the site, so it is in neither."""
+    paths = sorted(p.parent.relative_to(out).as_posix() for p in out.rglob("index.html"))
+    urls = "".join(f"  <url><loc>{SITE}/{'' if p == '.' else p + '/'}</loc></url>\n" for p in paths)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n'
+    )
+
+
 NOT_FOUND = """<div class="missing">
 <h1>Not found</h1>
 <p>There is no page here. Try <a href="/">the demo</a> or <a href="/docs/">the docs</a>.</p>
@@ -158,6 +174,27 @@ def csp(page: str) -> str:
     )
 
 
+def under(root: Path, name: str, what: str) -> Path:
+    """*name*, read from a committed JSON file, inside *root*: a name that leads out of it stops the build."""
+    try:
+        return safe_join(root, name, label=what)
+    except PathRefused as exc:
+        sys.exit(f"{what} {name!r} leads out of {root}: {exc}. Fix the name in the file it came from.")
+
+
+def copy_clips(out: Path) -> list[dict]:
+    """Each clip demo/clips/index.json lists, copied under *out*/clips; returns their clip.json."""
+    index = json.loads((HERE / "clips" / "index.json").read_text(encoding="utf-8"))
+    clips = []
+    (out / "clips").mkdir()  # here, not by the first clip's copy: an empty index still writes its index.json
+    for clip_id in index:
+        source = under(HERE / "clips", clip_id, "clip")
+        clips.append(json.loads((source / "clip.json").read_text(encoding="utf-8")))
+        shutil.copytree(source, under(out / "clips", clip_id, "clip"))
+    shutil.copyfile(HERE / "clips" / "index.json", out / "clips" / "index.json")
+    return clips
+
+
 def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
     for face in sorted({c["face"] for c in clips}):
         lock = LOCKS / f"{face}.lock.json"
@@ -174,15 +211,15 @@ def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
         copied = False
         if local and (local / face).is_dir():
             source = local / face
+            found = {f["file"]: under(source, f["file"], "model file") for f in files}
             ok = all(
-                (source / f["file"]).is_file()
-                and hashlib.sha256((source / f["file"]).read_bytes()).hexdigest() == f["sha256"]
+                found[f["file"]].is_file() and hashlib.sha256(found[f["file"]].read_bytes()).hexdigest() == f["sha256"]
                 for f in files
             )
             if ok:
                 target.mkdir(parents=True, exist_ok=True)
                 for f in files:
-                    shutil.copyfile(source / f["file"], target / f["file"])
+                    shutil.copyfile(found[f["file"]], under(target, f["file"], "model file"))
                 copied = True
         if not copied:
             subprocess.run(  # noqa: S603 - our own script, fixed arguments
@@ -225,18 +262,12 @@ def main() -> None:
         shutil.copyfile(HERE / "vendor" / "dh" / name, out / "vendor" / "dh" / name)
     shutil.copytree(VIEWER, out / "viewer", ignore=shutil.ignore_patterns("index.html", "__pycache__"))
 
-    index = json.loads((HERE / "clips" / "index.json").read_text(encoding="utf-8"))
-    clips = []
-    (out / "clips").mkdir()  # here, not by the first clip's copy: an empty index still writes its index.json
-    for clip_id in index:
-        source = HERE / "clips" / clip_id
-        clips.append(json.loads((source / "clip.json").read_text(encoding="utf-8")))
-        shutil.copytree(source, out / "clips" / clip_id)
-    shutil.copyfile(HERE / "clips" / "index.json", out / "clips" / "index.json")
+    clips = copy_clips(out)
     try:
         docs = docs_page.build(out, shell, clips)
     except docs_page.Refused as exc:
         sys.exit(str(exc))
+    (out / "sitemap.xml").write_text(sitemap(out), encoding="utf-8")
     (out / "404.html").write_text(shell("Not found · Argus Mask", NOT_FOUND), encoding="utf-8")
     faces_for(clips, out, args.faces_from)
 
