@@ -14,7 +14,7 @@ image_name: argus-mask
 package_name: argus_mask
 post_test: uv run --no-sync argus-mask schema --check
 project_name: argus-mask
-python_min: '3.11'
+python_min: '3.12'
 ruff_pin: 0.15.16
 test_extras: dev,server,cli
 version_build_arg: false
