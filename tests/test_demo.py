@@ -101,6 +101,30 @@ def _clips() -> list[dict]:
     return [json.loads((DEMO / "clips" / i / "clip.json").read_text(encoding="utf-8")) for i in INDEX]
 
 
+async def test_recording_a_clip_gives_the_driver_the_a2f_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Audio2Face server refuses a stream without its token, so the recorder must pass the configured one."""
+    spec = importlib.util.spec_from_file_location("demo_make_clips", DEMO / "make_clips.py")
+    recorder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recorder)
+
+    class Built(Exception):
+        pass
+
+    async def speak(*_: object) -> tuple[None, int, list]:
+        return None, 24000, []
+
+    def build_driver(name: str, **options: str) -> None:
+        raise Built(name, options)
+
+    monkeypatch.setattr(recorder, "HERE", tmp_path)
+    monkeypatch.setattr(recorder, "speak", speak)
+    monkeypatch.setattr(recorder, "build_driver", build_driver)
+    monkeypatch.setenv("ARGUS_MASK_A2F_TOKEN", "s3cret")
+    with pytest.raises(Built) as built:
+        await recorder.make(SPEC, SPEC["clips"][0], "a2f", "http://127.0.0.1:9", "http://127.0.0.1:9", "v0")
+    assert built.value.args == ("a2f", {"a2f_url": "http://127.0.0.1:9", "a2f_token": "s3cret"})
+
+
 def _has_commit(commit: str) -> bool:
     return (
         subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{commit}^{{commit}}"], check=False).returncode == 0

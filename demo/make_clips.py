@@ -9,8 +9,8 @@ audio is encoded to AAC for the page. ``clip.json`` records the text, the times 
         uv run --no-sync python demo/make_clips.py --a2f-url http://127.0.0.1:8110 [--only hello]
 
 Needs the TTS service (``--tts-url``, or ``ARGUS_MASK_TTS_URL`` as for ``say``; it stays out of clips.json, which
-is public), the Audio2Face server (or ``--driver energy`` for a quick local try, which the page labels)
-and ffmpeg. Run it again after a driver or engine change, and commit demo/clips/.
+is public), the Audio2Face server with its token in ``ARGUS_MASK_A2F_TOKEN`` (or ``--driver energy`` for a quick
+local try, which the page labels) and ffmpeg. Run it again after a driver or engine change, and commit demo/clips/.
 """
 
 from __future__ import annotations
@@ -129,7 +129,7 @@ async def make(spec: dict, clip: dict, driver_name: str, a2f_url: str, tts_url: 
     out = HERE / "clips" / clip["id"]
     out.mkdir(parents=True, exist_ok=True)
     mono, rate, captions = await speak(tts_url, clip["voice"], clip["sentences"])
-    driver = build_driver(driver_name, a2f_url=a2f_url)
+    driver = build_driver(driver_name, a2f_url=a2f_url, a2f_token=Settings.from_env().a2f_token)
     header, frames, end = await perform(
         mono, rate, driver, fps=spec["fps"], seed=clip["seed"], face_id=clip["face"], session_id=clip["id"]
     )
