@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+import socket
+import threading
+import time
 import urllib.error
 import wave
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import numpy as np
 import pytest
@@ -442,6 +446,105 @@ def test_a_voice_revoked_while_it_is_cloned_is_deleted_and_not_kept(voices_page,
         assert "may not be made" in refused.json()["detail"]
         assert {"delete": "ginger-warm"} in seen
         assert not (tmp_path / "voices" / "ginger-warm" / "voice.json").exists()
+
+
+def revoked_voice(tmp_path, tts: str, *, effective_on: str = "2026-01-11") -> None:
+    """A consented voice made on *tts*, whose release is revoked, still in the voices folder."""
+    from argus_mask.consent import ConsentStore, Revocation  # noqa: PLC0415
+
+    write_consent(tmp_path / "assets")
+    ConsentStore(tmp_path / "assets").revoke(
+        RELEASE, Revocation(requested_on="2026-01-11", effective_on=effective_on, by="B")
+    )
+    folder = tmp_path / "voices" / "a-person-warm"
+    folder.mkdir(parents=True)
+    source = {"kind": "consented", "speaker": "A. Person", "release_sha256": RELEASE}
+    record = {"id": "a-person-warm", "name": "A", "delivery": "warm", "tts": tts, "created": 0, "source": source}
+    (folder / "voice.json").write_text(json.dumps(record | {"service": {"companion_id": "svc-7"}}))
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def until(what, timeout_s: float = 10.0):
+    """*what*()'s first true answer, or its last one."""
+    deadline = time.monotonic() + timeout_s
+    while not (found := what()) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return found
+
+
+def test_a_failed_revocation_delete_is_shown_and_clears_once_the_service_confirms(
+    voices_page, tmp_path, monkeypatch
+) -> None:
+    """#243: the service is down when the release is revoked, then comes back. Nobody runs the command again."""
+    monkeypatch.setattr("argus_mask.editor.voices.RETRACT_EVERY_S", 0.05)
+    port = free_port()
+    tts = f"http://127.0.0.1:{port}"
+    revoked_voice(tmp_path, tts)
+    deleted = []
+
+    class Service(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            deleted.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"status": "deleted"}')
+
+    with voices_page() as c:
+        assert until(lambda: [v for v in c.get("/voice/state").json()["outstanding"] if v["reason"]])
+        (left,) = c.get("/voice/state").json()["outstanding"]
+        assert left["id"] == "a-person-warm" and left["tts"] == tts and "not deleted from" in left["reason"]
+        assert (tmp_path / "voices" / "a-person-warm" / "voice.json").is_file()
+
+        server = HTTPServer(("127.0.0.1", port), Service)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            assert until(lambda: c.get("/voice/state").json()["outstanding"] == [])
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert deleted == ["/clones/svc-7"]  # by the service's own id, once
+        assert not (tmp_path / "voices" / "a-person-warm").exists()
+        assert len(list((tmp_path / "voices" / ".trash").glob("a-person-warm-*"))) == 1
+
+
+def test_health_is_degraded_while_a_revoked_voice_is_outstanding_and_names_nobody(voices_page, tmp_path) -> None:
+    with voices_page() as c:
+        assert c.get("/health").json()["checks"]["revoked_voices"]["ok"] is True
+    revoked_voice(tmp_path, f"http://127.0.0.1:{free_port()}")
+    with voices_page() as c:
+        body = c.get("/health").json()
+    assert body["status"] == "degraded" and body["checks"]["revoked_voices"]["ok"] is False
+    assert "1 revoked voice" in body["checks"]["revoked_voices"]["detail"] and "a-person" not in json.dumps(body)
+
+
+@pytest.mark.parametrize("why", ["read-only", "not yet in effect"])
+def test_the_retry_deletes_nothing_it_may_not(tmp_path, monkeypatch, why) -> None:
+    """A read-only editor deletes nothing but still says what is left; a revocation for later leaves nothing to do."""
+    import asyncio  # noqa: PLC0415
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    from argus_mask.editor.voices import Retractions  # noqa: PLC0415
+
+    revoked_voice(tmp_path, "http://127.0.0.1:9", effective_on="2026-01-11" if why == "read-only" else "2026-02-01")
+    monkeypatch.setattr(client, "delete_voice", lambda *_: pytest.fail("deleted"))
+    retractions = Retractions(
+        tmp_path / "assets",
+        tmp_path / "voices",
+        lambda: datetime(2026, 1, 31, 23, tzinfo=UTC),
+        read_only=why == "read-only",
+    )
+    asyncio.run(retractions.retry())
+    assert [v["id"] for v in retractions.listing()] == (["a-person-warm"] if why == "read-only" else [])
+    assert (tmp_path / "voices" / "a-person-warm").is_dir()
 
 
 def test_a_wyoming_service_cannot_make_voices(voices_page) -> None:

@@ -30,8 +30,9 @@ import threading
 import time
 import uuid
 import wave
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
 
 from argus_mask import client
 from argus_mask.audio import PcmDecoder
+from argus_mask.consent import Outstanding, finish, outstanding, utc_today
 from argus_mask.gpu import VOICE_MAKE, lease
 from argus_mask.voice import analyse
 
@@ -54,6 +56,7 @@ CLEARED_SOURCES = frozenset({"generated", "own", "consented"})
 DELIVERIES = ("neutral", "warm", "bright", "calm", "brisk", "serious", "playful", "other")
 STAGED_KEEP = 60  # checked clips kept for the page to use; the oldest go first
 JOBS_KEEP = 20
+RETRACT_EVERY_S = 15 * 60.0  # how often a revoked voice's clone is asked for again while its service will not delete it
 PAD_S = 0.2  # quiet put either side of a generated candidate, as a recorded clip should have
 
 
@@ -316,3 +319,69 @@ class Generations:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+class Retractions:
+    """Revoked voices whose clone is still on its TTS service: shown until the service confirms the delete, and tried
+    again at startup and every :data:`RETRACT_EVERY_S` (#243).
+
+    What is left to do is read from disk each time (:func:`argus_mask.consent.outstanding`), so a ``consent revoke``
+    run beside the editor, a restart, and a revocation dated in the future that has come into effect are all picked
+    up. Only why the last try failed is kept here. Nothing is deleted on a read-only editor; the voices still show.
+    """
+
+    def __init__(self, assets_dir: Path, voices_dir: Path, clock: Callable[[], datetime], *, read_only: bool) -> None:
+        self.assets_dir = Path(assets_dir)
+        self.voices_dir = Path(voices_dir)
+        self.clock = clock
+        self.read_only = read_only
+        self._failed: dict[str, str] = {}  # voice id -> why its last try failed
+        self._task: asyncio.Task | None = None
+
+    def left(self) -> list[Outstanding]:
+        return outstanding(self.assets_dir, self.voices_dir, today=utc_today(self.clock()))
+
+    def listing(self) -> list[dict]:
+        """For the Voices page: each voice still to delete, where, and why the last try did not."""
+        return [{"id": v.voice_id, "tts": v.tts, "reason": self._failed.get(v.voice_id)} for v in self.left()]
+
+    async def retry(self) -> None:
+        """Try each outstanding deletion once, one at a time. Whatever stops one is kept and logged, never raised."""
+        if self.read_only:
+            return
+        left = await asyncio.to_thread(self.left)
+        self._failed = {k: why for k, why in self._failed.items() if k in {v.voice_id for v in left}}
+        for voice in left:
+            try:
+                why = await asyncio.to_thread(
+                    finish,
+                    self.voices_dir,
+                    voice,
+                    stamp=time.strftime("%Y%m%d-%H%M%S"),
+                    delete_clone=client.delete_voice,
+                )
+            except Exception as exc:  # noqa: BLE001 - one voice's trouble must not end the retries
+                why = f"{type(exc).__name__}: {exc}"
+            if why is None:
+                self._failed.pop(voice.voice_id, None)
+                log.info("revoked_voice_deleted", voice=voice.voice_id, tts=voice.tts)
+            else:
+                if self._failed.get(voice.voice_id) != why:  # once per reason, not every quarter of an hour
+                    log.warning("revoked_voice_still_on_service", voice=voice.voice_id, tts=voice.tts, reason=why)
+                self._failed[voice.voice_id] = why
+
+    def start(self) -> None:
+        async def run() -> None:
+            while True:
+                try:
+                    await self.retry()
+                except Exception as exc:  # noqa: BLE001 - an unreadable folder now may be readable next time
+                    log.warning("revoked_voices_not_read", reason=f"{type(exc).__name__}: {exc}")
+                await asyncio.sleep(RETRACT_EVERY_S)
+
+        self._task = asyncio.create_task(run())
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)

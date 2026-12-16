@@ -81,7 +81,7 @@ from typing import Any, Literal, NoReturn
 import numpy as np
 import structlog
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
-from argus_cortex.service import install_health
+from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -146,6 +146,7 @@ from argus_mask.editor.voices import (
     SOURCES,
     VOICE_ID,
     Generations,
+    Retractions,
     VoiceError,
     VoiceStore,
     provenance,
@@ -478,6 +479,7 @@ def create_editor_app(
     voice_store = VoiceStore(ed.voices_dir)
     gpu = gpu if gpu is not None else gpu_coordinator()
     generations = Generations(voice_store, gpu)
+    retractions = Retractions(cfg.assets_dir, ed.voices_dir, store.clock, read_only=cfg.read_only)
     lam = lam or LamBuilds(guided, LamSettings.from_env(), gpu)
     likeness = likeness or LikenessJobs(guided, LikenessSettings.from_env())
     rest = rest or RestFits(guided, RestSettings.from_env())
@@ -491,7 +493,9 @@ def create_editor_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        retractions.start()
         yield
+        await retractions.stop()
         await broadcasts.stop_all()
         await generations.stop_all()
         await packs.stop_all()
@@ -512,6 +516,11 @@ def create_editor_app(
         reason = await asyncio.to_thread(builder.check)
         return {"ready": reason is None, "reason": reason, "building": builder.busy}
 
+    async def revoked_voices() -> DependencyCheck:
+        left = len(await asyncio.to_thread(retractions.left))
+        detail = f"{left} revoked voice(s) still on a TTS service: see the Voices page" if left else None
+        return DependencyCheck(ok=not left, detail=detail)
+
     # GET /health: cortex's ServiceHealth with the editor's own fields beside it (ready: whether a build can run).
     install_health(
         app,
@@ -519,6 +528,7 @@ def create_editor_app(
         version=__version__,
         wire={"mask_version": MASK_VERSION},
         capabilities=("editor",),
+        checks={"revoked_voices": revoked_voices},
         read_only=cfg.read_only,
         extra=own_health,
     )
@@ -1437,6 +1447,8 @@ def create_editor_app(
             if base is not None
             else "making a voice needs an HTTP TTS service with the /synthesise contract (Miso); set ARGUS_MASK_TTS_URL",
             "voices": voice_store.records(),
+            "outstanding": retractions.listing(),  # revoked, and not yet confirmed deleted from their TTS service
+            "retries": not cfg.read_only,
             "sources": list(SOURCES),
             "deliveries": list(DELIVERIES),
         }

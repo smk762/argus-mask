@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A revoked voice's failed TTS delete is retried and shown until the service confirms it** (#243). The editor tries
+  again at startup and every 15 minutes, and deletes the voices of a revocation dated in the future once it takes
+  effect. What is left shows on the Voices page, in `argus-mask consent list` (which takes `--voices`) and as the
+  editor's `/health` check `revoked_voices`.
+
 ### Fixed
 
 - A LAM splat archive's member names are checked as the archive wrote them.
