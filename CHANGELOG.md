@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
+
 ### Fixed
 
 - Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
