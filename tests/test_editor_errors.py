@@ -65,11 +65,27 @@ def test_a_server_that_answers_but_not_in_json_is_not_reported_as_down(page: byt
     assert why and f"{base}/health" in why and "not JSON" in why and "no argus-mask server answers" not in why
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [b"", b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{", b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\noops"],
+    ids=["hung up", "cut short", "not JSON"],
+)
+def test_a_request_that_was_sent_and_not_answered_is_told_from_one_that_never_arrived(reply: bytes) -> None:
+    """Only the first may have done what it asked: a clone whose answer was lost may be on the service."""
+    with answering(reply) as base, pytest.raises(client.ReplyLost):
+        client._http_call("POST", f"{base}/clone-voice", None, {}, 5)
+    with socket.create_server(("127.0.0.1", 0)) as sock:
+        port = sock.getsockname()[1]
+    with pytest.raises(client.ClientError) as never:  # nothing listens there now: refused
+        client._http_call("POST", f"http://127.0.0.1:{port}/clone-voice", None, {}, 5)
+    assert not isinstance(never.value, client.ReplyLost)
+
+
 def test_making_a_voice_when_the_tts_cannot_list_its_voices_is_a_502(voices_page, monkeypatch) -> None:  # noqa: F811
     def refused(tts: str) -> None:
         raise client.ClientError(f"the TTS service at {tts} does not answer")
 
-    monkeypatch.setattr(client, "tts_health", lambda tts: {"engine": "miso"})  # up, but its voice list fails
+    monkeypatch.setattr(client, "tts_health", lambda tts, **_: {"engine": "miso"})  # up, but its voice list fails
     monkeypatch.setattr(client, "tts_voices", refused)
     with voices_page("http://127.0.0.1:1/synthesise") as c:
         sha = check(c, speechlike())["sha"]

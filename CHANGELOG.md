@@ -13,13 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **The Voices page sends no recording to a TTS service that does not say what it is**: making a voice is refused
+- **The Voices page sends no recording to a TTS service whose `/health` does not answer**: making a voice is refused
   (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
-  with a failing `/health` could be sent a real person's clips.
+  with a failing `/health` could be sent a real person's clips. A service still loading its model (503) is
+  waited for, then reported as still loading.
 - **A clone whose record cannot be saved is deleted from the TTS service again**, or, when that fails too, the answer
   names the clone and the service so it can be deleted by hand. It was left there with no `voice.json`, where a
   consent revocation could not find it. The clips kept with a voice are now the bytes that were sent, so a staged
-  clip evicted during a long clone no longer fails the save.
+  clip evicted during a long clone no longer fails the save. When the clone call times out or its answer is
+  lost, the error says the clone may be on the service and where to delete it.
 
 ## [0.5.0] - 2026-12-10
 

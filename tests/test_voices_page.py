@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import urllib.error
 import wave
 from contextlib import contextmanager
 
@@ -152,15 +153,60 @@ def test_a_clone_whose_record_cannot_be_saved_is_deleted_from_the_service(voices
         assert "No space left" in failed.json()["detail"] and "was deleted from" in failed.json()["detail"]
         assert [next(iter(s)) for s in seen] == ["clone", "delete"] and seen[-1] == {"delete": "ginger-warm"}
 
-        # The service will not delete it either: the answer names the clone and where it is, to delete by hand.
-        def down(*_: object) -> None:
-            raise client.ClientError("the TTS service does not answer")
+        # The service will not delete it either: the answer names the clone and where it is, to delete by hand. A 404
+        # is no proof it is gone: the service may have no delete route, or not know the clone by that id.
+        for why in (client.ClientError("does not answer"), client.ServiceRefused("answered 404", 404)):
 
-        monkeypatch.setattr(client, "delete_voice", down)
-        left = c.post("/voice/create", json=make_body(sha))
-        assert left.status_code == 500, left.text
-        assert "'ginger-warm'" in left.json()["detail"] and "by hand" in left.json()["detail"]
-        assert tts.split("/synthesise")[0] in left.json()["detail"]
+            def down(*_: object, why: Exception = why) -> None:
+                raise why
+
+            monkeypatch.setattr(client, "delete_voice", down)
+            left = c.post("/voice/create", json=make_body(sha))
+            assert left.status_code == 500, left.text
+            assert "'ginger-warm'" in left.json()["detail"] and "by hand" in left.json()["detail"]
+            assert tts.split("/synthesise")[0] in left.json()["detail"]
+
+
+def test_a_clone_call_whose_answer_is_lost_says_the_clone_may_be_there(voices_page, monkeypatch) -> None:
+    """The service may finish a clone after mask stops waiting for it: the person hears of it, and where it is."""
+
+    def lost(*_: object) -> None:
+        raise client.ReplyLost("timed out")
+
+    monkeypatch.setattr(client, "clone_voice", lost)
+    with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, _), voices_page(tts) as c:
+        reply = c.post("/voice/create", json=make_body(check(c, speechlike())["sha"]))
+    assert reply.status_code == 502, reply.text
+    assert "'ginger-warm'" in reply.json()["detail"] and "by hand" in reply.json()["detail"]
+    assert tts.split("/synthesise")[0] in reply.json()["detail"]
+
+
+def test_a_service_still_loading_its_model_is_waited_for_not_called_down(voices_page, monkeypatch) -> None:
+    """argus-echo's engines answer /health with a 503 while they load: up, so not "check that the service is up"."""
+    monkeypatch.setattr(client, "VOICES_LOADING_POLL_S", 0.01)
+    open_http, busy = client.open_http, [503, 503]
+
+    def loading(url, **kw):  # noqa: ANN001, ANN003, ANN202
+        if url.endswith("/health") and busy:
+            raise urllib.error.HTTPError(url, busy.pop(), "loading", None, None)
+        return open_http(url, **kw)
+
+    monkeypatch.setattr(client, "open_http", loading)
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),
+        voices_page(tts) as c,
+    ):
+        sha = check(c, speechlike())["sha"]
+        made = c.post("/voice/create", json=make_body(sha))
+        assert made.status_code == 200, made.text
+        assert not busy
+
+        monkeypatch.setattr(client, "VOICES_LOADING_WAIT_S", 0.0)
+        busy.append(503)
+        sent = len(seen)
+        still = c.post("/voice/create", json=make_body(sha, id="ginger-cool"))
+        assert still.status_code == 502 and "still loading" in still.json()["detail"], still.text
+        assert len(seen) == sent  # nothing was sent
 
 
 def test_a_clip_evicted_while_the_service_clones_is_still_kept_with_the_voice(

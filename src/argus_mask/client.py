@@ -65,6 +65,10 @@ class ClientError(RuntimeError):
     """The server or the TTS service refused, or went away."""
 
 
+class ReplyLost(ClientError):
+    """The service was sent the request and no usable answer came back: it may have done what was asked."""
+
+
 class ServiceRefused(ClientError):
     """An HTTP TTS service answered with an error *status*."""
 
@@ -440,18 +444,33 @@ def http_base(tts_url: str) -> str | None:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path[: match.start()], "", ""))
 
 
-def tts_health(tts_url: str) -> dict | None:
+def _get_json(base: str, path: str, deadline: float | None = None) -> dict | None:
+    """A TTS service's JSON object at *path*, or None when it gives none. With a *deadline* (``time.monotonic``), a 503
+    is "still loading": it is asked again until then, and after that :class:`ClientError` says so."""
+    while True:
+        try:
+            with open_http(base + path, timeout=VOICES_TIMEOUT_S) as reply:
+                body = json.loads(reply.read())
+                return body if isinstance(body, dict) else None
+        except urllib.error.HTTPError as exc:
+            if exc.code != 503 or deadline is None:
+                return None
+            if time.monotonic() + VOICES_LOADING_POLL_S > deadline:
+                raise ClientError(f"the TTS service at {base} is still loading: try again shortly") from exc
+            time.sleep(VOICES_LOADING_POLL_S)
+        except (OSError, ValueError, http.client.HTTPException):  # a garbled reply is no answer, not a crash
+            return None
+
+
+def tts_health(tts_url: str, *, wait: bool = False) -> dict | None:
     """What an HTTP ``/synthesise`` service says in its ``/health``, or None when it is not that contract or does not
-    answer. Read for labels and for whether it is hosted, never as a check that it works."""
+    answer. Read for labels and for whether it is hosted (None: not known, so no recording is sent to it), never as a
+    check that it works. With *wait*, a service still loading its model (a 503, as argus-echo's engines answer) is
+    asked again for up to ``VOICES_LOADING_WAIT_S``, then :class:`ClientError` says it is still loading."""
     base = http_base(tts_url)
     if base is None:
         return None
-    try:
-        with open_http(f"{base}/health", timeout=VOICES_TIMEOUT_S) as reply:
-            body = json.loads(reply.read())
-    except (OSError, ValueError, http.client.HTTPException):
-        return None
-    return body if isinstance(body, dict) else None
+    return _get_json(base, "/health", time.monotonic() + VOICES_LOADING_WAIT_S if wait else None)
 
 
 def tts_engine(tts_url: str, health: dict | None = None) -> str | None:
@@ -525,12 +544,14 @@ def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout
         except ValueError:
             pass
         raise ServiceRefused(f"the TTS service answered {exc.code}: {detail}", exc.code) from exc
-    except OSError as exc:
+    except urllib.error.URLError as exc:  # urllib's own wrapper: the request never went out whole
         raise ClientError(f"the TTS service at {url} does not answer: {exc}") from exc
+    except (OSError, http.client.HTTPException) as exc:  # a timeout or a dropped connection, after it was sent
+        raise ReplyLost(f"the TTS service at {url} does not answer: {exc}") from exc
     try:
         parsed = json.loads(data or b"{}")
     except ValueError as exc:
-        raise ClientError("the TTS service sent something that is not JSON") from exc
+        raise ReplyLost("the TTS service sent something that is not JSON") from exc
     return parsed if isinstance(parsed, dict) else {}
 
 
@@ -640,23 +661,7 @@ def _http_voices(tts_url: str) -> list[dict] | None:
     if base is None:
         return None  # not the /synthesise contract: no known place to ask
     deadline = time.monotonic() + VOICES_LOADING_WAIT_S
-
-    def get(path: str) -> dict | None:
-        while True:
-            try:
-                with open_http(base + path, timeout=VOICES_TIMEOUT_S) as reply:
-                    body = json.loads(reply.read())
-                    return body if isinstance(body, dict) else None
-            except urllib.error.HTTPError as exc:
-                if exc.code != 503:
-                    return None
-                if time.monotonic() + VOICES_LOADING_POLL_S > deadline:
-                    raise ClientError(f"the TTS service at {base} is still loading: try again shortly") from exc
-                time.sleep(VOICES_LOADING_POLL_S)
-            except (OSError, ValueError, http.client.HTTPException):  # a garbled reply is no answer, not a crash
-                return None
-
-    speakers, clones = get("/speakers"), get("/clones")
+    speakers, clones = _get_json(base, "/speakers", deadline), _get_json(base, "/clones", deadline)
     if speakers is None and clones is None:
         return None
     voices = []

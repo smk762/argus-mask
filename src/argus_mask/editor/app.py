@@ -1524,7 +1524,10 @@ def create_editor_app(
                 raise HTTPException(403, f"this voice may not be made: {why}")
         if voice_store.record(req.id) is not None:
             raise HTTPException(409, f"there is already a voice called {req.id}: delete it first, or pick another name")
-        health = await asyncio.to_thread(client.tts_health, tts)
+        try:
+            health = await asyncio.to_thread(client.tts_health, tts, wait=True)
+        except client.ClientError as exc:  # still loading its model
+            raise HTTPException(502, str(exc)) from exc
         if health is None:
             # No answer is not "local": a hosted engine whose /health is failing may still take the clips.
             base = client.http_base(tts)
@@ -1570,6 +1573,15 @@ def create_editor_app(
         try:
             async with gpu_lease(gpu, VOICE_MAKE, f"argus-mask:voice:{req.id}"):  # the service clones on its GPU
                 made = await asyncio.to_thread(client.clone_voice, tts, req.id, req.name, clips, transcript)
+        except client.ReplyLost as exc:
+            base = client.http_base(tts)
+            log.error("voice_maybe_orphaned", voice=req.id, tts=base, reason=str(exc))
+            raise HTTPException(
+                502,
+                f"{exc}. {base} was sent the recordings and may still have made the clone {req.id!r}, which has no "
+                "record here, so a consent revocation cannot find it: look for it in that service's voices and delete "
+                "it there by hand, then make the voice again",
+            ) from exc
         except client.ClientError as exc:
             raise HTTPException(502, str(exc)) from exc
         except (GpuLeaseRefused, GpuLeaseTimeout) as exc:
@@ -1618,14 +1630,15 @@ def create_editor_app(
         try:
             await asyncio.to_thread(client.delete_voice, tts, clone)
         except Exception as exc:  # noqa: BLE001 - whatever stopped the delete, the person must hear of the clone
-            if getattr(exc, "status", None) != 404:  # gone already is what was wanted
-                log.error("voice_orphaned", voice=record["id"], clone=clone, tts=base, reason=str(exc))
-                raise HTTPException(
-                    500,
-                    f"{why}, and its clone {clone!r} could not be deleted from {base} ({exc}): delete {clone!r} on "
-                    "that service by hand, since nothing here (a consent revocation included) can find it, then free "
-                    "space or fix the folder's permissions and make the voice again",
-                ) from failed
+            # A 404 too: the clone was made a moment ago, so it is no delete route, or an id the service could not
+            # match or remove (Miso answers 404 for both), not a clone that is gone.
+            log.error("voice_orphaned", voice=record["id"], clone=clone, tts=base, reason=str(exc))
+            raise HTTPException(
+                500,
+                f"{why}, and its clone {clone!r} could not be deleted from {base} ({exc}): delete {clone!r} on "
+                "that service by hand, since nothing here (a consent revocation included) can find it, then free "
+                "space or fix the folder's permissions and make the voice again",
+            ) from failed
         log.warning("voice_unmade", voice=record["id"], clone=clone, tts=base, reason=str(failed))
         raise HTTPException(
             500,
