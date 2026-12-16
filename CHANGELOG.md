@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The hosted demo is tested by Bombadil (`demo/bombadil`, #291): on every PR a browser walks round the built site at
+  random and checks the play button, clip buttons, captions, scrubber and credits dialog in each state it reaches.
+
 ### Fixed
 
+- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
+- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
 - A LAM splat archive's member names are checked as the archive wrote them.
 - An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
   never does is refused as a `PackError`.

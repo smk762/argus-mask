@@ -64,7 +64,12 @@ async function audioUrl(url) {
 
 // ---- the stage: one renderer for the page, a face and backdrop per clip ----------------------------------
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// No WebGL (hardware acceleration off, or no GPU), no face: say so on the page, not only in the console.
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (error) {
+  statusEl.textContent = 'The face cannot be drawn: this browser has no WebGL. Turn on hardware acceleration in its settings, or open the demo in another browser or on another device.';
+  throw error;
+}
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 stageEl.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -254,6 +259,7 @@ async function loadSplat(clip, take, sound, manifest, token) {
 // ---- words: captions, the transcript and what made the clip ------------------------------------------------
 
 function describe(clip, manifest) {
+  captionEl.textContent = '';   // with the transcript it belongs to: the next frame drawn sets this clip's
   transcriptEl.replaceChildren(...clip.captions.map((c, i) => {
     const b = document.createElement('button');
     b.type = 'button';

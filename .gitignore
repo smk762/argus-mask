@@ -25,4 +25,8 @@ spec.orig.md
 
 # The hosted demo's build (make demo)
 /demo/out/
+# Its property tests (demo/bombadil)
+/demo/bombadil/node_modules/
+/demo/bombadil/out/
+/demo/bombadil/.venv/
 .env.bak*

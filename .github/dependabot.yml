@@ -21,3 +21,11 @@ updates:
     ignore:
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  # The demo's property tests (demo/bombadil).
+  - package-ecosystem: npm
+    directory: /demo/bombadil
+    schedule:
+      interval: monthly
+    target-branch: dev
+    cooldown:
+      default-days: 7
