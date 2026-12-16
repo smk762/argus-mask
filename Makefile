@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test build clean head schema demo
+.PHONY: help install lint format test build clean head schema demo docs
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -25,6 +25,9 @@ head:  ## Download the stock head into assets/ (checked against its lock file)
 
 demo:  ## Build the hosted demo into demo/out (stock heads from assets/ if checked there, else fetched)
 	python3 demo/build.py --faces-from assets
+
+docs:  ## Regenerate docs/cli.md from the Typer CLI (CI fails if it drifts)
+	$(UV) run --no-sync python -m typer argus_mask.cli utils docs --name argus-mask --output docs/cli.md
 
 schema:  ## Regenerate the committed wire schema
 	$(UV) run --no-sync argus-mask schema
