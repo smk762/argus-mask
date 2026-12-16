@@ -351,6 +351,9 @@ def test_settings_reject_an_unknown_driver_and_read_the_environment(monkeypatch)
     assert (cfg.driver, cfg.fps, cfg.read_only) == ("a2f", 60, True)
     assert cfg.cors_origins == ("https://mask.example", "http://localhost:3000")
     assert cfg.trusted_hosts == ("morpheus", "mask.lan")
+    monkeypatch.setenv("ARGUS_MASK_READ_ONLY", "enabled")
+    with pytest.raises(ConfigError, match="ARGUS_MASK_READ_ONLY must be 1 or 0: .*'enabled'"):
+        Settings.from_env()
 
 
 async def test_cancelling_say_while_the_tts_thinks_returns_at_once(server) -> None:
