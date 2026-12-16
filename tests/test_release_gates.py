@@ -62,6 +62,16 @@ def test_a_mount_that_names_no_type_is_checked_as_a_bind() -> None:
     ]
 
 
+_BUILD_STAGE = re.compile(r"\S+\s+AS\s+build(?:\s|$)", re.I)
+
+
+def test_a_stage_named_like_build_is_not_the_build_stage() -> None:
+    """``build-context`` and ``build.x`` are other stages. The gate matches the stage named ``build`` only."""
+    assert _BUILD_STAGE.match("python:3.13 AS build\n")
+    assert not _BUILD_STAGE.match("python:3.13 AS build-context\n")
+    assert not _BUILD_STAGE.match("python:3.13 AS build.x\n")
+
+
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     """hatch-vcs needs .git to build, so it is in the context: only the build stage may copy the context in."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
@@ -79,7 +89,7 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     # Every bind mount is the build stage's /dist, read by its options, not a substring: the wheel, and only it.
     binds = _bind_mounts(runtime)
     assert binds and all(b.get("from") == "build" and b.get("source") == "/dist" for b in binds), binds
-    build = [st for st in stages if re.match(r"\S+\s+AS\s+build\b", st, re.I)]
+    build = [st for st in stages if _BUILD_STAGE.match(st)]
     assert len(build) == 1 and build[0] is not runtime, "no single stage named build"
     assert "COPY . ." in build[0]
 
@@ -111,12 +121,27 @@ def _requirements() -> dict[str, str]:
 def test_the_demo_deploy_installs_only_hashed_pins() -> None:
     """The deploy job holds OPSEC_DENYLIST: nothing it installs may be whatever a range resolves to on the day."""
     installer = re.compile(
-        r"\b(?:pip3?|uv|uvx|pipx|poetry|pdm|conda|mamba|npm|npx|yarn|pnpm|apt(?:-get)?|easy_install)\b"
+        r"\b(?:pip3?|uv|uvx|pipx|poetry|pdm|pipenv|conda|mamba|npm|npx|yarn|pnpm|apt(?:-get)?|easy_install"
+        r"|ensurepip|gem|cargo|brew)\b"
         r"|setup\.py\s+(?:install|develop)"
+        r"|\bgo\s+install\b"
     )
     installs = [s["run"] for s in _steps("pages.yml", "deploy") if installer.search(str(s.get("run", "")))]
     assert installs == ["python3 -m pip install --require-hashes --no-deps -r demo/requirements.txt"]
-    for spelling in ("pip3 install x", "uv pip install x", "python3 -m pip3 install x", "uv sync", "npx x", "uvx x"):
+    for spelling in (
+        "pip3 install x",
+        "uv pip install x",
+        "python3 -m pip3 install x",
+        "uv sync",
+        "npx x",
+        "uvx x",
+        "pipenv install x",
+        "python3 -m ensurepip",
+        "gem install x",
+        "cargo install x",
+        "go install x",
+        "brew install x",
+    ):
         assert installer.search(spelling), spelling
     pins = _requirements()
     assert {"markdown-it-py", "argus-cortex"} <= set(pins)

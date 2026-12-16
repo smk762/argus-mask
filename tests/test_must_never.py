@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import shutil
 import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
@@ -80,7 +81,7 @@ def _path(route: Route, face: str = "agreed") -> str:
 # ── The consent record is never served, only verdicts ─────────────────────────────────────────────────────────
 
 
-def test_no_route_serves_a_consent_record(apps) -> None:
+def test_no_route_serves_a_consent_record(apps, tmp_path) -> None:
     """Every GET route of both apps, asked about the consented face, then every write route with an empty body:
     none answers with the record's own fields.
 
@@ -106,18 +107,37 @@ def test_no_route_serves_a_consent_record(apps) -> None:
                 served += reply.status_code < 300
     assert served > 30  # the route tables were walked and answered, not an empty list or a wall of errors
     # Then every write route, from this site, with an empty body: a refusal or an echo must not carry the record
-    # either. After every GET, since a write may change what they would serve.
+    # either. After every GET, since a write may change what they would serve. A DELETE can remove the face, so
+    # the trees are put back after each request: the next route is still asked about the consented face.
+    snap = tmp_path / "snap"
+    for name in ("assets", "voices", "rec"):
+        src = tmp_path / name
+        if src.exists():
+            shutil.copytree(src, snap / name)
+
+    def restore() -> None:
+        for name in ("assets", "voices", "rec"):
+            dest = tmp_path / name
+            src = snap / name
+            if dest.exists():
+                shutil.rmtree(dest)
+            if src.exists():
+                shutil.copytree(src, dest)
+
     written = 0
+    agreed = tmp_path / "assets" / "agreed"
     for app in apps:
         with TestClient(app) as client:
             for route in app.routes:
                 if not isinstance(route, Route):
                     continue
                 for method in sorted((route.methods or set()) & {"POST", "PUT", "PATCH", "DELETE"}):
+                    assert agreed.is_dir(), f"{method} {route.path} was not asked about the consented face"
                     reply = client.request(method, _path(route), content=b"{}")
                     leaked = [f for f in record_only if f.lower() in reply.text.lower()]
                     assert not leaked, f"{method} {route.path} served {leaked}"
                     written += 1
+                    restore()
     assert written > 20
 
 

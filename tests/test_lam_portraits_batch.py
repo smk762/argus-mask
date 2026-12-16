@@ -48,6 +48,19 @@ def test_a_failed_image_download_skips_that_seed_and_the_batch_goes_on(portraits
     assert "1: skipped: could not fetch" in capsys.readouterr().err
 
 
+def test_a_record_that_cannot_be_written_leaves_no_image(portraits, monkeypatch, tmp_path) -> None:
+    """The image and its sidecar land together. A record that will not serialise leaves neither file."""
+    monkeypatch.setattr(
+        portraits,
+        "open_http",
+        lambda url, timeout: contextlib.nullcontext(io.BytesIO(b"png")),
+    )
+    record = {**PASSED, "id": "r1", "bad": {1}}
+    with pytest.raises(portraits.DarkroomError, match="cannot be written"):
+        portraits.save("http://darkroom:8106", 1, record, tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, tmp_path) -> None:
     fetched: list[str] = []
     monkeypatch.setattr(

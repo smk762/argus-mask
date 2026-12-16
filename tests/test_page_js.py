@@ -1374,6 +1374,36 @@ console.log(JSON.stringify([old.disposed, s.backdrop, s.scene.background.color, 
     assert out == [True, None, "#101216", [None], ["forest"]]
 
 
+def test_a_mesh_backdrop_that_finishes_after_a_splat_load_is_not_kept() -> None:
+    """The mesh backdrop was asked for first. A splat load takes the stage while it is still fetching: the mesh
+    is dropped, and the splat is asked for that scene. It is not installed underneath, where nothing draws it."""
+    out = _node(
+        _STAGE_PRELUDE
+        + _stage("  async setScene(name) {", "  dropBackdrop() {")
+        + r"""
+const gate = later();
+const disposed = [];
+const asked = [];
+const Backdrop = { create: async () => {
+  s.splat = { setScene: async (name) => { asked.push(name); } };
+  s.sceneLoads += 1;   // loadSplat drops the mesh backdrop and bumps the count once
+  await gate;
+  return { dispose() { disposed.push('made'); }, texture: 'tex', meta: { tint: 't' }, setSize() {} };
+}};
+const s = new Stage();
+Object.assign(s, { splat: null, backdrop: null, scene: {}, sceneLoads: 0,
+  look: { summary: { quality: 'medium' }, tintRims() {} },
+  renderer: { domElement: { width: 1, height: 1 } } });
+const pending = s.setScene('forest');
+await tick();
+gate.resolve();
+await pending;
+console.log(JSON.stringify([disposed, asked, s.backdrop]));
+"""
+    )
+    assert out == [["made"], ["forest"], None]
+
+
 def test_a_still_of_a_live_mesh_stage_puts_its_size_back() -> None:
     """snapshot() draws at 240x288; an attached stage goes back to its host's size and aspect afterwards."""
     out = _node(

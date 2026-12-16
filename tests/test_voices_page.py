@@ -322,8 +322,8 @@ def test_an_unsuitable_clip_is_not_made_into_a_voice(voices_page) -> None:
 
 
 def test_generating_a_consented_voice_asks_the_same_consent_check_as_trying_it(voices_page, tmp_path) -> None:
-    """A non-numeric speaker is a stored clone. Without a covering record the generation is refused before the
-    TTS service is asked; with one, the same speaker is sent as that clone."""
+    """A non-numeric speaker is a stored clone, with or without the ``clone:`` prefix. Without a covering record
+    either form is refused before the TTS service is asked; with one, that same speaker is sent as the clone."""
     import time  # noqa: PLC0415
 
     script = "Good morning. I keep an eye on the systems, and I read out what matters."
@@ -347,9 +347,11 @@ def test_generating_a_consented_voice_asks_the_same_consent_check_as_trying_it(v
     with fake_tts(speechlike(1.0, 24000), 24000) as (tts, seen), voices_page(tts) as c:
         refused = c.post("/voice/generate", json={"script": script, "speaker": "a-person-warm"})
         assert refused.status_code == 403 and "may not be used" in refused.json()["detail"]
+        refused_clone = c.post("/voice/generate", json={"script": script, "speaker": "clone:a-person-warm"})
+        assert refused_clone.status_code == 403 and "may not be used" in refused_clone.json()["detail"]
         assert seen == []
         write_consent(tmp_path / "assets", uses=["avatar", "video", "speech"])
-        allowed = c.post("/voice/generate", json={"script": script, "speaker": "clone:a-person-warm"})
+        allowed = c.post("/voice/generate", json={"script": script, "speaker": "a-person-warm"})
         assert allowed.status_code == 200, allowed.text
         end = time.monotonic() + 10
         job = allowed.json()

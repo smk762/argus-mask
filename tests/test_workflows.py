@@ -108,13 +108,31 @@ def test_compose_says_what_guards_the_a2f_port() -> None:
     assert "takes a stream only with A2F_TOKEN" in compose and "never 0.0.0.0" in compose
 
 
+def _workflows() -> list[Path]:
+    """Every workflow file. Actions reads ``.yml`` and ``.yaml``; a scan of one suffix misses the other."""
+    return sorted(p for p in WORKFLOWS.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"})
+
+
+def _token_is_limited(flow: dict) -> bool:
+    jobs = (flow.get("jobs") or {}).values()
+    return "permissions" in flow or all("permissions" in j for j in jobs)
+
+
+def test_a_yaml_workflow_without_permissions_is_caught() -> None:
+    """The check is the permissions key, on either suffix. A workflow that sets none is not skipped."""
+    assert not _token_is_limited({"jobs": {"build": {"runs-on": "ubuntu-latest"}}})
+    assert _token_is_limited({"permissions": {"contents": "read"}, "jobs": {"build": {}}})
+
+
 def test_every_workflow_sets_its_token_s_permissions() -> None:
     """A workflow without ``permissions`` gets the repository's default token, which may write: each says what it
     needs, and the CI and suite checks need only to read."""
-    for path in sorted(WORKFLOWS.glob("*.yml")):
+    files = _workflows()
+    assert files
+    assert {p.name for p in files} == {p.name for p in WORKFLOWS.iterdir() if p.suffix in {".yml", ".yaml"}}
+    for path in files:
         flow = yaml.safe_load(path.read_text(encoding="utf-8"))
-        jobs = flow["jobs"].values()
-        assert "permissions" in flow or all("permissions" in j for j in jobs), f"{path.name} sets no permissions"
+        assert _token_is_limited(flow), f"{path.name} sets no permissions"
     for name in ("ci.yml", "suite.yml"):
         flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         assert flow["permissions"] == {"contents": "read"}, name
