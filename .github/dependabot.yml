@@ -17,3 +17,7 @@ updates:
     target-branch: dev
     cooldown:
       default-days: 7
+    # The image stays on the newest Python CI tests (ci.yml): digest updates are proposed, a new 3.x is our choice.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

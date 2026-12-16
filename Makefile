@@ -6,7 +6,7 @@ help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 install:  ## Create venv and install with test extras
-	$(UV) venv
+	$(UV) venv --python 3.13
 	$(UV) pip install -e ".[dev,server,cli]"
 
 lint:  ## Ruff check + format check

@@ -34,7 +34,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal, TypeVar
+from typing import Annotated, Literal
 
 from argus_cortex import utc_now
 from argus_cortex.fs import PathRefused, safe_join
@@ -52,8 +52,6 @@ _NAME = r"^[a-z0-9][a-z0-9_.-]{0,63}$"
 # A work file's path inside its build's directory: plain segments, so never `..`, absolute or hidden.
 _SEGMENT = r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
 FILE_PATTERN = rf"^{_SEGMENT}(/{_SEGMENT}){{0,3}}$"
-
-T = TypeVar("T")
 
 
 class GuidedError(ValueError):
@@ -582,7 +580,7 @@ class GuidedStore:
                 work.rmdir()
         return record
 
-    def change(self, build_id: str, how: Callable[[GuidedBuild, datetime], T]) -> T:
+    def change[T](self, build_id: str, how: Callable[[GuidedBuild, datetime], T]) -> T:
         """Read a build, change it with *how* (handed the record and the time), and write it back: all or nothing."""
         with self._lock(build_id):
             self._recover(build_id)

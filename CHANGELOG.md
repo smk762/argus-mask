@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
+- **Python 3.12 is the floor, and 3.13 the version to run** (`requires-python = ">=3.12"`, was `>=3.11`). The image is
+  built on `python:3.13-slim` (was 3.15, which no test ran on), CI tests 3.12 and 3.13, and `make install`, the demo
+  build and the `lam` job use 3.13. The Audio2Face and LAM images keep the Python 3.10 their bases need.
+  **Migration:** a virtualenv on 3.11 has to be made again (`rm -rf .venv && make install`).
 - **argus-cortex `>=0.22,<0.23`** (was `>=0.20,<0.21`; `demo/requirements.txt` with it). Cortex now refuses an on/off
   setting it does not recognise instead of reading it as off, so `ARGUS_MASK_READ_ONLY=enabled`, which used to leave
   writes open, stops the server and the editor at startup with an error that names the variable. **Migration:** set it
