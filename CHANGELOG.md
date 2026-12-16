@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
 ### Changed
 
 - The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
