@@ -117,6 +117,8 @@ class Settings:
             read_only = env_flag("ARGUS_MASK_READ_ONLY")
         except ImportError:
             read_only = _env("READ_ONLY").lower() in ("1", "true", "yes", "on")
+        except ValueError as exc:  # set, but not a flag value: cortex refuses it rather than leaving writes open
+            raise ConfigError(f"ARGUS_MASK_READ_ONLY must be 1 or 0: {exc}") from exc
         raw_fps = _env("FPS", str(DEFAULT_FPS))
         try:
             fps = int(raw_fps)

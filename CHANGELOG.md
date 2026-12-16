@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
+- **argus-cortex `>=0.22,<0.23`** (was `>=0.20,<0.21`; `demo/requirements.txt` with it). Cortex now refuses an on/off
+  setting it does not recognise instead of reading it as off, so `ARGUS_MASK_READ_ONLY=enabled`, which used to leave
+  writes open, stops the server and the editor at startup with an error that names the variable. **Migration:** set it
+  to `1` or `0` (`true`, `yes`, `on` and their opposites also work).
+- CI calls argus-ci at its `v1.3.0` release (python-ci, suite-rules, suite-check, pages-deploy), from `v1.0.0`. The
+  suite-rules baseline takes the hits of the rules new to it (`data-path-join` 12, `dockerfile-user-copy` 4,
+  `entrypoints-on-top` 3, `agent-instruction-owners` 2, `admin-fail-open` 1) as their to-do list.
 
 ## [0.5.0] - 2026-12-10
 
