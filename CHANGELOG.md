@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A LAM splat archive's member names are checked as the archive wrote them.
+- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
+  never does is refused as a `PackError`.
+- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
+  `IsADirectoryError`.
+
 ### Changed
 
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.

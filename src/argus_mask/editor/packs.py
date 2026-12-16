@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 import structlog
+from argus_cortex.fs import PathRefused, safe_join
 
 from argus_mask.models import is_safe_name
 from argus_mask.web import http_opener, open_http
@@ -241,9 +242,11 @@ def plan(zip_path: Path, data_dir: Path, pack_id: str) -> tuple[list[tuple[zipfi
             rel = _member_path(info)
             if rel is None:
                 continue
-            target = (root / rel).resolve()
-            if not target.is_relative_to(root) or target == root:
-                raise PackError(f"the zip has a member outside the pack: {info.filename!r}")
+            # cortex's safe_join: the member's path resolved until it stops changing, then checked against the root.
+            try:
+                target = safe_join(root, str(rel), label="member")
+            except PathRefused as exc:
+                raise PackError(f"the zip has a member outside the pack: {info.filename!r}") from exc
             # Resolving follows links, so look for them on the path as named: an installed link is never written through.
             if (root / rel) != target:
                 raise PackError(f"{rel} would be written through a link in the data directory; nothing was installed")
