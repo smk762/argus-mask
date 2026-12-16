@@ -314,6 +314,20 @@ def test_every_page_but_the_404_carries_a_share_card(docs_site: tuple[Path, dict
     assert "og:" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
 
 
+def test_every_page_names_its_canonical_url_and_the_sitemap_lists_just_those(docs_site: tuple[Path, dict]) -> None:
+    """Without them Google files the pages as duplicates it picked no canonical for (#213)."""
+    build = _build()
+    docs, _ = docs_site
+    demo = (DEMO / "index.html").read_text(encoding="utf-8")
+    canonical = [demo, *(p.read_text(encoding="utf-8") for p in docs.glob("docs/**/index.html"))]
+    links = [re.findall(r'<link rel="canonical" href="([^"]+)">', html) for html in canonical]
+    assert all(len(found) == 1 for found in links) and links[0] == [f"{build.SITE}/"]
+    assert f"{build.SITE}/docs/consent/" in sum(links, [])
+    listed = re.findall(r"<loc>([^<]+)</loc>", build.sitemap(docs))
+    assert sorted([*listed, f"{build.SITE}/"]) == sorted(sum(links, []))  # docs_site has no demo page of its own
+    assert "canonical" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
+
+
 def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     """pages.yml installs argus-cortex for demo/docs_page.py on its own, from demo/requirements.txt's hashed pin; the
     pinned version stays in pyproject.toml's range (#228)."""

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The hosted demo's pages each name their canonical URL, and `sitemap.xml` lists them (#213).
+
 ### Fixed
 
 - A LAM splat archive's member names are checked as the archive wrote them.
