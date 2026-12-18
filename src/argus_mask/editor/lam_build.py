@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any
 
 import structlog
-from argus_cortex.fs import safe_join
+from argus_cortex.fs import PathRefused, safe_join
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
 
 from argus_mask.config import LamSettings
@@ -439,7 +439,17 @@ class LamBuilds:
                     why = await self._watch(job, reading, work)
                     if why is not None:
                         await self._halt(container, proc)
-                    said, _ = await reading
+                        # A child can still hold the pipe after the script has exited. Bound the wait, or
+                        # the job keeps the build lock and the GPU lease until that child closes it.
+                        try:
+                            said, _ = await asyncio.wait_for(reading, HALT_WAIT_S)
+                        except TimeoutError:
+                            reading.cancel()
+                            with contextlib.suppress(asyncio.CancelledError):
+                                await reading
+                            said = b""
+                    else:
+                        said, _ = await reading
                 except BaseException:  # a stop, or anything else that ends the watch: never leave LAM running
                     await self._halt(container, proc)
                     reading.cancel()
@@ -481,14 +491,24 @@ class LamBuilds:
                 raise
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
-        """Kill LAM's container and let the script end by itself (it gives the files back); then kill it too."""
+        """Kill LAM's container and the script's process group.
+
+        The script runs in its own session and its stdout is a pipe. A child it started (the container
+        client, a background helper) can hold that pipe after the script itself has exited. Killing the
+        group only when the script misses the wait leaves ``communicate()`` blocked on EOF, and the job
+        holds the build lock and the GPU lease until something else stops it."""
         await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
         try:
             await asyncio.wait_for(proc.wait(), HALT_WAIT_S)
         except TimeoutError:
-            with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, signal.SIGKILL)
-            await proc.wait()
+            late = True
+        else:
+            late = False
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), HALT_WAIT_S)
+        if late:
             # The script may have started the container after the first kill: its client is gone, it is not.
             await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
 
@@ -592,16 +612,19 @@ class LamBuilds:
             new.mkdir(parents=True)
             listed = {}
             for name, (path, file) in files.items():
-                (new / file).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, new / file)
-                listed[name] = {"file": file, "sha256": sha256_file(new / file)}
+                # The same check as _from_cache: a relative name that climbs out of this entry is not stored.
+                dest = safe_join(new, file, label="cached file")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+                listed[name] = {"file": file, "sha256": sha256_file(dest)}
             kept = {"files": listed, "checks": [c.model_dump(mode="json") for c in checks], "scores": scores}
             (new / "result.json").write_text(json.dumps(kept, indent=1), encoding="utf-8")
             if target.exists():
                 shutil.rmtree(target, ignore_errors=True)
             new.rename(target)
             self._evict()
-        except OSError as exc:  # a cache that cannot be written costs a rebuild, never the head just made
+        except (OSError, PathRefused) as exc:
+            # A cache that cannot be written costs a rebuild, never the head just made.
             log.warning("lam_cache_not_written", reason=str(exc))
         finally:
             shutil.rmtree(new, ignore_errors=True)

@@ -102,6 +102,22 @@ def extract_offset_ply(zip_path: Path) -> tuple[str, bytes, list[str]]:
         return ply_name, archive.read(ply_name), members
 
 
+# One member, unpacked. The same ceiling as a head the server will serve (faces.SPLAT_MAX_MEMBER). The
+# zip header's file_size is the archive's own claim, so the read stops here instead of trusting it.
+MEMBER_MAX_BYTES = 64 << 20
+
+
+def _read_member(archive: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
+    """The member's bytes, or ValueError once they pass :data:`MEMBER_MAX_BYTES`."""
+    out = bytearray()
+    with archive.open(info) as handle:
+        while block := handle.read(1 << 20):
+            out += block
+            if len(out) > MEMBER_MAX_BYTES:
+                raise ValueError(f"{info.filename} unpacks to more than {MEMBER_MAX_BYTES} bytes")
+    return bytes(out)
+
+
 def repack_zip(src: Path, ply_name: str, ply_bytes: bytes, dest: Path) -> str:
     """Copy *src* to *dest* with *ply_name* replaced. Returns sha256 of *dest*. Refused where *dest* is *src*, or
     *src* has no *ply_name*; *dest* is written whole or not at all."""
@@ -114,7 +130,7 @@ def repack_zip(src: Path, ply_name: str, ply_bytes: bytes, dest: Path) -> str:
             if ply_name not in zin.namelist():
                 raise ValueError(f"{src}: no {ply_name} to replace")
             for info in zin.infolist():
-                data = ply_bytes if info.filename == ply_name else zin.read(info.filename)
+                data = ply_bytes if info.filename == ply_name else _read_member(zin, info)
                 zout.writestr(info, data)
         os.replace(tmp, dest)
     finally:

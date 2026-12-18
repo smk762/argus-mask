@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import os
 import shutil
+import signal
 import subprocess
 import time
 from collections.abc import AsyncIterator
@@ -148,6 +149,26 @@ def test_a_cached_file_that_leaves_the_cache_is_dropped(tmp_path: Path) -> None:
     )
     assert builds._from_cache(key, LamJob(id="j", build_id="g", candidate="c1")) is None
     assert secret.read_bytes() == b"not-a-head"
+
+
+def test_a_cache_name_that_climbs_out_is_not_written(tmp_path: Path) -> None:
+    """The name stored beside a head is a path under that cache entry. One that climbs out is not written."""
+    store = GuidedStore(tmp_path / "assets")
+    builds = LamBuilds(store, LamSettings(cache=4))
+    src = tmp_path / "blob"
+    src.write_bytes(b"head")
+    # Staging is cache_dir/.new-<id>, under assets/.guided/.cache/lam. Climb back to tmp_path so a join
+    # that follows the name lands in this tree, outside the cache entry.
+    staging = builds.cache_dir / ".new-x"
+    climb = "/".join([".."] * len(staging.relative_to(tmp_path).parts))
+    outside = tmp_path / "escaped-cache.txt"
+    outside.unlink(missing_ok=True)
+    builds._to_cache("k", {"head": (src, f"{climb}/escaped-cache.txt")}, [], {})
+    assert not outside.exists()
+    assert not (builds.cache_dir / "k").exists()
+    builds._to_cache("ok", {"head": (src, "likeness/portrait.png")}, [], {})
+    kept = builds.cache_dir / "ok" / "likeness" / "portrait.png"
+    assert kept.is_file() and kept.read_bytes() == b"head"
 
 
 def test_a_stand_in_whose_container_is_never_killed_fails_rather_than_hangs(tmp_path: Path) -> None:
@@ -444,6 +465,28 @@ async def test_a_build_that_takes_too_long_is_stopped(rig: Rig) -> None:
     job = await finished(rig.builds(timeout_s=0.2).start("guide", "c1"))
     assert f"kill argus-mask-lam-{job.id}" in rig.said("docker")
     assert rig.built().named("failed") == "lam: stopped: it took more than 0.2 s"
+
+
+async def test_a_script_that_exits_still_kills_a_child_holding_its_pipe(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script exits inside the halt wait, but a child inherits its stdout pipe. Without killing the
+    process group, communicate() waits for that child and the job holds the build lock and the GPU lease."""
+    monkeypatch.setattr(lam_build, "HALT_WAIT_S", 0.2)
+    rig.script('echo starting > "$WORK/$name.log"\nsleep 30 &\necho $! > "$FAKE/child"\nexit 0\n')
+    rig.candidate()
+    job = rig.builds(timeout_s=0.2).start("guide", "c1")
+    try:
+        try:
+            await asyncio.wait_for(job.task, 3)
+        except TimeoutError:
+            pytest.fail("the job was still running after the script had exited")
+    finally:
+        child = rig.fake / "child"
+        if child.is_file():
+            with contextlib.suppress(ProcessLookupError, ValueError):
+                os.kill(int(child.read_text().strip()), signal.SIGKILL)
+    assert job.task.done() and not job.live
 
 
 async def test_a_script_that_will_not_end_is_killed_with_its_container(

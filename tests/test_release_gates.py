@@ -73,15 +73,17 @@ def test_a_stage_named_like_build_is_not_the_build_stage() -> None:
 
 
 def _copies_more_than_the_wheel(stage: str) -> list[str]:
-    """The COPY and ADD lines of *stage* that take from the build stage anything outside its /dist, where only the
-    wheel is: the build stage holds the whole context, .git and all."""
+    """The COPY and ADD lines of *stage* that take from the build stage anything but one path under its /dist.
+
+    /dist itself is the whole build output (the wheel and the sdist). A path under it is one file, which is
+    how the wheel is copied. The build stage holds the whole context, .git and all."""
     bad = []
     for line in re.findall(r"(?im)^[ \t]*(?:COPY|ADD)[ \t].*$", stage.replace("\\\n", " ")):
         words = line.split()[1:]
         if "--from=build" not in words:
             continue
         sources = [w for w in words if not w.startswith("--")][:-1]  # the last operand is where they go
-        if not sources or not all(re.fullmatch(r"/dist(/(?!\.\.(/|$))[^/\[\]\s\"]+)?", s) for s in sources):
+        if not sources or not all(re.fullmatch(r"/dist/(?!\.\.(/|$))[^/\[\]\s\"]+", s) for s in sources):
             bad.append(line.strip())
     return bad
 
@@ -103,7 +105,11 @@ def test_a_copy_of_the_build_stage_s_tree_is_seen(line: str) -> None:
 
 
 def test_a_copy_of_the_wheel_alone_passes() -> None:
-    assert not _copies_more_than_the_wheel("COPY --from=build /dist/*.whl /tmp/\nCOPY --from=build /dist /dist")
+    assert not _copies_more_than_the_wheel("COPY --from=build /dist/*.whl /tmp/")
+
+
+def test_a_copy_of_the_whole_dist_directory_is_flagged() -> None:
+    assert _copies_more_than_the_wheel("COPY --from=build /dist /dist")
 
 
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:

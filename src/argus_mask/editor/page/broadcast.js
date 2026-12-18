@@ -508,6 +508,8 @@ if (saved.tempDefault !== undefined) $('temp-default').checked = saved.tempDefau
 paintTemperature();
 await refresh();
 await loadVoices();
-// A broadcast already running from this editor (a reload mid-sentence): follow it again.
-if (state.jobs && state.jobs.length) { job = state.jobs[0]; renderJob(); follow(job.id); }
+// A broadcast already running from this editor (a reload mid-sentence): follow that one, not a
+// finished job listed first. findStarted uses the same check after a lost reply.
+const running = (state.jobs || []).find((j) => j.state === 'running');
+if (running) { job = running; renderJob(); follow(job.id); }
 setInterval(refresh, 3000);
