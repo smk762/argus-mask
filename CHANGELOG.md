@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-18
+
 ### Added
 
 - **A revoked voice's failed TTS delete is retried and shown until the service confirms it** (#243). The editor tries
@@ -884,7 +886,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
   when the model sends no frame for 10 s while audio waits on it.
 
-[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/smk762/argus-mask/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smk762/argus-mask/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smk762/argus-mask/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smk762/argus-mask/compare/v0.2.0...v0.3.0
