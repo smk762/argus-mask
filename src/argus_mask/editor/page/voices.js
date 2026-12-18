@@ -303,7 +303,12 @@ async function refresh() {
         el('span', { className: 'id', textContent: v.tts || 'no TTS service in its record' }),
         el('span', { className: 'hint', textContent: v.reason || 'Not tried since the editor started: check that its TTS service is up.' }))));
   }
-  const orphans = listed.filter((v) => v.name.startsWith('clone:') && !records.has(v.name.slice(6)));
+  // Revoked, awaiting TTS deletion: already shown above, and mask refuses them. Not orphans, and not in Try.
+  const outstanding = new Set((state.outstanding || []).map((v) => v.id));
+  const orphans = listed.filter((v) => {
+    const id = v.name.slice(6);
+    return v.name.startsWith('clone:') && !records.has(id) && !outstanding.has(id);
+  });
   if (orphans.length) {
     cards.push(el('div', { className: 'hint', style: 'margin-top:8px', textContent: 'On the TTS service with no record here (made elsewhere: where they came from is not known):' }),
       ...orphans.map((v) => el('div', { className: 'voice' }, el('div', { className: 'top' }, el('span', { className: 'name', textContent: v.description || v.name.slice(6) }),
@@ -311,8 +316,12 @@ async function refresh() {
   }
   box.replaceChildren(...(cards.length ? cards : [el('div', { className: 'hint', textContent: 'No voices yet.' })]));
   const pick = $('try-voice'); const was = pick.value || store.get('try', '');
+  const offered = listed.filter((v) => {
+    const id = v.name.replace(/^clone:/, '');
+    return !records.has(id) && !outstanding.has(id);
+  });
   pick.replaceChildren(...[...state.voices.map((r) => [r.id, `${r.name} (${r.delivery})`]),
-    ...listed.filter((v) => !records.has(v.name.replace(/^clone:/, ''))).map((v) => [v.name, `${v.description || v.name}${v.name.startsWith('clone:') ? '' : ' (service speaker)'}`])]
+    ...offered.map((v) => [v.name, `${v.description || v.name}${v.name.startsWith('clone:') ? '' : ' (service speaker)'}`])]
     .map(([value, text]) => el('option', { value, textContent: text })));
   if ([...pick.options].some((o) => o.value === was)) pick.value = was;
   paintMake();

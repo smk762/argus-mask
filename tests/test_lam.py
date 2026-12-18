@@ -1079,6 +1079,24 @@ def test_refine_repack_refuses_an_archive_without_the_ply(lam, tmp_path: Path) -
         assert archive.read("head/offset.ply") == b"new" and archive.read("head/skin.glb") == b"skin"
 
 
+def test_refine_repack_refuses_a_member_over_the_cap(lam, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A member is read only up to the cap. Past it, the repack is refused and nothing is left behind."""
+    import zipfile  # noqa: PLC0415
+
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    cap = 8
+    if hasattr(rg, "MEMBER_MAX_BYTES"):
+        monkeypatch.setattr(rg, "MEMBER_MAX_BYTES", cap)
+    src = _head_zip(tmp_path / "face.zip")
+    with zipfile.ZipFile(src, "a") as archive:
+        archive.writestr("head/extra.bin", b"x" * (cap + 1))
+    dest = tmp_path / "out" / "face.zip"
+    with pytest.raises(ValueError, match="unpacks to more than"):
+        rg.repack_zip(src, "head/offset.ply", b"new", dest)
+    assert not dest.exists()
+
+
 def test_refine_records_the_steps_it_runs(lam) -> None:
     import refine_gaussians as rg  # noqa: PLC0415
 

@@ -1432,6 +1432,25 @@ console.log(JSON.stringify([still, s.camera.aspect, sizes.at(-2), sizes.at(-1)])
     assert out[2:] == [["renderer", 800, 600], ["look", 800, 600]]
 
 
+def test_a_reload_follows_the_broadcast_still_running_not_the_one_that_finished() -> None:
+    """state.jobs can list a finished broadcast first. A reload follows the one that is still running."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    start = source.index("// A broadcast already running")
+    snippet = source[start : source.index("setInterval(refresh", start)]
+    out = _node(f"""
+const finished = {{ id: 'old', kind: 'say', face: 'f', summary: 'bye', state: 'done', events: [], files: [] }};
+const live = {{ id: 'live', kind: 'say', face: 'f', summary: 'hi', state: 'running', events: [], files: [] }};
+let state = {{ jobs: [finished, live] }};
+let job = null;
+const followed = [];
+function renderJob() {{}}
+function follow(id) {{ followed.push(id); }}
+{snippet}
+console.log(JSON.stringify({{ id: job && job.id, followed }}));
+""")
+    assert out == {"id": "live", "followed": ["live"]}
+
+
 def test_a_lost_start_reply_checks_whether_the_broadcast_is_already_playing() -> None:
     """An HTTP error is a refusal and Send comes back. A reply that never arrives may mean the broadcast
     started: Send stays off until /broadcast/state shows one running, and that one is followed."""
@@ -1608,6 +1627,34 @@ try { await json('/broadcast/j'); } catch (err) { console.log(JSON.stringify({ m
 """
     )
     assert out == {"message": "no such broadcast", "status": 404}
+
+
+def test_a_revoked_voice_awaiting_deletion_is_not_an_orphan_or_offered_to_try() -> None:
+    """A clone whose delete the TTS service has not confirmed is outstanding. It is not also a voice with no
+    record, and it is not in the Try picker. A clone that really has no record still is."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get() {{ return ''; }}, set() {{}} }};
+const paintMake = () => {{}};
+const verdictClass = () => '';
+let state;
+const statePayload = {{
+  tts_url: 'http://tts', retries: true,
+  voices: [{{ id: 'kept', name: 'Kept', delivery: 'live', source: {{ kind: 'own' }}, check: {{ verdict: 'good', speech_seconds: 1 }}, created: 0 }}],
+  outstanding: [{{ id: 'gone', tts: 'http://tts', reason: 'revoked' }}],
+}};
+const listed = {{ listed: true, voices: [{{ name: 'clone:gone', description: 'Gone' }}, {{ name: 'clone:other', description: 'Other' }}] }};
+const json = async (url) => url === '/voices' ? listed : statePayload;
+{_function(source, "async function refresh(")}
+await refresh();
+const options = [...$('try-voice').options].map((o) => o.value);
+const noRecord = $('voices').all((n) => n.textContent === 'no record').length;
+console.log(JSON.stringify({{ options, noRecord }}));
+""")
+    assert out["options"] == ["kept", "clone:other"]
+    assert out["noRecord"] == 1
 
 
 def test_making_a_voice_sends_each_generated_candidate_s_generator() -> None:
