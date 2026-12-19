@@ -394,7 +394,8 @@ async def record(
     out = Path(out)
     stem = out.with_suffix("")
     wav, take, frames_dir = Path(f"{stem}.wav"), Path(f"{stem}.take.ndjson"), Path(f"{stem}.frames")
-    if out.resolve() in {p.resolve() for p in (wav, take, frames_dir)}:
+    # Compared case-folded: on a case-insensitive file system (macOS, Windows) clip.WAV is clip.wav.
+    if str(out.resolve()).casefold() in {str(p.resolve()).casefold() for p in (wav, take, frames_dir)}:
         raise RecordError(f"{out.name}: the clip would overwrite its own WAV, take or frames; name it .mp4 or .webm")
     # No scene: the face's own default, as on a screen; `none`: a plain background whatever the default.
     if scene and scene not in (*SCENES, NO_SCENE) and (why := await asyncio.to_thread(scene_refusal, base, scene)):

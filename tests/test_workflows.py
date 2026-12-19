@@ -116,15 +116,45 @@ def _workflows() -> list[Path]:
     return sorted(p for p in WORKFLOWS.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"})
 
 
+def _limited(grant: object) -> bool:
+    """Whether a ``permissions`` value names its scopes (a mapping, which may grant a write a job needs, like the
+    release's ``id-token``) or is ``read-all``. ``write-all`` and any other string grant everything: not limited."""
+    return grant == "read-all" or isinstance(grant, dict)
+
+
 def _token_is_limited(flow: dict) -> bool:
-    jobs = (flow.get("jobs") or {}).values()
-    return "permissions" in flow or all("permissions" in j for j in jobs)
+    """The workflow's token is scoped, at the top or in every job. A workflow with no jobs is not a pass."""
+    jobs = list((flow.get("jobs") or {}).values())
+    if "permissions" in flow:
+        return _limited(flow["permissions"])
+    return bool(jobs) and all(isinstance(j, dict) and _limited(j.get("permissions")) for j in jobs)
 
 
 def test_a_yaml_workflow_without_permissions_is_caught() -> None:
     """The check is the permissions key, on either suffix. A workflow that sets none is not skipped."""
     assert not _token_is_limited({"jobs": {"build": {"runs-on": "ubuntu-latest"}}})
     assert _token_is_limited({"permissions": {"contents": "read"}, "jobs": {"build": {}}})
+
+
+@pytest.mark.parametrize(
+    "flow",
+    [
+        {"permissions": "write-all", "jobs": {"b": {}}},
+        {"permissions": None, "jobs": {"b": {}}},
+        {"jobs": {"b": {"permissions": "write-all"}}},
+        {"jobs": {"b": {"permissions": {"contents": "read"}}, "c": {}}},
+        {"jobs": {}},
+        {},
+    ],
+)
+def test_a_workflow_granting_everything_or_running_nothing_is_not_limited(flow: dict) -> None:
+    assert not _token_is_limited(flow)
+
+
+def test_a_python_versions_expression_is_skipped_not_parsed() -> None:
+    node = {"jobs": {"t": {"with": {"python-versions": "${{ fromJSON(needs.x.outputs.versions) }}"}}}}
+    assert _python_versions(node) == []
+    assert _python_versions({"with": {"python-versions": '["3.12", "3.13"]'}}) == ["3.12", "3.13"]
 
 
 def test_every_workflow_sets_its_token_s_permissions() -> None:
@@ -156,6 +186,8 @@ def _python_versions(node: object) -> list[str]:
             if key == "python-version":
                 found += [str(v) for v in value] if isinstance(value, list) else [str(value)]
             elif key == "python-versions":
+                if isinstance(value, str) and "${{" in value:
+                    continue  # an expression (``fromJSON(...)``): not JSON, and checked where it is defined
                 found += [str(v) for v in (json.loads(value) if isinstance(value, str) else value)]
             else:
                 found += _python_versions(value)

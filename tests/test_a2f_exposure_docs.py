@@ -21,15 +21,19 @@ _CLAIM = re.compile(r"authenticat|access control|\bsecur|protect|only trusted|un
 _NEGATION = re.compile(r"\b(?:not|no|never|nor|without|cannot|isn't|doesn't|aren't|don't)\b", re.I)
 
 
+# Where one claim ends and another begins: punctuation and the words that join or turn a sentence.
+_CLAUSES = re.compile(r"[,;:]|\b(?:and|but|yet|while|though|although|whereas)\b", re.I)
+
+
 def _oversells(sentence: str) -> bool:
     """Whether *sentence* calls the a2f Origin check authentication, access control or protection. Each clause is
     judged on its own, so "it is not authentication; it protects the GPU" is still caught."""
     if not (_ABOUT_ORIGIN.search(sentence) and _ABOUT_A2F.search(sentence)):
         return False
-    for clause in re.split(r"[,;:]|\band\b|\bbut\b", sentence):
-        claim = _CLAIM.search(clause)
-        if claim and not _NEGATION.search(clause[: claim.start()]):
-            return True
+    for clause in _CLAUSES.split(sentence):
+        for claim in _CLAIM.finditer(clause):
+            if not _NEGATION.search(clause[: claim.start()]):
+                return True
     return False
 
 
@@ -40,6 +44,9 @@ def _oversells(sentence: str) -> bool:
         "The Origin check on /drive protects the GPU from other hosts.",
         "Checking the Origin header secures the a2f port.",
         "The Origin check is not a firewall; it protects the GPU all the same.",
+        "The Origin check on the a2f port is not authentication or access control, though it protects the GPU.",
+        "The Origin check on the a2f port is not access control, yet it protects the GPU.",
+        "The Origin check on /drive is not authentication But it Protects the GPU.",
     ],
 )
 def test_a_sentence_that_oversells_the_origin_check_is_caught(sentence: str) -> None:

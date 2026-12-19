@@ -1062,3 +1062,29 @@ def test_a_copy_held_where_there_are_no_links_that_fails_partway_leaves_nothing(
     monkeypatch.undo()
     guided._hold(path, before)
     assert before.read_bytes() == b"current"
+
+
+async def test_a_stop_waited_out_by_a_write_is_cleared_from_the_task() -> None:
+    """A stop that arrives mid-write waits for it, and the task is not left cancelling afterwards."""
+    import asyncio  # noqa: PLC0415
+
+    from argus_mask.editor.guided import written  # noqa: PLC0415
+
+    release = threading.Event()
+    started = threading.Event()
+
+    def write() -> str:
+        started.set()
+        release.wait(5)
+        return "stored"
+
+    task = asyncio.ensure_future(written(write))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    task.cancel()
+    task.cancel()
+    await asyncio.sleep(0.01)
+    assert not task.done()  # it waits for the write
+    release.set()
+    assert await task == "stored"
+    assert task.cancelling() == 0

@@ -56,7 +56,8 @@ A release has one record. A re-signed or amended release has a new hash, so it g
 | The server, serving a consented face (`/faces`, `/face/{id}`, the viewer socket) | `avatar` | The face is not served; `inspect` says why |
 | `record`, and recording from the Broadcast page | `video` | The recording is refused before it starts |
 | The Voices page, making a consented voice | the voice and its delivery | The voice is not made |
-| `say`, `POST /speak`, the Broadcast page, the Voices page's **Try** | `avatar` (`video` too when the Broadcast page records) | Nothing is sent to the TTS service |
+| `say`, `POST /speak`, the Broadcast page | `avatar` (`video` too when the Broadcast page records) | Nothing is sent to the TTS service |
+| The Voices page's **Try** and **generate**: the voice alone, no face | `speech` | Nothing is sent to the TTS service |
 
 A consented face carries `disclosure` in its manifest, and a stream in a consented voice carries it in its header. The viewer shows the label on every screen, kiosks included, and in every recording, whatever `?hud` says.
 

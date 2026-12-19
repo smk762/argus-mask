@@ -1706,22 +1706,26 @@ def create_editor_app(
         record = voice_store.record(voice_id)
         if record is None:
             raise HTTPException(404, "only a voice made on this page (one with a record here) can be deleted here")
-        # The service the voice was made on, unless the caller names one.
+        # The clone is on the service the voice was made on, whatever the caller names: the record is trashed only
+        # once that service has said it is gone, or when there is no service to ask.
         made_on = record.get("tts")
-        if tts_url.strip() or not isinstance(made_on, str) or not made_on:
-            tts = chosen_tts(request, tts_url)
-        else:
-            tts = f"{made_on}/synthesise"
+        tts = f"{made_on}/synthesise" if isinstance(made_on, str) and made_on else chosen_tts(request, tts_url)
         removed = False
         if client.http_base(tts) is not None:
             try:
                 await asyncio.to_thread(client.delete_voice, tts, service_voice_id(record))
                 removed = True
             except client.ServiceRefused as exc:
-                if exc.status != 404:  # gone already: the record still goes
+                if exc.status != 404:  # gone already, from the service that had it: the record still goes
                     raise HTTPException(502, str(exc)) from exc
             except client.ClientError as exc:
                 raise HTTPException(502, str(exc)) from exc
+        elif tts.strip():
+            raise HTTPException(
+                409,
+                f"the voice's clone is on {tts}, which this page cannot delete from (it is not an HTTP service): "
+                "delete it there, then remove the voice's folder from the voices directory by hand",
+            )
         voice_store.trash(voice_id)
         return {"id": voice_id, "removed_from_tts": removed}
 

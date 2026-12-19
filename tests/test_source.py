@@ -540,13 +540,16 @@ def test_source_never_imports_a_gpu_lease() -> None:
     assert {"argus_mask", "argus_mask.editor"} <= seen  # and through the packages importing it runs first
     assert not found, found
     # Every way of importing one is seen, static or dynamic.
-    for line in ("import argus_mask.gpu", "import argus_mask.lam.lease as x", "from . import gpu", "from .. import lease",
+    for line in ("import argus_mask.gpu", "import argus_mask.lam.lease as x", "from .. import gpu", "from ..lam import lease",
                  "from argus_mask.gpu import lease", "from argus_cortex.gpu import GpuCoordinator",
                  "importlib.import_module('argus_mask.gpu')", "import_module('.lease', 'argus_mask.lam')",
                  "__import__('argus_cortex.gpu')", "importlib.import_module(name)",
                  "importlib.util.spec_from_file_location('x', 'src/argus_mask/lam/lease.py')"):  # fmt: skip
         assert _leases(ast.parse(line), "argus_mask.editor"), line
     assert not _leases(ast.parse("importlib.import_module('json')"), "argus_mask.editor")
+    # The relative forms resolve to the lease modules they name, not to a sibling that happens to share a word.
+    assert "argus_mask.gpu" in _imports(ast.parse("from .. import gpu"), "argus_mask.editor")
+    assert "argus_mask.lam.lease" in _imports(ast.parse("from ..lam import lease"), "argus_mask.editor")
 
 
 # Each dynamic import, and the arguments that name what it loads: (position, keyword). The first is required; a
@@ -643,9 +646,10 @@ def _walk_leases(start: str, src: Path) -> tuple[set[str], dict[str, set[str]]]:
         module = todo.pop()
         if module in seen:
             continue
-        path = src / (module.replace(".", "/") + ".py")
+        # A regular package shadows a module file of the same name, as the import system's lookup does.
+        path = src / module.replace(".", "/") / "__init__.py"
         if not path.is_file():
-            path = src / module.replace(".", "/") / "__init__.py"
+            path = src / (module.replace(".", "/") + ".py")
             if not path.is_file():
                 continue
         seen.add(module)
@@ -714,6 +718,16 @@ def _leases(tree, package: str = "argus_mask.editor") -> set[str]:  # noqa: ANN0
         for m in _imports(tree, package)
         if m == "<dynamic>" or "gpu" in m or m.split(".")[-1] == "lease" or "LAM_HEAD" in m
     }
+
+
+def test_the_lease_walk_reads_the_package_a_module_file_of_the_same_name_would_shadow(tmp_path: Path) -> None:
+    pkg = tmp_path / "argus_mask"
+    (pkg / "dup").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "dup" / "__init__.py").write_text("from argus_mask import gpu\n")  # what Python imports
+    (pkg / "dup.py").write_text("")  # what it never loads
+    _seen, found = _walk_leases("argus_mask.dup", tmp_path)
+    assert "argus_mask.dup" in found
 
 
 # ---- restyle: never on another portrait, over its own input, or without the consent it needs ------------
