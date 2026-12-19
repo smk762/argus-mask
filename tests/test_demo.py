@@ -328,6 +328,16 @@ def test_every_page_names_its_canonical_url_and_the_sitemap_lists_just_those(doc
     assert "canonical" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
 
 
+def test_robots_allows_every_crawler_and_names_the_sitemap() -> None:
+    from urllib.robotparser import RobotFileParser  # noqa: PLC0415
+
+    build = _build()
+    robots = RobotFileParser()
+    robots.parse(build.ROBOTS.splitlines())
+    assert robots.can_fetch("Googlebot", f"{build.SITE}/docs/")
+    assert robots.site_maps() == [f"{build.SITE}/sitemap.xml"]
+
+
 def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     """pages.yml installs argus-cortex for demo/docs_page.py on its own, from demo/requirements.txt's hashed pin; the
     pinned version stays in pyproject.toml's range (#228)."""

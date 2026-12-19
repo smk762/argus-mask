@@ -130,6 +130,9 @@ def shell(title: str, body: str, path: str | None = None) -> str:
 """
 
 
+ROBOTS = f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n"
+
+
 def sitemap(out: Path) -> str:
     """sitemap.xml: every page built into *out*, by the same absolute URL its canonical link gives. The 404 is not a
     page of the site, so it is in neither."""
@@ -268,6 +271,7 @@ def main() -> None:
     except docs_page.Refused as exc:
         sys.exit(str(exc))
     (out / "sitemap.xml").write_text(sitemap(out), encoding="utf-8")
+    (out / "robots.txt").write_text(ROBOTS, encoding="utf-8")
     (out / "404.html").write_text(shell("Not found · Argus Mask", NOT_FOUND), encoding="utf-8")
     faces_for(clips, out, args.faces_from)
 
