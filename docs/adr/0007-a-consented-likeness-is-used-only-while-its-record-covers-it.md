@@ -44,7 +44,9 @@ signed, not that it covers this use today.
 - A revocation is always recorded and enforced, even for a release that says it cannot be revoked (#82, #84). It
   marks the record first, deletes each voice from its TTS service by the service's own id, and trashes the voices and
   faces; a down service leaves that voice refused and outstanding until a retry or a re-run succeeds (#82, #217, #243). Revoking stops
-  every use mask makes at once; it removes a clone from a TTS service only once that service confirms the delete.
+  every use mask makes at once. It does not stop a use that reaches a TTS service directly: the clone stays there,
+  reported as outstanding, until that service confirms the delete. Closing that gap is the revoking person's: the
+  editor retries while it runs, and otherwise they re-run `argus-mask consent revoke`.
 - No route serves a consent record, only verdicts; the disclosure label is fixed text from `models.py`, shown on every
   screen whatever `?hud` or kiosk say (#82; `CLAUDE.md` "Conventions & gotchas").
 

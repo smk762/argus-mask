@@ -1111,3 +1111,19 @@ def test_refine_keeps_the_parameters_a_loss_is_of(lam) -> None:
     loop = text[text.index("for step in range(steps)") :]
     assert loop.index("best_snap = ") < loop.index("optim.step()")
     assert loop.count("best_snap = ") == 1
+
+
+def test_refine_reads_the_offset_ply_under_the_member_ceiling(lam, tmp_path, monkeypatch) -> None:
+    """The zip header's size is the archive's own claim: the unpacked bytes are counted, and a member past the
+    ceiling is refused."""
+    import zipfile  # noqa: PLC0415
+
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    archive = tmp_path / "head.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("head/offset.ply", b"x" * 100)
+    assert rg.extract_offset_ply(archive)[1] == b"x" * 100
+    monkeypatch.setattr(rg, "MEMBER_MAX_BYTES", 50)
+    with pytest.raises(ValueError, match="unpacks to more than 50 bytes"):
+        rg.extract_offset_ply(archive)

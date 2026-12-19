@@ -135,9 +135,11 @@ The repo carries no model files. `make head` (or `python scripts/fetch_stock_hea
 ```bash
 mkdir -p assets/my-head && cp /path/to/head.glb assets/my-head/
 uv run argus-mask inspect assets/my-head/head.glb --write-manifest \
-    --kind stock --source "where it came from" --license "CC0-1.0" \
+    --kind personal --source "where it came from" \
     --distance 0.9 --height -0.08
 ```
+
+`personal` records no licence and is never cleared. Use `--kind stock --license <SPDX id>` only for a published asset whose licence you have checked: `stock` marks the face cleared.
 
 ### Splat heads
 

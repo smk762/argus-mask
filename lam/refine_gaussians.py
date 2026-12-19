@@ -99,7 +99,7 @@ def extract_offset_ply(zip_path: Path) -> tuple[str, bytes, list[str]]:
         ply_name = next((n for n in members if n.endswith("offset.ply") and not n.endswith("/")), None)
         if ply_name is None:
             raise ValueError(f"{zip_path}: no offset.ply")
-        return ply_name, archive.read(ply_name), members
+        return ply_name, _read_member(archive, archive.getinfo(ply_name)), members
 
 
 # One member, unpacked. The same ceiling as a head the server will serve (faces.SPLAT_MAX_MEMBER). The

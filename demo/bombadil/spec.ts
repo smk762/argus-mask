@@ -59,9 +59,13 @@ export const playButtonFollowsTheAudio = always(
 export const exactlyOneClipIsPressed = always(() => page.current.clips === 0 || page.current.clipsPressed === 1);
 
 // The caption over the face and the transcript say the same thing: one line at most is current, and the caption is
-// that line or empty.
+// that line or empty. The caption and the transcript's highlight are set in separate steps of a time update, so a
+// disagreement fails only if it is still there a moment later, as the play button's does.
 export const atMostOneLineIsCurrent = always(() => page.current.current.length <= 1);
-export const captionIsTheCurrentLine = always(() => page.current.caption === (page.current.current[0] ?? ""));
+const captionMatches = () => page.current.caption === (page.current.current[0] ?? "");
+export const captionIsTheCurrentLine = always(
+  now(() => !captionMatches()).implies(eventually(captionMatches).within(1, "seconds")),
+);
 
 // The browser clamps the value into min..max, so this catches a NaN or a range turned inside out.
 export const scrubberStaysInRange = always(() => {

@@ -129,6 +129,13 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
     assert sorted(streams) == ["Audio", "Video"], listed.stderr
 
 
+@pytest.mark.parametrize("name", ["clip.wav", "clip.WAV", "Clip.Wav"])
+def test_a_clip_that_could_alias_its_own_wav_or_take_is_refused_before_waiting(tmp_path: Path, name: str) -> None:
+    # clip.WAV is clip.wav on a case-insensitive file system, where the video would replace the audio.
+    with pytest.raises(record.RecordError, match="overwrite its own WAV"):
+        asyncio.run(record.record("http://127.0.0.1:9", "x", tmp_path / name))
+
+
 def test_an_unknown_quality_is_refused_before_waiting(tmp_path: Path) -> None:
     # No server is listening: the refusal must come before record() reaches for one.
     with pytest.raises(record.RecordError, match="quality 'ultra'"):

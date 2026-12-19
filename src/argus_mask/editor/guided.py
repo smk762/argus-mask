@@ -499,13 +499,18 @@ def _sync_dir(directory: Path) -> None:
 async def written[T](write: Callable[..., T], *args: object) -> T:
     """Run a record write in a thread and see it through. A thread cannot be cancelled, so a stop that arrives once the
     write has started waits for it: the job reports what was stored, never "stopped" beside a result in the record,
-    and keeps its place in the queue until the write is over."""
+    and keeps its place in the queue until the write is over. Each stop it waited out is cleared from the caller's task
+    (``uncancel``), so the task is not left cancelling for a later ``timeout()`` or ``TaskGroup`` to trip on."""
     task = asyncio.ensure_future(asyncio.to_thread(write, *args))
+    caller = asyncio.current_task()
+    before = caller.cancelling() if caller is not None else 0
     while not task.done():
         try:
             await asyncio.wait([task])  # cancelling this wait leaves the write's own future alone
         except asyncio.CancelledError:
             continue  # once, or again and again: nothing is left to stop
+    while caller is not None and caller.cancelling() > before:
+        caller.uncancel()
     return task.result()
 
 

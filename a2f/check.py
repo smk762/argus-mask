@@ -39,7 +39,11 @@ def load(path: str) -> bytes:
 
 def get(url: str) -> tuple[int, dict]:
     """The status and JSON body; status 0 when the server can't be reached, ``{}`` for a body that isn't an object."""
-    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+    try:
+        scheme = urllib.parse.urlsplit(url).scheme
+    except ValueError as exc:  # an unclosed IPv6 bracket, say
+        return 0, {"error": f"{url!r} is not a URL ({exc}): give the server's address, e.g. http://localhost:8110"}
+    if scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8110"}
     opener = urllib.request.OpenerDirector()  # http(s) only, so a redirect cannot switch scheme; no proxy
     for handler in (

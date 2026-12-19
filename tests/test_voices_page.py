@@ -314,6 +314,33 @@ def test_a_voice_is_made_recorded_tried_and_deleted(voices_page, tmp_path) -> No
         assert c.delete("/voice/inara-nobility").status_code == 404  # not made here: not deleted here
 
 
+def test_a_voice_is_deleted_from_the_service_it_was_made_on_not_one_the_caller_names(voices_page, tmp_path) -> None:
+    clones = {"clones": [{"companion_id": "inara-nobility", "name": "Inara"}]}
+    write_consent(tmp_path / "assets", uses=["avatar", "video", "speech"])
+    with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": clones}) as (tts, seen), voices_page(tts) as c:
+        sha = check(c, speechlike())["sha"]
+        source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
+        assert c.post("/voice/create", json=make_body(sha, source=source)).status_code == 200
+        folder = tmp_path / "voices" / "ginger-warm"
+        # Another address (nothing listens there) does not stand in for the service that holds the clone.
+        gone = c.delete("/voice/ginger-warm", params={"tts_url": "http://127.0.0.1:9"})
+        assert gone.status_code == 200 and gone.json()["removed_from_tts"] and {"delete": "ginger-warm"} in seen
+        assert not folder.exists()
+
+
+def test_a_voice_whose_service_cannot_be_asked_to_delete_is_not_trashed(voices_page, tmp_path) -> None:
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, _seen),
+        voices_page(tts) as c,
+    ):
+        folder = tmp_path / "voices" / "ginger-warm"
+        folder.mkdir(parents=True)
+        (folder / "voice.json").write_text(json.dumps({"id": "ginger-warm", "tts": "wyoming://host:10200"}))
+        refused = c.delete("/voice/ginger-warm", params={"tts_url": tts})
+        assert refused.status_code == 409 and "wyoming://host:10200" in refused.json()["detail"]
+        assert folder.is_dir()
+
+
 def test_an_unsuitable_clip_is_not_made_into_a_voice(voices_page) -> None:
     with (
         fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),

@@ -166,3 +166,9 @@ async def test_a_whole_stream_returns_its_frames() -> None:
         result = await check.stream(url, PCM)
     assert result["names"] == ["jawOpen"]
     assert result["frames"] == [[0.5]]
+
+
+def test_a_malformed_address_is_a_status_zero_not_an_exception() -> None:
+    url = "http://[::1"
+    status, body = check.get(url)
+    assert status == 0 and "give the server's address" in body["error"]

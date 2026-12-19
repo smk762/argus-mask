@@ -9,6 +9,7 @@ import contextlib
 import json
 import threading
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 from argus_cortex import consent as cortex_consent
@@ -877,3 +878,33 @@ def test_mask_reads_today_as_cortex_does_in_utc() -> None:
     assert utc_today(east) == date(2026, 6, 1)
     revoked = consent_record(revocation=Revocation(requested_on=utc_today(east), effective_on=utc_today(east), by="B"))
     assert consent_valid(revoked, use="avatar", likeness="face", at=east).reason == "revoked"
+
+
+def test_speech_and_avatar_are_checked_apart(tmp_path) -> None:
+    """A record covering only ``speech`` lets a voice be tried with no face, not spoken through one; a record covering
+    only ``avatar`` is the other way about."""
+    voices, consents = tmp_path / "voices", ConsentStore(tmp_path)
+    make_voice(voices)
+    write_consent(tmp_path, uses=["speech"])
+    assert voice_refusal(voices, consents, "a-person-warm", use="speech", at=AT) is None
+    assert "does not cover the use 'avatar'" in voice_refusal(voices, consents, "a-person-warm", use="avatar", at=AT)
+    other = tmp_path / "other"
+    other.mkdir()
+    make_voice(voices, "a-person-neutral", delivery="neutral")
+    consents = ConsentStore(other)
+    write_consent(other, uses=["avatar"])
+    assert voice_refusal(voices, consents, "a-person-neutral", use="avatar", at=AT) is None
+    assert "does not cover the use 'speech'" in voice_refusal(voices, consents, "a-person-neutral", use="speech", at=AT)
+
+
+def test_the_consent_doc_names_the_use_each_voice_path_checks() -> None:
+    """docs/consent.md's enforcement table and the code agree: a face on a screen is ``avatar``, the voice alone
+    (the Voices page's Try) is ``speech``."""
+    rows = {
+        line.split("|")[1].strip(): line.split("|")[2].strip()
+        for line in (Path(__file__).parents[1] / "docs" / "consent.md").read_text(encoding="utf-8").splitlines()
+        if line.startswith("| ") and line.count("|") == 4
+    }
+    say = next(use for where, use in rows.items() if "POST /speak" in where)
+    assert say.startswith("`avatar`") and "Try" not in next(w for w in rows if "POST /speak" in w)
+    assert next(use for where, use in rows.items() if "Try" in where) == "`speech`"
