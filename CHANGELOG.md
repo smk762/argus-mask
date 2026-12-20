@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
+- The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
 
 ## [0.6.0] - 2026-12-18
 
