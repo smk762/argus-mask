@@ -10,10 +10,14 @@
 ``GET  /face/{id}``, ``/face/{id}/model``  a face, for the page: ``?from=preview`` or ``export``; by default
                                         the editor's preview, else its export
 ``GET  /cache/{key}``, ``/cache/{key}/model``  an earlier build, by the key /build answered with
+``GET  /thumb/{id}``                    the stored picture of a face (``?from=preview|export``), 404 until one is made
+``PUT  /thumb/{id}``                    store the picture a page rendered (``?model=<sha256 it showed>``, a JPEG)
+``PUT  /favourites/{id}``               ``{"on": true}``: star an exported face, or take the star off
 ``GET  /saved``                         every face in the assets root and every preview, newest first
 ``GET  /saved/{id}/preset``             the preset behind a face the editor made (``?from=preview|export``)
 ``POST /saved/{id}/rename``             ``{"id": new id, "name": new name}``: the export and the preview together
-``DELETE /saved/{id}``                  move a face the editor made to ``.trash/`` (``?from=preview|export``, default both)
+``DELETE /saved/{id}``                  move a face the editor made to ``.trash/`` (``?from=preview|export``, default both;
+                                        ``?any=1``: also one the editor did not make)
 ``GET  /faces.html``                    the saved-faces page
 ``GET  /guided.html``                   the guided head builder page (#174)
 ``GET  /guided``, ``/guided/{id}``      the guided builds, and one's record: every step's result, each with its status
@@ -66,13 +70,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import http.client
 import json
 import re
+import shutil
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
@@ -108,6 +115,7 @@ from argus_mask.editor.age import Busy as ReadingAge
 from argus_mask.editor.broadcast import Broadcasts, RecordOptions, recording_ready
 from argus_mask.editor.broadcast import Busy as Broadcasting
 from argus_mask.editor.builder import PLACES, Builder, BuildError, Busy, NoPreview, NotOwned, Refused, Taken
+from argus_mask.editor.favourites import Favourites
 from argus_mask.editor.guided import (
     CannotOverrule,
     Check,
@@ -223,6 +231,11 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
 MAX_TEXT = 5000  # characters a broadcast may say: a long paragraph or two
 
 
+class Favourite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+
+
 def face_row(face: dict) -> dict:
     """A served face as the Broadcast page lists it. A server that predates ``cleared`` is read by its kind.
 
@@ -244,6 +257,9 @@ def wav_from_bytes(data: bytes, name: str) -> tuple[np.ndarray, int]:
     """An uploaded WAV file's bytes as ``(mono float32, sample_rate)``; errors name the upload."""
     return decode_wav(data, name)
 
+
+THUMBS_DIR = ".thumbs"  # the pictures of faces, in the assets root: the server skips dot directories
+MAX_THUMB_BYTES = 512 * 1024
 
 RecordSize = Literal["1920x1080", "1280x720", "854x480", "1080x1920"]  # 1080p, 720p, 480p; 1080x1920: the HLD panel
 RecordQuality = Literal["low", "medium", "high"]
@@ -476,6 +492,7 @@ def create_editor_app(
     previews = FaceStore(builder.preview_dir)
     guided = GuidedStore(cfg.assets_dir)
     broadcasts = Broadcasts(ed.server_url, ed.recordings_dir)
+    favourites = Favourites(builder.assets_dir)
     voice_store = VoiceStore(ed.voices_dir)
     gpu = gpu if gpu is not None else gpu_coordinator()
     generations = Generations(voice_store, gpu)
@@ -511,6 +528,15 @@ def create_editor_app(
     app = FastAPI(title="Argus Mask face editor", version=__version__, lifespan=lifespan)
     app.state.builder = builder
     origin_refusal = install_guards(app, cfg)
+
+    @app.middleware("http")
+    async def ask_again(request: Request, call_next: Any) -> Response:
+        """The pages and their scripts are checked on every load (a 304 when unchanged). With no header a browser
+        guesses how long to keep them, and runs an old script against a newer editor."""
+        reply = await call_next(request)
+        if request.method == "GET" and request.url.path.endswith(("/", ".html", ".js", ".json")):
+            reply.headers.setdefault("Cache-Control", "no-cache")
+        return reply
 
     async def own_health() -> dict:
         reason = await asyncio.to_thread(builder.check)
@@ -689,6 +715,55 @@ def create_editor_app(
             headers={"Cache-Control": "private, max-age=86400, immutable"},
         )
 
+    def thumb_path(face_id: str, where: str) -> tuple[FaceManifest, Path]:
+        """Where a face's picture is kept: named by its model and framing, so a re-export is pictured again. The
+        face is loaded first, so one the editor would not serve has no picture either."""
+        manifest = find_face(face_id, where)[0]
+        look = manifest.model_dump(mode="json", include={"model", "framing"})
+        key = hashlib.sha256(json.dumps(look, sort_keys=True).encode()).hexdigest()[:16]
+        return manifest, builder.assets_dir / THUMBS_DIR / manifest.id / f"{where}-{key}.jpg"
+
+    @app.get("/thumb/{face_id}")
+    def face_thumb(face_id: str, where: str = Query("export", alias="from")) -> FileResponse:
+        path = thumb_path(face_id, where)[1]
+        if not path.is_file():
+            raise HTTPException(404, f"no picture of {face_id!r} yet")
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+    @app.put("/thumb/{face_id}", status_code=204)
+    async def store_thumb(
+        face_id: str, request: Request, model: str = Query(...), where: str = Query("export", alias="from")
+    ) -> None:
+        manifest, path = thumb_path(face_id, where)
+        if model != manifest.model.sha256:
+            raise HTTPException(409, f"{face_id!r} changed since this picture was taken: reload the page")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_THUMB_BYTES:
+                raise HTTPException(413, f"a picture is at most {MAX_THUMB_BYTES} bytes: send a smaller JPEG")
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "a picture is a JPEG: send image/jpeg")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_name(f".{uuid.uuid4().hex}.part")
+            part.write_bytes(data)
+            part.replace(path)
+            for old in path.parent.glob(f"{where}-*.jpg"):
+                if old != path:
+                    old.unlink(missing_ok=True)
+        except OSError as exc:
+            raise HTTPException(500, f"the picture was not saved: {exc}: check the assets folder is writable") from exc
+
+    @app.put("/favourites/{face_id}", status_code=204)
+    async def favourite(face_id: str, change: Favourite) -> None:
+        if change.on:
+            find_face(face_id, "export")
+        try:
+            favourites.set(face_id, change.on)
+        except OSError as exc:
+            raise HTTPException(500, f"the star was not saved: {exc}: check the assets folder is writable") from exc
+
     @app.get("/saved")
     def saved() -> list[dict]:
         return builder.saved()
@@ -735,10 +810,18 @@ def create_editor_app(
                 raise HTTPException(
                     500, f"renamed to {new_id!r}, but {scene_choices.path.name} was not updated: {exc}"
                 ) from exc
+            try:
+                favourites.repoint(face_id, new_id)  # and its star
+            except OSError as exc:
+                raise HTTPException(
+                    500, f"renamed to {new_id!r}, but {favourites.path.name} was not updated: {exc}"
+                ) from exc
         return {"id": new_id}
 
     @app.delete("/saved/{face_id}")
-    async def delete(face_id: str, where: str | None = Query(None, alias="from")) -> dict:
+    async def delete(
+        face_id: str, where: str | None = Query(None, alias="from"), any_face: bool = Query(False, alias="any")
+    ) -> dict:
         if where not in (None, *PLACES):
             raise HTTPException(422, "from is preview or export")
         if where in (None, "export") and (names := aliases.pointing_at(face_id)):
@@ -747,7 +830,7 @@ def create_editor_app(
                 f"{', '.join(names)} {'points' if len(names) == 1 else 'point'} at {face_id}: point it elsewhere first",
             )
         try:
-            trash = await builder.delete(face_id, (where,) if where else PLACES)
+            trash = await builder.delete(face_id, (where,) if where else PLACES, any_face=any_face)
         except NoPreview as exc:
             raise HTTPException(404, str(exc)) from exc
         except (Busy, NotOwned) as exc:
@@ -759,6 +842,9 @@ def create_editor_app(
                 expressions.repoint(face_id, None)
             with contextlib.suppress(OSError):
                 scene_choices.repoint(face_id, None)
+            with contextlib.suppress(OSError):
+                favourites.repoint(face_id, None)
+        shutil.rmtree(builder.assets_dir / THUMBS_DIR / face_id, ignore_errors=True)  # drawn again if it comes back
         return {"trash": str(trash)}
 
     # ---- guided faces: the build record of each (#163). Read here; each step's own routes write it. -----
@@ -1401,6 +1487,8 @@ def create_editor_app(
         if status == 200 and isinstance(health, dict):
             _, faces, _ = await asyncio.to_thread(server_get, ed.server_url, "/faces")
             rows = [face_row(f) for f in (faces or []) if isinstance(f, dict) and f.get("id")]
+            starred = favourites.all()
+            rows = sorted(({**r, "favourite": r["id"] in starred} for r in rows), key=lambda r: not r["favourite"])
             cleared = {r["id"]: r["cleared"] for r in rows}  # an alias is as cleared as the face it names
             looks = {r["id"]: r["look"] for r in rows}  # and looks like it
             out |= {

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
+  the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
+- **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
+- **Delete on the Broadcast page**, for any face, the editor's own or not. It moves to `assets/.trash/`.
+
+### Fixed
+
+- **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

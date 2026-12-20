@@ -1742,3 +1742,48 @@ def test_a_plain_rgb_tuple_is_a_tint_not_a_colourway(recipe_module) -> None:
         np.array([[0.25] * 3 + [1.0], [0.75] * 3 + [1.0]]), np.array([0.2, 0.1, 0.05])
     )
     assert np.allclose(tint, expected, atol=1e-6)
+
+
+def test_any_face_can_be_cleared_when_asked_for(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    (rig["assets"] / "plates").mkdir()  # not a face: never moved, however it is asked
+    assert client.delete("/saved/plates?any=1").status_code == 409
+    trash = client.delete("/saved/stock-01?any=1").json()["trash"]
+    assert served(rig["assets"]) == [] and (Path(trash) / "export" / "manifest.json").is_file()
+
+
+def test_a_face_s_picture_is_kept_until_the_face_changes(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    sha = client.get("/face/stock-01?from=export").json()["model"]["sha256"]
+    put = f"/thumb/stock-01?from=export&model={sha}"
+    jpeg = b"\xff\xd8\xff" + b"x" * 10
+    assert client.get("/thumb/stock-01?from=export").status_code == 404
+    assert client.put(put, content=b"<html>").status_code == 422
+    assert client.put(put, content=jpeg + b"x" * (512 * 1024)).status_code == 413
+    assert client.put("/thumb/stock-01?from=export&model=0", content=jpeg).status_code == 409
+    assert client.put(put, content=jpeg, headers={"Origin": "http://elsewhere.example"}).status_code == 403
+    assert client.put(put, content=jpeg).status_code == 204
+    assert client.get("/thumb/stock-01?from=export").content == jpeg
+    manifest = rig["assets"] / "stock-01" / "manifest.json"
+    edited = json.loads(manifest.read_text())
+    edited["framing"] = {**edited.get("framing", {}), "distance": 1.7}
+    manifest.write_text(json.dumps(edited))
+    assert client.get("/thumb/stock-01?from=export").status_code == 404  # a new framing is pictured again
+    assert client.delete("/saved/stock-01?any=1").status_code == 200
+    assert not (rig["assets"] / ".thumbs" / "stock-01").exists()
+    assert client.get("/thumb/stock-01?from=export").status_code == 404
+
+
+def test_a_browser_asks_again_for_the_page_s_scripts(client) -> None:
+    for path in ("/broadcast.html", "/broadcast.js", "/thumbs.js", "/splat.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
+
+
+def test_a_star_is_kept_and_follows_the_face(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    stars = rig["assets"] / "favourites.json"
+    assert client.put("/favourites/nobody", json={"on": True}).status_code == 404
+    assert client.put("/favourites/stock-01", json={"on": True}).status_code == 204
+    assert json.loads(stars.read_text()) == ["stock-01"] and served(rig["assets"]) == ["stock-01"]
+    assert client.delete("/saved/stock-01?any=1").status_code == 200
+    assert json.loads(stars.read_text()) == []

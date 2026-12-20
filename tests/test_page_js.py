@@ -469,46 +469,46 @@ EL = (
     "  n.append(...children.filter((c) => c !== null && c !== undefined && c !== false)); return n; };\n"
     "const $ = (id) => document.getElementById(id);\n"
 )
+_THUMBS_JS = (PAGE / "thumbs.js").read_text(encoding="utf-8")
 THUMBS = f"""
-const cache = new Map(); let queue = Promise.resolve(); let stage = null;
-const snaps = [];
-class Stage {{ async load(url, framing) {{ this.framing = framing; }} async snapshot() {{ snaps.push(this.framing); return `still:${{snaps.length}}`; }} }}
+const WIDTH = 480, HEIGHT = 576; let queue = Promise.resolve(); let stage = null;
+const snaps = [], sent = [];
+class Stage {{ async load() {{}} async snapshot() {{ snaps.push(1); return `still:${{snaps.length}}`; }} }}
 const modelUrl = (id) => id;
-{_function((PAGE / "thumbs.js").read_text(encoding="utf-8"), "function still(")}
+{_function(_THUMBS_JS, "function still(").replace("function", "async function", 1)}
+{_function(_THUMBS_JS, "function render(").replace("function", "async function", 1)}
 """
 
 
-def test_a_still_follows_a_framing_edit_that_keeps_the_model() -> None:
-    """The same model at a new framing is a new still, not the cached one."""
+def test_a_stored_picture_is_shown_without_rendering() -> None:
     out = _node(f"""
 {THUMBS}
-const manifests = [{{ distance: 0.6 }}, {{ distance: 1.2 }}].map((framing) => ({{ model: {{ sha256: 'aa', format: 'gltf' }}, framing }}));
-globalThis.fetch = async () => ({{ ok: true, json: async () => manifests.shift() }});
-const first = await still('f1'); const second = await still('f1');
-console.log(JSON.stringify({{ first, second, snaps }}));
+globalThis.fetch = async () => ({{ ok: true, blob: async () => new Blob(['jpeg']) }});
+const url = await still('f1');
+console.log(JSON.stringify({{ blob: url.startsWith('blob:'), rendered: snaps.length }}));
 """)
-    assert out == {"first": "still:1", "second": "still:2", "snaps": [{"distance": 0.6}, {"distance": 1.2}]}
+    assert out == {"blob": True, "rendered": 0}
 
 
-def test_a_still_replaced_by_an_edit_is_not_kept() -> None:
-    """Only each face's latest still is kept, at each size: a page left open through many edits does not grow."""
+def test_a_missing_picture_is_rendered_and_sent_to_be_kept() -> None:
     out = _node(f"""
 {THUMBS}
-const manifests = [0.6, 1.2, 0.9].map((distance) => ({{ model: {{ sha256: 'aa', format: 'gltf' }}, framing: {{ distance }} }}));
-globalThis.fetch = async () => ({{ ok: true, json: async () => manifests.shift() ?? {{ model: {{ sha256: 'bb' }} }} }});
-await still('f1'); await still('f1'); await still('f1');
-await still('f2');
-await still('f1', 'export', 120, 144);
-console.log(JSON.stringify([...cache.keys()].map((k) => k.split('/').filter((_, i) => i !== 2 && i !== 3).join('/'))));
+globalThis.fetch = async (url, options) => {{
+  if (options?.method === 'PUT') sent.push(url);
+  if (url.startsWith('/thumb/')) return {{ ok: false }};
+  return {{ ok: true, json: async () => ({{ model: {{ sha256: 'aa' }} }}), blob: async () => new Blob(['jpeg']) }};
+}};
+const url = await still('f1');
+console.log(JSON.stringify({{ url, sent }}));
 """)
-    assert sorted(out) == ["export/f1/120x144", "export/f1/240x288", "export/f2/240x288"]
+    assert out == {"url": "still:1", "sent": ["/thumb/f1?from=export&model=aa"]}
 
 
 def test_a_still_of_a_face_with_no_model_says_so() -> None:
     """An ok reply that is not a manifest (no ``model``) rejects with the reason, not a TypeError."""
     out = _node(f"""
 {THUMBS}
-globalThis.fetch = async () => ({{ ok: true, json: async () => {{ throw new SyntaxError('not JSON'); }} }});
+globalThis.fetch = async (url) => ({{ ok: !url.startsWith('/thumb/'), json: async () => {{ throw new SyntaxError('not JSON'); }} }});
 const why = await still('f1').then(() => 'loaded', (err) => `${{err.constructor.name}}: ${{err.message}}`);
 console.log(JSON.stringify(why));
 """)

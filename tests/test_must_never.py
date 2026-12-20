@@ -91,7 +91,10 @@ def test_no_route_serves_a_consent_record(apps, tmp_path) -> None:
     record_only = ("B. Collector", "cd" * 32, "ef" * 32, "collected_by", "reference_images", "notice_days")
     # The face routes that may refuse the consented face, and why; every other one must serve it, so an error
     # reply (which cannot leak) never stands in for a route that was really asked.
-    may_refuse = {"/saved/{face_id}/preset": "the editor did not make it, so it has no preset"}
+    may_refuse = {
+        "/saved/{face_id}/preset": "the editor did not make it, so it has no preset",
+        "/thumb/{face_id}": "no page has rendered a picture of it yet",
+    }
     served = 0
     for app in apps:
         with TestClient(app) as client:
