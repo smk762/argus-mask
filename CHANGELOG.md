@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The Audio2Face server's port is 8112, not 8110** (#312), which SUITE.md gives to argus-realms. Recreate the a2f
+  container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that names 8110.
+
 ### Added
 
 - **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that

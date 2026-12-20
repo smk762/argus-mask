@@ -1,6 +1,6 @@
 """Check a running Audio2Face server against the /drive protocol, with real audio.
 
-    A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8110 speech-16k-mono.wav
+    A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8112 speech-16k-mono.wav
 
 Needs ``websockets`` (argus-mask's ``[a2f]`` extra has it) and a 16 kHz mono 16-bit WAV of
 speech. It is a live check, not a unit test: it needs the GPU and the model, so it is run by
@@ -42,9 +42,9 @@ def get(url: str) -> tuple[int, dict]:
     try:
         scheme = urllib.parse.urlsplit(url).scheme
     except ValueError as exc:  # an unclosed IPv6 bracket, say
-        return 0, {"error": f"{url!r} is not a URL ({exc}): give the server's address, e.g. http://localhost:8110"}
+        return 0, {"error": f"{url!r} is not a URL ({exc}): give the server's address, e.g. http://localhost:8112"}
     if scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
-        return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8110"}
+        return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8112"}
     opener = urllib.request.OpenerDirector()  # http(s) only, so a redirect cannot switch scheme; no proxy
     for handler in (
         urllib.request.UnknownHandler,

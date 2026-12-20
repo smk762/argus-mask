@@ -7,7 +7,7 @@
 # set, `argus-mask serve` registers this with the broker at startup (the image has it at /app/gpu-tenant.yaml, where
 # argus-cortex finds it). Tokens never go here: ARGUS_GPU_BROKER_TOKEN lives in the host's .env.
 #
-# The Audio2Face server holds :8110 on morpheus, which is why iris listens on :8120.
+# The Audio2Face server holds :8112 on morpheus, which is why iris listens on :8120.
 tenant: argus-mask
 description: A talking face; leases for Audio2Face while a face speaks, and for a TTS service making a voice.
 repo: smk762/argus-mask
@@ -49,7 +49,7 @@ residents:
   # freeing it means stopping the container, and mask then refuses every source (it never falls back to the
   # energy driver). So it is pinned: small, and the face's mouth.
   # No base_url: the broker finds the container through the node agent that reports it (by name, else by compose
-  # service: compose.yaml's `a2f`) and calls the node's host at the port the container publishes (8110, its only
+  # service: compose.yaml's `a2f`) and calls the node's host at the port the container publishes (8112, its only
   # one). Publish it where the broker can reach it (A2F_PUBLISH), not on 127.0.0.1, or iris sees it down.
   - name: a2f
     adapter: container

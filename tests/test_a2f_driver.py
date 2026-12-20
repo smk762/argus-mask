@@ -93,7 +93,7 @@ def test_a_token_is_not_sent_in_clear_off_this_machine(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(websockets, "connect", connect)
     monkeypatch.delenv("ARGUS_MASK_A2F_INSECURE_TOKEN", raising=False)
-    driver = A2FDriver("http://10.0.0.8:8110", "s3cret")
+    driver = A2FDriver("http://10.0.0.8:8112", "s3cret")
     with pytest.raises(DriverError, match="in clear"):
         asyncio.run(driver.open(30))
     assert seen == {}

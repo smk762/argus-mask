@@ -57,26 +57,26 @@ services:
       # Reach services on the host the same way on Linux as on Docker Desktop.
       - "host.docker.internal:host-gateway"
 
-  # With this profile on, set DRIVER=a2f, A2F_URL=http://a2f:8110 and A2F_TOKEN in .env.
+  # With this profile on, set DRIVER=a2f, A2F_URL=http://a2f:8112 and A2F_TOKEN in .env.
   a2f:
     profiles: ["a2f"]
     build: ./a2f
     image: argus-mask-a2f:${A2F_TAG:-dev}
     restart: unless-stopped
     ports:
-      # For `argus-mask drive` on the host. Mask's container reaches it as http://a2f:8110. For argus-iris to see
+      # For `argus-mask drive` on the host. Mask's container reaches it as http://a2f:8112. For argus-iris to see
       # it (the a2f resident in gpu-tenant.yaml), publish it on an address the broker can reach.
       # The a2f server takes a stream only with A2F_TOKEN, sent in the clear; its /health has no auth. Beyond
       # loopback, bind it to an interface only the broker's host can reach (a private or VPN address, never 0.0.0.0)
       # or firewall the port to that host.
-      - "${A2F_PUBLISH:-127.0.0.1:8110}:8110"
+      - "${A2F_PUBLISH:-127.0.0.1:8112}:8112"
     # A suite peer like mask: argus-iris's node agent lists it in the suite directory by these labels, and reads
     # its /health (argus-cortex's ServiceHealth, with the server's own ready/reason/busy beside it).
     labels:
       argus.peer: a2f
       argus.service: argus-mask
       argus.health: /health
-      argus.port: "8110"
+      argus.port: "8112"
     environment:
       ARGUS_PEER: a2f  # the argus.peer label, for /health: a process cannot read its own labels
       A2F_MODEL: ${A2F_MODEL:-james}
