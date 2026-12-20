@@ -87,6 +87,7 @@ from typing import Any, Literal, NoReturn
 
 import numpy as np
 import structlog
+from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -749,7 +750,8 @@ def create_editor_app(
             part = path.with_name(f".{uuid.uuid4().hex}.part")
             part.write_bytes(data)
             part.replace(path)
-            for old in path.parent.glob(f"{where}-*.jpg"):
+            # one face's own folder, at most a picture for each of preview and export
+            for old in path.parent.glob(f"{where}-*.jpg"):  # nosemgrep: handler-scans-all
                 if old != path:
                     old.unlink(missing_ok=True)
         except OSError as exc:
@@ -844,7 +846,8 @@ def create_editor_app(
                 scene_choices.repoint(face_id, None)
             with contextlib.suppress(OSError):
                 favourites.repoint(face_id, None)
-        shutil.rmtree(builder.assets_dir / THUMBS_DIR / face_id, ignore_errors=True)  # drawn again if it comes back
+        thumbs = safe_join(builder.assets_dir / THUMBS_DIR, safe_name(face_id))
+        shutil.rmtree(thumbs, ignore_errors=True)  # drawn again if it comes back
         return {"trash": str(trash)}
 
     # ---- guided faces: the build record of each (#163). Read here; each step's own routes write it. -----
