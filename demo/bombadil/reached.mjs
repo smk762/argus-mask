@@ -1,5 +1,6 @@
 // A walk that never got a clip playing passes every property in spec.ts without trying one. This fails such a run:
-// each state the properties are about has to have been seen. Usage: node reached.mjs out/trace.jsonl
+// each state the properties are about has to have been seen. Its input is what
+// `bombadil trace --json out` prints. Usage: node reached.mjs trace.jsonl
 import { readFileSync } from 'node:fs';
 
 const wanted = {
