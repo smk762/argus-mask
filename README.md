@@ -75,11 +75,11 @@ That uses the `energy` driver, which moves the mouth from loudness and nothing m
 ```bash
 docker build -t argus-mask-a2f a2f/      # once; see a2f/README.md for what it needs
 export A2F_TOKEN="$(openssl rand -hex 32)"   # the server refuses every stream without one
-docker run -d --name a2f --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data -e A2F_TOKEN argus-mask-a2f
-ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8110 ARGUS_MASK_A2F_TOKEN="$A2F_TOKEN" uv run argus-mask serve --assets-dir assets
+docker run -d --name a2f --gpus all -p 127.0.0.1:8112:8112 -v a2f-data:/data -e A2F_TOKEN argus-mask-a2f
+ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8112 ARGUS_MASK_A2F_TOKEN="$A2F_TOKEN" uv run argus-mask serve --assets-dir assets
 ```
 
-Or both in containers: `docker compose --profile a2f up --build`, with `DRIVER=a2f`, `A2F_URL=http://a2f:8110` and an `A2F_TOKEN` in `.env`.
+Or both in containers: `docker compose --profile a2f up --build`, with `DRIVER=a2f`, `A2F_URL=http://a2f:8112` and an `A2F_TOKEN` in `.env`.
 
 ## Commands
 

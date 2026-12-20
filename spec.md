@@ -76,7 +76,7 @@ The server:
 - `WS /drive`: the first message is JSON (`fps`, `sample_rate`); the server answers with the names of its weights; then 16 kHz mono float32 PCM in, and one message out per animation frame (its number and the weights). `{"end": true}` flushes the tail.
 - `GET /health`: whether it is ready, which model, and why not if not.
 - One stream at a time. Mask already allows one source per face, and 0.1 runs one face at a time against it.
-- Inside, a small C++ worker holds the model and is reset between streams; a Python front owns the network and the first-start work. A reset was checked to give bit-identical frames for the same audio. Port 8110.
+- Inside, a small C++ worker holds the model and is reset between streams; a Python front owns the network and the first-start work. A reset was checked to give bit-identical frames for the same audio. Port 8112.
 - The default character model is `james`. On real speech `mark` holds the jaw to one side; `james` is symmetric and opens further. That rests on one clip.
 - Measured on the RTX 3090: about 0.5 GB of VRAM, 0.28 s behind the audio, ready two seconds after a warm start. The image is 4.3 GB and is not published: it contains NVIDIA's CUDA and TensorRT runtime libraries, whose redistribution terms nobody has read yet.
 

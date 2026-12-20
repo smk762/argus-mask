@@ -18,7 +18,7 @@ TensorRT engine). The model itself runs in ``a2f-worker``, a child process that 
 loaded and is reset between streams. Nothing here imports CUDA.
 
 Config (environment): ``A2F_MODEL`` (mark | claire | james), ``A2F_GPU_SOLVER`` (0 | 1),
-``A2F_PORT`` (8110), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
+``A2F_PORT`` (8112), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
 rate the worker is warmed for, 30), ``A2F_TOKEN`` (required: ``WS /drive`` needs
 ``Authorization: Bearer <token>``, mask's ``ARGUS_MASK_A2F_TOKEN``; unset, every stream is refused). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
 ``ARGUS_BUILD`` (the image's build id) and ``A2F_VERSION`` (the argus-mask version it was built from).
@@ -175,7 +175,7 @@ class Config:
             raise SystemExit(f"A2F_MODEL={self.model!r}: choose one of {', '.join(MODELS)}")
         self.repo, self.revision = MODELS[self.model]
         self.gpu_solver = env_flag("A2F_GPU_SOLVER")
-        self.port = env_int("A2F_PORT", 8110, 1, 65535)
+        self.port = env_int("A2F_PORT", 8112, 1, 65535)
         self.host = os.environ.get("A2F_HOST", "0.0.0.0").strip() or "0.0.0.0"  # noqa: S104 - a container
         self.fps = env_int("A2F_FPS", 30, 1, MAX_FPS)
         self.data = Path(os.environ.get("A2F_DATA", "/data"))

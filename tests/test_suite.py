@@ -236,7 +236,7 @@ def test_the_editor_health_is_a_service_health_and_keeps_its_own_fields(tmp_path
 def test_compose_labels_the_server_and_the_audio2face_server() -> None:
     """Both are suite peers: each /health is a ServiceHealth (a2f's: tests/test_a2f_health.py)."""
     services = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]
-    for name, port in (("mask", "8109"), ("a2f", "8110")):
+    for name, port in (("mask", "8109"), ("a2f", "8112")):
         assert services[name]["labels"] == {
             "argus.peer": name,
             "argus.service": "argus-mask",
