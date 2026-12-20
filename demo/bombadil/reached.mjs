@@ -13,12 +13,16 @@ const seen = Object.fromEntries(Object.keys(wanted).map((name) => [name, 0]));
 let states = 0;
 for (const line of readFileSync(process.argv[2], 'utf8').split('\n')) {
   if (!line.trim()) continue;
-  const page = JSON.parse(line).snapshots?.map((s) => s.value).find((v) => v && typeof v === 'object' && 'playPressed' in v);
+  const page = JSON.parse(line).metadata?.snapshots?.map((s) => s.value).find((v) => v && typeof v === 'object' && 'playPressed' in v);
   if (!page) continue;
   states += 1;
   for (const [name, is] of Object.entries(wanted)) if (is(page)) seen[name] += 1;
 }
 console.log(`${states} states:`, Object.entries(seen).map(([name, n]) => `${name} ${n}`).join(', '));
+if (!states) {
+  console.error('No state in the trace holds the page that spec.ts extracts: has the format of `bombadil trace --json` changed?');
+  process.exit(1);
+}
 const missed = Object.keys(seen).filter((name) => !seen[name]);
 if (missed.length) {
   console.error(`The walk never saw ${missed.join(', ')}, so spec.ts did not test it: give it longer (TIME_LIMIT), or change demoActions.`);
