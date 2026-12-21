@@ -122,30 +122,6 @@
   },
   {
    "rule": "inter-path-join",
-   "path": "bake/package.py",
-   "text": "(staged / name).write_bytes(data)",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "bake/package.py",
-   "text": "os.replace(part, face / name)",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "bake/package.py",
-   "text": "part = face / f\".{name}.part\"",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "bake/package.py",
-   "text": "staged = Path(staging) / manifest.id",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
    "path": "src/argus_mask/backgrounds.py",
    "text": "(built / name).write_bytes(data)",
    "count": 1
@@ -159,19 +135,7 @@
   {
    "rule": "inter-path-join",
    "path": "src/argus_mask/editor/app.py",
-   "text": "path = ed.recordings_dir / name",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/app.py",
    "text": "return manifest, builder.assets_dir / THUMBS_DIR / manifest.id / f\"{where}-{key}.jpg\"",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/builder.py",
-   "text": "extent = json.loads((work / f\"{name}.recipe.json\").read_text(encoding=\"utf-8\"))[\"extent_m\"]",
    "count": 1
   },
   {
@@ -183,25 +147,7 @@
   {
    "rule": "inter-path-join",
    "path": "src/argus_mask/editor/builder.py",
-   "text": "model = root / manifest.id / manifest.model.file",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/builder.py",
-   "text": "path = work / f\"{name}.glb\"",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/builder.py",
    "text": "target = self.preview_dir / preset.id",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/lam_build.py",
-   "text": "if (fit / file).is_file():",
    "count": 1
   },
   {
@@ -230,12 +176,6 @@
   },
   {
    "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/packs.py",
-   "text": "zip_path = downloads / f\"{pack_id}-{job.id}.zip\"",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
    "path": "src/argus_mask/editor/rest_fit.py",
    "text": "work = (self.store.root / \".work\" / f\"rest-{job.id}\").resolve()",
    "count": 1
@@ -256,24 +196,6 @@
    "rule": "inter-path-join",
    "path": "src/argus_mask/faces.py",
    "text": "companion = directory / name",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/faces.py",
-   "text": "if (self.store.root / name).is_dir():",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/faces.py",
-   "text": "if not is_face_id(name) or (self.store.root / name).is_dir():",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/faces.py",
-   "text": "if target in raw and not (self.store.root / target).is_dir():",
    "count": 1
   },
   {

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
+  assets root. The other joins the suite's `inter-path-join` rule named (a recording's name, a framing's model, a
+  saved face's model file, a pack's download, a bake's outputs, the shape fit's files) check the segment where it is
+  joined, and leave the baseline (51 hits to 38).
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed

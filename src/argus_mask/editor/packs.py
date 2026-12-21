@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 import structlog
-from argus_cortex.fs import PathRefused, safe_join
+from argus_cortex.fs import PathRefused, safe_join, safe_name
 
 from argus_mask.models import is_safe_name
 from argus_mask.web import http_opener, open_http
@@ -456,7 +456,7 @@ class Installs:
         def work() -> dict:
             downloads = data_dir / _STAGING
             downloads.mkdir(exist_ok=True)
-            zip_path = downloads / f"{pack_id}-{job.id}.zip"
+            zip_path = downloads / safe_name(f"{pack_id}-{job.id}.zip", label="download")
             try:
 
                 def progress(n: int) -> None:

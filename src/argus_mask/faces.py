@@ -38,6 +38,7 @@ from pydantic import ValidationError
 from argus_mask.arkit import ARKIT_52
 from argus_mask.consent import ConsentStore, ConsentUse, refusal
 from argus_mask.models import (
+    FACE_ID_PATTERN,
     MAX_BOUND_SPLATS,
     MODEL_SUFFIXES,
     RESERVED_FACE_IDS,
@@ -790,6 +791,7 @@ class FaceStore:
 # ── Aliases ───────────────────────────────────────────────────────────────────
 
 ALIASES_NAME = "aliases.json"
+_FACE_ID = re.compile(FACE_ID_PATTERN)
 
 
 class AliasError(ValueError):
@@ -834,13 +836,20 @@ class Aliases:
             self._cache = (key, entries)  # read after the stat: a newer write only makes the next call read again
         return dict(entries)
 
+    def _is_face_dir(self, name: str) -> bool:
+        """Whether *name* is a directory in the assets root. Only a face id is looked for: the file's names and
+        targets are whatever someone wrote there, and one that is a path is never joined to the root."""
+        if not is_safe_name(name, _FACE_ID):
+            return False
+        return (self.store.root / name).is_dir()
+
     def _problem(self, name: str, target: str, raw: dict[str, str]) -> str | None:
         if not is_face_id(name):
             return f"{name!r} is not a face id"
-        if (self.store.root / name).is_dir():
+        if self._is_face_dir(name):
             return f"{name!r} is a face: an alias may not hide it"
         # An entry named after a face directory is ignored, so it does not make its name an alias.
-        if target in raw and not (self.store.root / target).is_dir():
+        if target in raw and not self._is_face_dir(target):
             return f"{target!r} is itself an alias: point at a face"
         try:
             self.store.load(target)
@@ -860,7 +869,7 @@ class Aliases:
 
     def resolve(self, name: str) -> str:
         """The face a name stands for: a face's own id is itself, an alias its face; anything else as given."""
-        if not is_face_id(name) or (self.store.root / name).is_dir():
+        if not is_face_id(name) or self._is_face_dir(name):
             return name
         raw = self.raw()
         target = raw.get(name)
