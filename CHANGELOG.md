@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
 - The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
+- **The hosted demo serves `/favicon.ico`**, the Dragonhound icon, where browsers asking for it got a 404.
 - Deleting a voice on the Voices page asks the TTS service that holds the clone, whatever service the page names. A
   voice whose service is not an HTTP one is refused with a 409 and kept, not trashed.
 - `record` refuses a clip name that differs only in case from its own WAV, take or frames, which on a case-insensitive
