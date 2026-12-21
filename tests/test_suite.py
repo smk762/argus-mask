@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -293,10 +294,45 @@ def test_the_legacy_variable_check_sees_every_spelling(environment: dict | list,
     assert "ARGUS_GPU_COORDINATOR" not in _env_file_names("# ARGUS_GPU_COORDINATOR=1 is gone\n")
 
 
+def _skips_yaml(source: str) -> bool:
+    """Whether *source* calls ``importorskip`` for ``yaml`` (positionally or by keyword)."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+        if name != "importorskip":
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "yaml":
+            return True
+        if any(
+            kw.arg in {"modname", "name"} and isinstance(kw.value, ast.Constant) and kw.value.value == "yaml"
+            for kw in node.keywords
+        ):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ('pytest.importorskip("yaml")', True),
+        ("pytest.importorskip(modname='yaml')", True),
+        ('importorskip(name="yaml")', True),
+        ('pytest.importorskip("numpy")', False),
+        ('# pytest.importorskip("yaml")', False),
+    ],
+)
+def test_yaml_skip_guard_catches_positional_and_keyword_forms(code: str, expected: bool) -> None:
+    assert _skips_yaml(code) is expected
+
+
 def test_no_test_skips_for_want_of_yaml() -> None:
     """PyYAML comes with argus-cortex[yaml], which mask requires: a test that skips without it (the compose
     contract checks, say) would report green while checking nothing, so none may."""
-    needle = re.compile("importorskip" + r"""\(\s*["']yaml["']""")  # split, so this file does not match it
     tests = REPO.joinpath("tests")
-    skipping = [str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if needle.search(p.read_text())]
+    skipping = [
+        str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if _skips_yaml(p.read_text(encoding="utf-8"))
+    ]
     assert skipping == [], f"import yaml instead in {skipping}"

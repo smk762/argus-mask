@@ -112,6 +112,19 @@ def test_a_copy_of_the_whole_dist_directory_is_flagged() -> None:
     assert _copies_more_than_the_wheel("COPY --from=build /dist /dist")
 
 
+def _copies_context(stage: str) -> bool:
+    """Whether *stage* runs a literal ``COPY . .`` instruction (not a comment, ``COPY . ./sub``, or ``COPY . ./.``)."""
+    return bool(re.search(r"(?im)^[ \t]*COPY[ \t]+\.[ \t]+\.[ \t]*$", stage))
+
+
+def test_context_copy_check_matches_only_the_instruction() -> None:
+    assert _copies_context("WORKDIR /src\nCOPY . .\n")
+    assert _copies_context("  copy\t.\t.\n")
+    assert not _copies_context("# COPY . .\n")
+    assert not _copies_context("COPY . ./subdir\n")
+    assert not _copies_context("COPY . ./.\n")
+
+
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     """hatch-vcs needs .git to build, so it is in the context: only the build stage may copy the context in."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
@@ -132,7 +145,7 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     assert binds and all(b.get("from") == "build" and b.get("source") == "/dist" for b in binds), binds
     build = [st for st in stages if _BUILD_STAGE.match(st)]
     assert len(build) == 1 and build[0] is not runtime, "no single stage named build"
-    assert "COPY . ." in build[0]
+    assert _copies_context(build[0])
 
 
 def test_every_image_the_release_builds_from_is_pinned_by_digest() -> None:

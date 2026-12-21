@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -324,9 +325,43 @@ async def test_a_portrait_becomes_a_head_in_the_record(rig: Rig) -> None:
     assert not (rig.store.root / ".work" / job.id).exists()  # its scratch is gone
 
 
+def _readme_third_party_parts(readme: str) -> list[str]:
+    """Every third-party part listed as used or replaced-by in lam/README.md's table."""
+    parts: list[str] = []
+    for line in readme.splitlines():
+        if not line.startswith("|") or line.startswith(("|---", "| Part ")):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        part, _, here = cells[0], cells[1], cells[2]
+        if here.startswith("used"):
+            name = re.sub(r"\s*\([^)]*\)", "", part).strip()
+            parts.append(name)
+        elif here.startswith("**replaced** by "):
+            replacement = here.removeprefix("**replaced** by ").split(" (", 1)[0].strip()
+            if replacement.startswith("`") or replacement in {"a flat grey", "placeholders"}:
+                continue
+            parts.append(replacement)
+    return parts
+
+
+def test_readme_third_party_parts_parser_sees_added_used_rows() -> None:
+    sample = (
+        "| Part | Licence | Here |\n"
+        "|---|---|---|\n"
+        "| Some New Tracker (v1) | MIT | used as is |\n"
+        "| Old Thing | research | **replaced** by `ours.py` (MIT) |\n"
+        "| Other Thing | research | **replaced** by New Segmenter (Apache-2.0) |\n"
+    )
+    assert _readme_third_party_parts(sample) == ["Some New Tracker", "New Segmenter"]
+
+
 async def test_every_part_a_head_depends_on_is_listed_with_its_licence(rig: Rig) -> None:
     rig.candidate()
     _, found = await build(rig)
+    names = [t.name for t in found.tools]
+    assert len(names) == len(set(names)), f"duplicate tool names: {names}"
     tools = {t.name: t for t in found.tools}
     assert tools["FLAME 2023 Open"].sha256 == sha256_file(rig.settings.flame_open)
     assert tools["FLAME 2023 Open"].license == "CC BY 4.0"
@@ -336,10 +371,12 @@ async def test_every_part_a_head_depends_on_is_listed_with_its_licence(rig: Rig)
     assert len(tools["argus-mask lam/ pipeline"].sha256) == 64
     unlicensed = [t.name for t in found.tools if not t.license and not t.name.startswith("image ")]
     assert unlicensed == []
-    # lam/README.md's table is where these come from: every part it lists as used is one of them.
+    # lam/README.md's table is where these come from: every third-party part it lists as used is one of them.
     readme = (Path(__file__).resolve().parent.parent / "lam" / "README.md").read_text(encoding="utf-8")
-    for part in ("LAM weights", "VHAP tracker", "VGGHeads", "MediaPipe Face Landmarker", "BiRefNet-portrait"):
-        assert part in readme and any(part in name for name in tools), part
+    expected = _readme_third_party_parts(readme)
+    assert expected, "parsed no parts from lam/README.md's table"
+    for part in expected:
+        assert any(part in name for name in tools), f"{part!r} from lam/README.md missing from {sorted(tools)}"
 
 
 async def test_the_shape_fit_is_asked_for_by_the_request_alone(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
