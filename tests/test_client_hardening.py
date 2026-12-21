@@ -220,7 +220,9 @@ def test_an_error_reply_is_read_no_further_than_its_detail_needs() -> None:
 
     def serve(conn: socket.socket) -> None:
         conn.recv(65536)
-        conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1000000000\r\n\r\n" + b"x" * 600)
+        conn.sendall(
+            b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1000000000\r\n\r\n" + b"x" * 500 + b"y" * 100
+        )
         release.wait(5)
 
     with one_shot_server(serve) as (port, _):
@@ -230,7 +232,7 @@ def test_an_error_reply_is_read_no_further_than_its_detail_needs() -> None:
         finally:
             release.set()
     assert refused.value.status == 500
-    assert str(refused.value).endswith("x" * 500)
+    assert str(refused.value) == f"the TTS service answered 500: {'x' * 500}"
 
 
 def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed() -> None:
@@ -490,10 +492,13 @@ def test_the_clone_routes_carry_the_clone_token_and_nothing_else_does(monkeypatc
         _clone_and_delete(url)
         client.tts_health(f"{url}/synthesise/stream")
         client.tts_voices(f"{url}/synthesise/stream")
-    sent = {path: headers.get("Authorization") for path, headers in seen}
-    assert sent.pop("/clone-voice") == sent.pop("/clones/v") == f"Bearer {CLONE_TOKEN}"
-    assert sent
-    assert set(sent.values()) == {None}, sent
+    clone_paths = {"/clone-voice", "/clones/v"}
+    clone_reqs = [(path, headers.get("Authorization")) for path, headers in seen if path in clone_paths]
+    other_reqs = [(path, headers.get("Authorization")) for path, headers in seen if path not in clone_paths]
+    assert {path for path, _ in clone_reqs} == clone_paths
+    assert all(auth == f"Bearer {CLONE_TOKEN}" for _, auth in clone_reqs), clone_reqs
+    assert other_reqs
+    assert all(auth is None for _, auth in other_reqs), other_reqs
 
 
 def test_no_clone_token_means_no_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -676,14 +681,18 @@ def test_clones_still_loading_have_their_own_wait_after_speakers_used_theirs(mon
     )
     monkeypatch.setattr(client, "VOICES_LOADING_WAIT_S", 3.0)
     busy = {"/speakers": 3, "/clones": 1}
+    calls: list[str] = []
 
     def get(url: str, **_: object):  # noqa: ANN202
         path = "/" + url.rsplit("/", 1)[1]
+        calls.append(path)
         if busy[path]:
             busy[path] -= 1
             raise urllib.error.HTTPError(url, 503, "loading", None, None)
-        body = {"speakers": [{"id": "Ana"}]} if path == "/speakers" else {"clones": []}
+        body = {"speakers": [{"id": "Ana"}]} if path == "/speakers" else {"clones": [{"companion_id": "Sam"}]}
         return io.BytesIO(json.dumps(body).encode())
 
     monkeypatch.setattr(client, "open_http", get)
-    assert [v["name"] for v in client._http_voices("http://tts.test/synthesise") or []] == ["speaker:Ana"]
+    assert [v["name"] for v in client._http_voices("http://tts.test/synthesise") or []] == ["speaker:Ana", "clone:Sam"]
+    assert busy == {"/speakers": 0, "/clones": 0}
+    assert calls.count("/clones") == 2

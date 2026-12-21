@@ -125,9 +125,12 @@ def _limited(grant: object) -> bool:
 def _token_is_limited(flow: dict) -> bool:
     """The workflow's token is scoped, at the top or in every job. A workflow with no jobs is not a pass."""
     jobs = list((flow.get("jobs") or {}).values())
-    if "permissions" in flow:
-        return _limited(flow["permissions"])
-    return bool(jobs) and all(isinstance(j, dict) and _limited(j.get("permissions")) for j in jobs)
+    if not jobs:
+        return False
+    if "permissions" in flow and not _limited(flow["permissions"]):
+        return False
+    top = flow.get("permissions")
+    return all(isinstance(j, dict) and _limited(j.get("permissions", top)) for j in jobs)
 
 
 def test_a_yaml_workflow_without_permissions_is_caught() -> None:
@@ -141,6 +144,9 @@ def test_a_yaml_workflow_without_permissions_is_caught() -> None:
     [
         {"permissions": "write-all", "jobs": {"b": {}}},
         {"permissions": None, "jobs": {"b": {}}},
+        {"permissions": {"contents": "read"}, "jobs": {"b": {"permissions": "write-all"}}},
+        {"permissions": {"contents": "read"}, "jobs": {"b": {"permissions": None}}},
+        {"permissions": {"contents": "read"}, "jobs": {}},
         {"jobs": {"b": {"permissions": "write-all"}}},
         {"jobs": {"b": {"permissions": {"contents": "read"}}, "c": {}}},
         {"jobs": {}},

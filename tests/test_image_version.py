@@ -51,15 +51,62 @@ def test_dockerfile_builds_the_wheel_with_the_version_arg() -> None:
     assert not any(re.match(r"\s*ENV\s.*SETUPTOOLS_SCM_PRETEND_VERSION", line) for line in lines)
 
 
+def _is_push_step(step: dict) -> bool:
+    """Whether *step* runs ``docker push`` (ignoring comments and quoted mentions such as ``echo``)."""
+    for raw in str(step.get("run", "")).splitlines():
+        line = re.sub(r"#.*$", "", raw).strip()
+        if re.search(r"(?:^|[;&|]\s*|\bdo\s+)docker\s+push\b", line):
+            return True
+    return False
+
+
+def _version_check_gates_push(steps: list[dict], build_index: int) -> None:
+    check = next(i for i, s in enumerate(steps) if s.get("id") == "version-check")
+    check_step = steps[check]
+    assert "/health" in check_step["run"] and "WANT" in check_step["env"]
+    assert not check_step.get("continue-on-error"), "version-check must not ignore failures"
+    pushes = [i for i, s in enumerate(steps) if _is_push_step(s)]
+    assert pushes, "no docker push step found"
+    for push in pushes:
+        assert build_index < check < push, f"push step {push} does not follow build ({build_index}) and check ({check})"
+        cond = str(steps[push].get("if", "")).strip()
+        if cond:
+            assert "always()" not in cond and "failure()" not in cond, f"push step bypasses check: {cond}"
+            assert "success()" in cond, f"push step condition must require success(): {cond}"
+
+
 def test_release_checks_the_image_version_before_pushing() -> None:
     steps = _image_steps()
     build = steps.index(_build_step())
     assert not _build_step()["with"].get("push"), "the build must not push before the version check"
     assert _build_step()["with"].get("load") is True
-    check = next(i for i, s in enumerate(steps) if s.get("id") == "version-check")
-    assert "/health" in steps[check]["run"] and "WANT" in steps[check]["env"]
-    push = next(i for i, s in enumerate(steps) if "docker push" in str(s.get("run", "")))
-    assert build < check < push
+    _version_check_gates_push(steps, build)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [
+            {"name": "build"},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}, "continue-on-error": True},
+            {"run": 'docker push "$TAG"'},
+        ],
+        [
+            {"name": "build"},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}},
+            {"if": "always()", "run": 'docker push "$TAG"'},
+        ],
+        [
+            {"name": "build"},
+            {"run": 'echo "docker push happens later"'},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}},
+        ],
+    ],
+    ids=["continue-on-error", "if-always", "echo-not-push"],
+)
+def test_version_check_gate_rejects_bypassed_or_spoofed_push(steps: list[dict]) -> None:
+    with pytest.raises(AssertionError):
+        _version_check_gates_push(steps, 0)
 
 
 def _ignored(path: str, patterns: list[str]) -> bool:
