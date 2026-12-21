@@ -28,4 +28,15 @@ def render_editor_api() -> str:
             blender_user=root / "blender", recordings_dir=root / "recordings", voices_dir=root / "voices"
         )
         document = create_editor_app(settings, editor).openapi()
-    return json.dumps(document, indent=2, sort_keys=True) + "\n"
+    return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
+
+
+def _same_everywhere(node: object) -> object:
+    """Drop what only some FastAPI versions write, so CI (the newest) and a locked install render the same bytes:
+    an upload is ``contentMediaType`` on all of them, and ``format: binary`` as well on some."""
+    if isinstance(node, list):
+        return [_same_everywhere(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    upload = "contentMediaType" in node and node.get("format") == "binary"
+    return {key: _same_everywhere(value) for key, value in node.items() if not (upload and key == "format")}
