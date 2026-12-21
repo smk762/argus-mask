@@ -47,6 +47,15 @@ The container needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datac
 
 `A2F_TOKEN` is the access control on `WS /drive`: a client that does not send it is refused with 401 before it reaches the GPU, and while the server has none set it refuses every stream with 503. There is no opt-out, because a container that listens on `0.0.0.0` cannot tell who reaches it. There is no authentication on `/health` (model, version, usage), which stays open for argus-iris. Where the port is published still matters, and the image cannot enforce that: `A2F_HOST` is `0.0.0.0` inside the container and the `-p` flag decides the rest, so `-p 8112:8112` puts the GPU on every network the host is on. Publish it on `127.0.0.1` (as above, and compose's default), or on an address only the broker's host can reach, or firewall it to that host. The token crosses the network in the clear unless something in front adds TLS. Sockets opened by a web page (anything carrying an `Origin` header) are refused, so a site cannot drive the GPU through a visitor's browser; that guards against browser hijacking only, and any other client simply sends no `Origin`.
 
+### From another machine
+
+The server speaks plain `http://` and `ws://`: it has no TLS of its own, so on a network the token can be read by anything on the path, and whoever reads it can drive the GPU. Mask's `a2f` driver therefore does not send `ARGUS_MASK_A2F_TOKEN` to a plain `http://` address other than this machine's own (`localhost`, `127.0.0.1`, `::1`): it stops and says why. To drive the GPU from another host, use one of these:
+
+- **TLS in front.** Keep the container published on `127.0.0.1`, and on the same host run a reverse proxy that holds the certificate and forwards to it, WebSocket upgrade included. With Caddy that is `a2f.example.net { reverse_proxy 127.0.0.1:8112 }`. Then give mask `ARGUS_MASK_A2F_URL=https://a2f.example.net`: the driver opens `wss://` and the token is encrypted on the way.
+- **A link that is already encrypted.** Over WireGuard or Tailscale, publish the port on that interface's address only (`-p <its address>:8112:8112`) and set `ARGUS_MASK_A2F_INSECURE_TOKEN=1` on mask, which says the network between the two is trusted. An SSH tunnel to the loopback port needs no switch: mask then talks to its own `127.0.0.1`.
+
+Do not set `ARGUS_MASK_A2F_INSECURE_TOKEN` for a plain LAN or the internet. A token that has crossed one in the clear may have been read: set a new `A2F_TOKEN`, restart the server, and give mask the new one.
+
 ## Protocol
 
 `GET /health` always answers 200 while the server is up. The body is argus-cortex's `ServiceHealth`, the suite's one health shape, with the server's own fields beside it:

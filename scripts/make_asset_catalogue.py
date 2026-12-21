@@ -98,6 +98,8 @@ _OPENER = _https_opener(_CheckedRedirects())
 def fetch(url: str, tries: int = 4) -> bytes:
     """A page, retried with a backoff: the site resets the odd connection."""
     _http_only(url)
+    if tries < 1:
+        raise ValueError(f"tries is {tries}: give 1 or more, the number of times to ask for {url}")
     for attempt in range(tries):
         time.sleep(PAUSE_S)  # one page at a time, politely
         # nosemgrep: urllib-scheme-allowlist - _http_only allows https to ALLOWED only; _OPENER opens nothing else
@@ -119,7 +121,8 @@ def head_size(url: str) -> int | None:
     try:
         with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
             size = reply.headers.get("Content-Length")
-            return int(size) if size and size.isdigit() else None
+            # ASCII digits only: str.isdigit also passes "²", which int() refuses
+            return int(size) if size and re.fullmatch(r"[0-9]+", size) else None
     except (urllib.error.URLError, OSError):
         return None
 
