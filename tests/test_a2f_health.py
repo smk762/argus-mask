@@ -222,3 +222,37 @@ def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
     with pytest.raises(ValueError, match="not https on huggingface.co"):
         server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None, (1, "0" * 64))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secret"]
+
+
+def test_prepare_passes_timeout_to_trtexec_and_cleans_up_on_timeout(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    import json  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    import pytest  # noqa: PLC0415
+
+    cfg = server.Config()
+    cfg.data = tmp_path
+    cfg.trtexec = "trtexec"
+    model_dir = cfg.data / "models" / f"{cfg.repo.split('/')[-1]}@{cfg.revision[:12]}"
+    model_dir.mkdir(parents=True)
+    for name in server.MODEL_FILES:
+        (model_dir / name).write_bytes(b"{}" if name.endswith(".json") else b"data")
+    (model_dir / "trt_info.json").write_text(json.dumps({"defaults": {}, "trt_build_param": {"base": ["--fp16"]}}))
+    monkeypatch.setattr(server, "_gpu_name", lambda: "gpu0")
+    seen: list[dict] = []
+
+    def timed_out(cmd, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        seen.append(kwargs)
+        for arg in cmd:
+            if arg.startswith("--saveEngine="):
+                from pathlib import Path  # noqa: PLC0415
+
+                Path(arg.split("=", 1)[1]).write_bytes(b"partial")
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+
+    monkeypatch.setattr(server.subprocess, "run", timed_out)
+    with pytest.raises(RuntimeError, match="timed out"):
+        server.prepare(cfg, lambda _phase: None)
+    assert len(seen) == 1
+    assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0
+    assert list(model_dir.glob("*.part")) == []

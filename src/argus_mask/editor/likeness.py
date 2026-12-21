@@ -105,12 +105,15 @@ class LikenessJobs:
             return f"docker not found: {s.docker!r}"
         return None
 
+    def _dinov2_ready(self) -> bool:
+        return self.settings.dinov2 is not None and (self.settings.dinov2 / "model.safetensors").is_file()
+
     def state(self) -> dict:
         reason = self.check()
         return {
             "ready": reason is None,
             "reason": reason,
-            "dinov2": self.settings.dinov2 is not None,
+            "dinov2": self._dinov2_ready(),
             "jobs": [j.public() for j in self.jobs.values() if j.live],
         }
 
@@ -242,7 +245,8 @@ class LikenessJobs:
             Tool(name="MediaPipe Face Landmarker", license="Apache-2.0"),
             Tool(name=f"image {s.image}"),
         ]
-        if s.dinov2 is not None and (s.dinov2 / "model.safetensors").is_file():
+        if self._dinov2_ready():
+            assert s.dinov2 is not None  # noqa: S101
             tools.append(
                 Tool(
                     name="DINOv2-base (facebook/dinov2-base)",
@@ -285,7 +289,8 @@ class LikenessJobs:
             "--out",
             "/work/likeness.json",
         ]
-        if s.dinov2 is not None and (s.dinov2 / "model.safetensors").is_file():
+        if self._dinov2_ready():
+            assert s.dinov2 is not None  # noqa: S101
             argv.extend(["-v", f"{s.dinov2.resolve()}:/dinov2:ro"])
             cmd.extend(["--dinov2", "/dinov2"])
         argv.append(s.image)
@@ -390,7 +395,7 @@ class LikenessJobs:
                     scores[str(name)] = float(value)
             if "identity" in scores:
                 checks.append(Check(name="identity", verdict="passed", measure={"identity": scores["identity"]}))
-            elif self.settings.dinov2 is None:
+            elif not self._dinov2_ready():
                 # Optional: no checkpoint configured. Do not leave an advisory that blocks the pick.
                 run["identity"] = "skipped: no DINOv2 checkpoint (set ARGUS_MASK_DINOV2)"
             else:

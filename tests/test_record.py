@@ -595,3 +595,32 @@ def test_a_plate_list_with_names_that_are_not_text_refuses_with_a_reason(monkeyp
 
     monkeypatch.setattr(record, "open_http", lambda url, timeout: contextlib.nullcontext(io.BytesIO(listing)))
     assert why in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "expect_none"),
+    [
+        (404, b'{"detail": "no face \'alice\'"}', True),
+        (404, b'{"detail": "Not Found"}', False),
+        (500, b"boom", False),
+    ],
+    ids=["404-no-such-face", "404-generic", "500"],
+)
+def test_video_refusal_closes_http_error_body_on_all_error_branches(
+    monkeypatch, code: int, body: bytes, expect_none: bool
+) -> None:
+    import io  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+
+    fp = io.BytesIO(body)
+    held: list[urllib.error.HTTPError] = []
+
+    def fail(url: str, timeout: float):  # noqa: ANN202
+        exc = urllib.error.HTTPError(url, code, "err", None, fp)
+        held.append(exc)  # keep a ref so CPython's exc-clearing does not mask a missing close()
+        raise exc
+
+    monkeypatch.setattr(record, "open_http", fail)
+    result = record.video_refusal("http://127.0.0.1:9", "alice")
+    assert (result is None) is expect_none
+    assert fp.closed, f"HTTPError response body leaked on HTTP {code}"

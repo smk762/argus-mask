@@ -236,6 +236,7 @@ def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
                     "--no-rest",  # a clip carries its rest set (clip.json); no server reads this folder
                 ],
                 check=True,
+                timeout=300,
             )
         for extra in [*target.glob("*.glb"), *target.glob("*.zip")]:
             if extra.name not in {f["file"] for f in files}:

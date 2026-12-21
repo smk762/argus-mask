@@ -492,7 +492,7 @@ $('push').addEventListener('submit', (e) => {
   const file = $('file').files[0];
   if (!file) return;
   const rec = recording();
-  const also = rec ? `&record=1&record_size=${rec.size}&record_quality=${rec.quality}` : '';
+  const also = rec ? `&record=1&record_size=${encodeURIComponent(rec.size)}&record_quality=${encodeURIComponent(rec.quality)}` : '';
   start(() => json(`/broadcast/push?face=${encodeURIComponent(face)}&seed=${Number($('push-seed').value) || 0}&name=${encodeURIComponent(file.name)}${also}`,
     { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: file }));
 });

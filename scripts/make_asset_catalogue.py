@@ -107,6 +107,10 @@ def fetch(url: str, tries: int = 4) -> bytes:
         try:
             with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
                 return reply.read()
+        except urllib.error.HTTPError as exc:
+            if 400 <= exc.code < 500 or attempt == tries - 1:
+                raise
+            time.sleep(2**attempt)
         except (urllib.error.URLError, OSError):
             if attempt == tries - 1:
                 raise

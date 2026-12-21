@@ -410,3 +410,39 @@ def test_make_clips_encode_passes_a_subprocess_timeout(tmp_path: Path, monkeypat
     assert make_clips.made_by() == "v0.0.0-0-gdeadbeef"
     assert len(seen) == 2
     assert all(isinstance(k.get("timeout"), (int, float)) and k["timeout"] > 0 for k in seen), seen
+
+
+def test_docs_page_git_calls_pass_a_subprocess_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _build().docs_page
+    seen: list[dict] = []
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0, stdout=b"ok" if "cat-file" in args[0] else "ok\n", stderr=b"")
+
+    monkeypatch.setattr(docs.subprocess, "run", fake_run)
+    assert docs.git("rev-parse", "HEAD") == "ok"
+    assert docs.committed("abc", "README.md") == b"ok"
+    assert len(seen) == 2
+    assert all(isinstance(k.get("timeout"), (int, float)) and k["timeout"] > 0 for k in seen), seen
+
+
+def test_demo_build_faces_for_passes_a_subprocess_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    build = _build()
+    seen: list[dict] = []
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    manifest = {"model": {"file": "head.glb", "sha256": "0" * 64}}
+    (locks / "f.lock.json").write_text(json.dumps({"manifest": manifest}), encoding="utf-8")
+    out = tmp_path / "out"
+    (out / "faces" / "f").mkdir(parents=True)
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0)
+
+    monkeypatch.setattr(build, "LOCKS", locks)
+    monkeypatch.setattr(build.subprocess, "run", fake_run)
+    build.faces_for([{"face": "f", "framing": "head"}], out, None)
+    assert len(seen) == 1
+    assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0, seen

@@ -345,3 +345,18 @@ async def test_a_stop_while_the_result_is_written_reports_what_was_stored(rig: R
     await asyncio.sleep(0)
     found = rig.store.load("guide").get("likeness", "c1")
     assert found is not None and (job.state, job.status) == ("done", "passed")
+
+
+def test_state_reports_dinov2_false_when_checkpoint_file_missing(rig: Rig, tmp_path: Path) -> None:
+    dinov2_dir = tmp_path / "missing-dinov2"
+    dinov2_dir.mkdir()
+    settings = LikenessSettings(
+        script=rig.settings.script,
+        image=rig.settings.image,
+        docker=rig.settings.docker,
+        dinov2=dinov2_dir,
+    )
+    jobs = LikenessJobs(rig.store, settings)
+    assert jobs.state()["dinov2"] is False
+    (dinov2_dir / "model.safetensors").write_bytes(b"weights")
+    assert jobs.state()["dinov2"] is True

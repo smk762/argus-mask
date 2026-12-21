@@ -386,12 +386,17 @@ def prepare(config: Config, phase) -> Path:  # noqa: ANN001
         log(label)
         started = time.monotonic()
         with log_path.open("w") as out:
-            result = subprocess.run(  # noqa: S603
-                [config.trtexec, f"--onnx={model_dir / 'network.onnx'}", f"--saveEngine={part}", "--device=0", *args],
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
+            try:
+                result = subprocess.run(  # noqa: S603
+                    [config.trtexec, f"--onnx={model_dir / 'network.onnx'}", f"--saveEngine={part}", "--device=0", *args],
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                    timeout=900,
+                )
+            except subprocess.TimeoutExpired as exc:
+                part.unlink(missing_ok=True)
+                raise RuntimeError(f"trtexec timed out after 900 s (full log: {log_path})") from exc
         if result.returncode != 0 or not part.is_file():
             part.unlink(missing_ok=True)
             lines = log_path.read_text(errors="replace").splitlines()

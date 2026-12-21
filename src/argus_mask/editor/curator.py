@@ -104,11 +104,14 @@ class CuratorClient:
             years = face.get("age_estimate_years")
             if not isinstance(years, (int, float)):
                 continue
-            bbox = face.get("bbox") or [0, 0, 0, 0]
-            try:
-                x, y, w, h = (float(bbox[i]) for i in range(4))
-                area = abs(w * h)
-            except (TypeError, ValueError, IndexError):
+            bbox = face.get("bbox")
+            if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
+                try:
+                    x, y, w, h = (float(bbox[i]) for i in range(4))
+                    area = abs(w * h)
+                except (TypeError, ValueError):
+                    area = 0.0
+            else:
                 area = 0.0
             if area >= best_area:
                 best_area = area

@@ -197,3 +197,33 @@ async def test_the_age_is_of_the_bytes_that_were_checked(tmp_path: Path, monkeyp
     await asyncio.wait({job.task}, timeout=10)
     assert job.state == "done"
     assert seen == {"portrait": _png((210, 180, 160)), "head": _png((190, 170, 150))}
+
+
+def test_curator_age_handles_dict_bbox_without_keyerror() -> None:
+    """A dict bbox in curator's /faces reply must fall back to zero area instead of raising KeyError."""
+    import json  # noqa: PLC0415
+
+    from argus_mask.editor.curator import CuratorClient  # noqa: PLC0415
+
+    payload = json.dumps(
+        {
+            "source": "mivolo",
+            "faces": [
+                {"age_estimate_years": 25.0, "bbox": {"x": 0, "y": 0, "w": 10, "h": 10}},
+                {"age_estimate_years": 31.0, "bbox": [0, 0, 50, 50]},
+            ],
+        }
+    ).encode()
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def read(self) -> bytes:
+            return payload
+
+    reading = CuratorClient("http://curator.test", opener=lambda req, timeout: Reply()).age(b"\x89PNG")
+    assert reading.years == 31.0 and reading.faces == 2

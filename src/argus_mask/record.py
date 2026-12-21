@@ -327,14 +327,17 @@ def video_refusal(base: str, face_id: str) -> str | None:
     try:
         reply = open_http(url, timeout=5)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404 and _no_such_face(exc, face_id):
-            return None  # no such face: capture says so in its own words
-        if exc.code == 404:  # a proxy, a wrong path, or a server without the check: not an answer about the face
-            return (
-                f"{face_id} may not be recorded: {url} has no consent check (HTTP 404): give the address of an "
-                "argus-mask server new enough to check consent"
-            )
-        return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
+        try:
+            if exc.code == 404 and _no_such_face(exc, face_id):
+                return None  # no such face: capture says so in its own words
+            if exc.code == 404:  # a proxy, a wrong path, or a server without the check: not an answer about the face
+                return (
+                    f"{face_id} may not be recorded: {url} has no consent check (HTTP 404): give the address of an "
+                    "argus-mask server new enough to check consent"
+                )
+            return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
+        finally:
+            exc.close()
     except http.client.HTTPException as exc:  # something answered, but not in HTTP: not "unreachable"
         return f"{face_id} may not be recorded: the server's consent answer was not HTTP ({exc!r}): check the address"
     except (urllib.error.URLError, OSError) as exc:
