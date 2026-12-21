@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Deleting a voice no longer trashes its record on a 404 alone.** A TTS service also answers 404 for an id it could
+  not match, and the record is the only way from the editor (a consent revocation included) to the clone. The record
+  goes once the service's own list shows the clone is not there; otherwise the delete is refused (502) and says what
+  to check. The same holds for the clone removed when a revocation lands while a voice is being made.
+- `consent revoke` reports a face whose folder would not move to the trash as a removal that failed, by its id
+  (`Withdrawal.faces_failed`), where it was listed with folders that could not be read.
 - **Two stars set at once are both kept**, and a `favourites.json` that cannot be read is no longer written over
   with a list of one: the star is refused (500) with what to do, and the file stays as it was.
 - A guided step cut short between holding a file and swapping it leaves no `.was` file behind after the next read.

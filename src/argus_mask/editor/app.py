@@ -1701,16 +1701,20 @@ def create_editor_app(
                 companion = made.get("companion_id") if isinstance(made, dict) else None
                 clone_id = service_voice_id({"id": req.id, "service": {"companion_id": companion}})
                 leftover: BaseException | None = None
+                unconfirmed: str | None = None
                 try:
                     await asyncio.to_thread(client.delete_voice, tts, clone_id)
                 except client.ServiceRefused as exc:
-                    if exc.status != 404:  # already gone: nothing left on the service
-                        leftover = exc
+                    leftover = exc
+                    if exc.status == 404:  # made a moment ago: gone only if the service's own list says so
+                        unconfirmed = await clone_not_gone(tts, clone_id)
+                        leftover = exc if unconfirmed else None
                 except client.ClientError as exc:
                     leftover = exc
                 detail = f"this voice may not be made: {why}"
                 if leftover is not None:
-                    detail += f"; the clone {clone_id!r} is still on the service ({leftover}): delete it there"
+                    detail += f"; the clone {clone_id!r} may still be on the service ({unconfirmed or leftover}): "
+                    detail += "delete it there"
                 raise HTTPException(403, detail) from leftover
         record = {
             "id": req.id,
@@ -1748,6 +1752,21 @@ def create_editor_app(
             await unmake_voice(tts, record, exc)
         log.info("voice_made", voice=req.id, source=source["kind"], delivery=req.delivery)
         return record
+
+    async def clone_not_gone(tts: str, clone: str) -> str | None:
+        """After a service answered 404 to deleting *clone*: None once its own list shows the clone is not there,
+        else why that cannot be said. The 404 alone is no proof: it is also the answer for an id the service could
+        not match or remove (Miso answers 404 for both), and for a service with no delete route."""
+        base = client.http_base(tts)
+        try:
+            listed = await asyncio.to_thread(client.clone_listed, tts, clone)
+        except client.ClientError as exc:
+            return f"{base} answered 404 to the delete, and could not then be asked for its clones ({exc})"
+        if listed is None:
+            return f"{base} answered 404 to the delete and gives no list of its clones to check {clone!r} against"
+        if listed:
+            return f"{base} answered 404 to the delete but still lists {clone!r}"
+        return None
 
     async def unmake_voice(tts: str, record: dict, failed: Exception) -> NoReturn:
         """Delete a clone whose record could not be written from its service, and answer with what is left to do."""
@@ -1798,7 +1817,8 @@ def create_editor_app(
         if record is None:
             raise HTTPException(404, "only a voice made on this page (one with a record here) can be deleted here")
         # The clone is on the service the voice was made on, whatever the caller names: the record is trashed only
-        # once that service has said it is gone, or when there is no service to ask.
+        # once that service has said it is gone, or when there is no service to ask. The record is the only way from
+        # here to the clone (a consent revocation finds it by the record), so a 404 alone does not trash it.
         made_on = record.get("tts")
         tts = f"{made_on}/synthesise" if isinstance(made_on, str) and made_on else chosen_tts(request, tts_url)
         removed = False
@@ -1807,8 +1827,17 @@ def create_editor_app(
                 await asyncio.to_thread(client.delete_voice, tts, service_voice_id(record))
                 removed = True
             except client.ServiceRefused as exc:
-                if exc.status != 404:  # gone already, from the service that had it: the record still goes
+                if exc.status != 404:
                     raise HTTPException(502, str(exc)) from exc
+                clone = service_voice_id(record)
+                if (why := await clone_not_gone(tts, clone)) is not None:
+                    raise HTTPException(
+                        502,
+                        f"{why}, so the voice is kept: check on that service whether the clone {clone!r} is there, "
+                        f"delete it there if it is, then delete the voice here again; if the service cannot say, "
+                        f"remove {ed.voices_dir / voice_id} by hand once the clone is gone",
+                    ) from exc
+                # gone already, by the list of the service that had it: the record goes
             except client.ClientError as exc:
                 raise HTTPException(502, str(exc)) from exc
         elif tts.strip():

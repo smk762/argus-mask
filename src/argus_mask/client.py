@@ -660,6 +660,20 @@ def delete_voice(tts_url: str, voice_id: str) -> dict:
     return _clone_call("DELETE", url, None, {}, VOICES_TIMEOUT_S, base)
 
 
+def clone_listed(tts_url: str, voice_id: str) -> bool | None:
+    """Whether an HTTP TTS service's own list (``GET …/clones``) holds the stored voice *voice_id*. None when it
+    gives no such list (not the ``/synthesise`` contract, no ``/clones``, or an answer that is not one): then nothing
+    can be told, and that is not "gone". :class:`ClientError` while the service is still loading."""
+    base = http_base(tts_url)
+    if base is None:
+        return None
+    answer = _get_json(base, "/clones", time.monotonic() + VOICES_LOADING_WAIT_S)
+    clones = answer.get("clones") if answer is not None else None
+    if not isinstance(clones, list):
+        return None
+    return any(isinstance(c, dict) and c.get("companion_id") == voice_id for c in clones)
+
+
 def _http_voices(tts_url: str) -> list[dict] | None:
     """Voices from an HTTP service with the ``/synthesise`` contract (Miso, agent-composer's TTS servers).
 
