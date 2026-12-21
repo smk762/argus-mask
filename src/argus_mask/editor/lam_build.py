@@ -45,6 +45,7 @@ from typing import Any
 import structlog
 from argus_cortex.fs import PathRefused, safe_join
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
+from argus_cortex.hashing import sha256_hex
 
 from argus_mask.config import LamSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
@@ -113,7 +114,7 @@ def _tree_sha256(directory: Path) -> str:
 
 
 def _sha256(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return sha256_hex(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
