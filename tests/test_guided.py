@@ -88,21 +88,29 @@ def test_what_a_build_keeps_is_on_disk_before_it_is_renamed_into_place(tmp_path:
     synced before it is renamed, and its folder after."""
     import argus_mask.editor.guided as guided
 
-    synced: list[tuple[int, int]] = []
+    synced: set[tuple[int, int]] = set()
     events: list[str] = []
     real_fsync, real_replace = os.fsync, os.replace
 
     def fsync(fd: int) -> None:
         st = os.fstat(fd)
-        synced.append((st.st_dev, st.st_ino))
+        synced.add((st.st_dev, st.st_ino))
         events.append("sync-dir" if stat.S_ISDIR(st.st_mode) else "sync")
         real_fsync(fd)
 
     def replace(src, dst) -> None:  # noqa: ANN001
         st = os.stat(src)
-        assert (st.st_dev, st.st_ino) in synced, f"{dst} renamed into place before its data was synced"
+        key = (st.st_dev, st.st_ino)
+        assert key in synced, f"{dst} renamed into place before its data was synced"
+        dst_key = None
+        if Path(dst).exists():
+            dst_st = os.stat(dst)
+            dst_key = (dst_st.st_dev, dst_st.st_ino)
         events.append("replace")
         real_replace(src, dst)
+        synced.discard(key)
+        if dst_key is not None:
+            synced.discard(dst_key)
 
     monkeypatch.setattr(guided.os, "fsync", fsync)
     monkeypatch.setattr(guided.os, "replace", replace)

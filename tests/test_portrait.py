@@ -277,8 +277,8 @@ def fake_curator_http(reasons: dict[str, str]) -> Iterator[str]:
     @app.post("/upload")
     async def upload(files: list[UploadFile] = File(...), folder: str = Form(...)) -> dict:
         for item in files:
-            name = (item.filename or "x.png").rsplit(".", 1)[0]
-            state["images"][name] = await item.read()
+            filename = item.filename or "x.png"
+            state["images"][filename] = await item.read()
         state["folder"] = folder
         return {"folder": folder, "count": len(files)}
 
@@ -289,14 +289,16 @@ def fake_curator_http(reasons: dict[str, str]) -> Iterator[str]:
     @app.post("/scan/{scan_id}/select")
     def select(scan_id: str, body: dict) -> dict:
         rows = []
-        for i, name in enumerate(state["images"]):
+        for i, filename in enumerate(state["images"]):
+            stem = filename.rsplit(".", 1)[0]
+            keep_reason = reasons.get(filename, reasons.get(stem, ""))
             rows.append(
                 {
-                    "rel_path": f"{state.get('folder', '')}/{name}.png",
+                    "rel_path": f"{state.get('folder', '')}/{filename}",
                     # Where the curator holds it, on its own disk: mask never opens it.
-                    "abs_path": f"/data/curator/{state.get('folder', '')}/{name}.png",
-                    "keep_reason": reasons.get(name, ""),
-                    "rank": i + 1 if not reasons.get(name) else None,
+                    "abs_path": f"/data/curator/{state.get('folder', '')}/{filename}",
+                    "keep_reason": keep_reason,
+                    "rank": i + 1 if not keep_reason else None,
                 }
             )
         return {
