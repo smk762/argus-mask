@@ -1980,12 +1980,10 @@ def create_editor_app(
     @app.get("/recordings/{name}")
     def recording(name: str) -> FileResponse:
         """One recorded file: a plain name in the recordings directory, nothing else."""
+        if not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX):  # before the name is joined to anything
+            raise HTTPException(404, "no such recording")
         path = ed.recordings_dir / name
-        if (
-            not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX)
-            or not path.is_file()
-            or path.resolve().parent != ed.recordings_dir.resolve()
-        ):
+        if not path.is_file() or path.resolve().parent != ed.recordings_dir.resolve():
             raise HTTPException(404, "no such recording")
         return FileResponse(path, filename=name)
 

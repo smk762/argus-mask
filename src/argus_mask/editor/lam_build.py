@@ -67,6 +67,8 @@ CLEANER_IMAGE = "alpine:3.21"  # as make_heads.sh: scratch the host user cannot 
 # What a head's likeness is scored on (lam/likeness.py, #169), left by make_head.py beside the head: the portrait as
 # LAM was given it (the tracker's crop, matted on white) and the head as the portrait's own camera sees it.
 PICTURES = (("portrait-crop", "portrait.png"), ("render", "render.png"))
+# What the shape fit leaves beside them, when it ran (lam/fit_shape.py): kept with the head if there.
+FIT_FILES = (("shape-fit", "fit.json"), ("shape-fit-start", "start.png"), ("shape-fit-best", "best.png"))
 PNG = b"\x89PNG\r\n\x1a\n"
 PICTURE_MAX_BYTES = 16 << 20
 
@@ -579,7 +581,7 @@ class LamBuilds:
             files[name] = (path, f"likeness/{file}")
         checks.append(Check(name="pictures", verdict="passed"))
         fit = work / f"out-{HEAD}" / "fit"
-        for name, file in (("shape-fit", "fit.json"), ("shape-fit-start", "start.png"), ("shape-fit-best", "best.png")):
+        for name, file in FIT_FILES:
             if (fit / file).is_file():
                 files[name] = (fit / file, f"fit/{file}")
         if fitted := re.search(r"^FIT (\{.*\})\s*$", text, re.M):
