@@ -739,11 +739,17 @@ def consent_revoke(
     )
     for folder, why in done.unreadable.items():
         typer.echo(f"{folder}: {why}: whether it was made under this release is unknown", err=True)
+    for face_id, why in done.faces_failed.items():
+        typer.echo(f"face {face_id}: {why}", err=True)
     if done.voices_failed:
         for voice_id, why in done.voices_failed.items():
             typer.echo(f"voice {voice_id}: {why}", err=True)
         raise _fail(
             "some voices are still on their TTS service (refused here, being revoked): the editor retries them while it runs, or run this again"
+        )
+    if done.faces_failed:
+        raise _fail(
+            "some faces made under this release are still in the assets folder (refused here, being revoked): remove the folders named above, then run this again"
         )
     if done.unreadable:
         raise _fail(

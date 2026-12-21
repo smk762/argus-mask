@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Deleting a voice no longer trashes its record on a 404 alone.** A TTS service also answers 404 for an id it could
+  not match, and the record is the only way from the editor (a consent revocation included) to the clone. The record
+  goes once the service's own list shows the clone is not there; otherwise the delete is refused (502) and says what
+  to check. The same holds for the clone removed when a revocation lands while a voice is being made.
+- `consent revoke` reports a face whose folder would not move to the trash as a removal that failed, by its id
+  (`Withdrawal.faces_failed`), where it was listed with folders that could not be read.
+
 ## [0.7.0] - 2026-12-21
 
 ### Changed

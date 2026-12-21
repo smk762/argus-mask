@@ -390,6 +390,7 @@ class Withdrawal:
     voices_removed: list[str] = field(default_factory=list)
     voices_failed: dict[str, str] = field(default_factory=dict)  # voice id -> why it is still here
     faces_trashed: list[str] = field(default_factory=list)
+    faces_failed: dict[str, str] = field(default_factory=dict)  # face id -> why its folder is still here
     # A voice.json or manifest.json that could not be read: whether it was made under this release cannot be told,
     # so it is neither removed nor passed over in silence (folder -> why).
     unreadable: dict[str, str] = field(default_factory=dict)
@@ -616,7 +617,8 @@ def withdraw(
             try:
                 _trash(path.parent, assets / ".trash", stamp)
             except OSError as exc:
-                done.unreadable[str(path.parent)] = (
+                # A removal that failed, not a manifest that could not be read: this face is known to be revoked.
+                done.faces_failed[path.parent.name] = (
                     f"not moved to the trash ({exc}): it is revoked and refused; remove {path.parent}, "
                     "then run it again"
                 )
