@@ -81,7 +81,7 @@ def test_a_download_that_does_not_match_the_lock_leaves_nothing(tmp_path, publis
 
 
 def test_an_existing_different_model_is_kept_unless_forced(tmp_path, published) -> None:
-    locks, _ = published
+    locks, served = published
     mine = tmp_path / "assets" / "stock-test" / "head.glb"
     mine.parent.mkdir(parents=True)
     mine.write_bytes(make_glb(["jawOpen"]))
@@ -89,6 +89,8 @@ def test_an_existing_different_model_is_kept_unless_forced(tmp_path, published) 
         fetch_stock_head.fetch("stock-test", tmp_path / "assets", lock_dir=locks)
     assert mine.read_bytes() == make_glb(["jawOpen"])
     fetch_stock_head.fetch("stock-test", tmp_path / "assets", force=True, lock_dir=locks)
+    assert mine.read_bytes() != make_glb(["jawOpen"])
+    assert mine.read_bytes() == served["body"]
     FaceStore(tmp_path / "assets").load("stock-test")
 
 

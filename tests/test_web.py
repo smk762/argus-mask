@@ -123,6 +123,9 @@ def test_a_handler_given_replaces_the_default_it_subclasses(web) -> None:
 
 
 def test_proxies_from_the_environment_are_kept_for_http_only(web, monkeypatch) -> None:
+    for name in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.setenv("http_proxy", "http://proxy.test:3128")
     monkeypatch.setenv("ftp_proxy", "http://proxy.test:3128")
     (proxy,) = [h for h in web.http_opener().handlers if isinstance(h, urllib.request.ProxyHandler)]

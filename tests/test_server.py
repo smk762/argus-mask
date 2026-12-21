@@ -504,6 +504,7 @@ def test_a_viewer_saying_anything_else_is_ignored(client, message) -> None:
         viewer.send_text(json.dumps({"type": "status", "audio": True}))  # still heard after the bad one
         want = [{"display": "flat", "audio_ready": True, "kiosk": False, "sound": "local"}]
         assert _screens(client, want=want) == want
+        assert client.get("/health").json()["live"] == []
 
 
 async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_answer() -> None:

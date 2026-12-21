@@ -241,7 +241,10 @@ def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed()
     def serve(conn: socket.socket) -> None:
         request = b""
         while not request.endswith(b"}"):  # the headers and the JSON body, which may come apart
-            request += conn.recv(65536)
+            chunk = conn.recv(65536)
+            if not chunk:
+                return
+            request += chunk
         conn.sendall(
             b"HTTP/1.1 200 OK\r\nConnection: close\r\nX-Sample-Rate: 24000\r\nX-Audio-Format: mp3\r\n"
             b"Content-Length: 100\r\n\r\nab"

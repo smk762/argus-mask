@@ -50,7 +50,10 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     directory.mkdir()
     (directory / "head.glb").write_bytes(make_glb(["jawOpen"]))
     no_provenance = runner.invoke(app, ["inspect", str(directory / "head.glb"), "--write-manifest"])
-    assert no_provenance.exit_code == 1 and not (directory / "manifest.json").exists()
+    assert no_provenance.exit_code == 1
+    assert isinstance(no_provenance.exception, SystemExit)
+    assert "source" in no_provenance.output.lower()
+    assert not (directory / "manifest.json").exists()
     written = runner.invoke(
         app,
         [
