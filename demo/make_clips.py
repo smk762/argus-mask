@@ -82,6 +82,10 @@ async def speak(tts_url: str, voice: str, sentences: list[str]) -> tuple[np.ndar
     return np.concatenate(pieces), rate, captions
 
 
+GIT_TIMEOUT_S = 15
+ENCODE_TIMEOUT_S = 120
+
+
 def made_by() -> str:
     """The code that made the clips: git's description of the checkout (an editable install's version file can be
     stale), else the package's version. Long, so it always names the commit, and marked ``-dirty`` if the checkout
@@ -93,8 +97,9 @@ def made_by() -> str:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GIT_TIMEOUT_S,
         ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return __version__
 
 
@@ -133,6 +138,7 @@ def encode(wav: Path, out: Path) -> None:
             str(out),
         ],
         check=True,
+        timeout=ENCODE_TIMEOUT_S,
     )
 
 

@@ -514,9 +514,12 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 def _effective_port(parts: urllib.parse.SplitResult) -> int | None:
     """The port *parts* reaches (its scheme's default when none is written), or None when it is not a port."""
     try:
-        return parts.port or _DEFAULT_PORTS.get(parts.scheme)
+        port = parts.port
     except ValueError:
         return None
+    if port == 0:
+        return None
+    return port if port is not None else _DEFAULT_PORTS.get(parts.scheme)
 
 
 class _SameHostRedirects(urllib.request.HTTPRedirectHandler):

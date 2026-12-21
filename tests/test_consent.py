@@ -931,3 +931,43 @@ def test_the_consent_doc_names_the_use_each_voice_path_checks() -> None:
     say = next(use for where, use in rows.items() if "POST /speak" in where)
     assert say.startswith("`avatar`") and "Try" not in next(w for w in rows if "POST /speak" in w)
     assert next(use for where, use in rows.items() if "Try" in where) == "`speech`"
+
+
+def test_revoking_refuses_a_folder_containing_an_escaping_symlink(tmp_path: Path, monkeypatch) -> None:
+    """A symlink inside a revoked folder pointing outside it must be refused before copying into the bin."""
+    import errno
+
+    from argus_mask.consent import _copy_then_delete
+
+    secret = tmp_path / "outside-secret.txt"
+    secret.write_text("still here")
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    face_dir = make_face(tmp_path, "agreed", provenance=CONSENTED)
+    link = face_dir / "leak.txt"
+    link.symlink_to(secret)
+    write_consent(tmp_path)
+    _cross_device(monkeypatch)
+
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.faces_trashed == []
+    assert str(face_dir) in done.unreadable
+    assert secret.read_text() == "still here"
+    assert link.is_symlink()
+    assert not (tmp_path / ".trash").exists() or list((tmp_path / ".trash").iterdir()) == []
+
+    # Direct _copy_then_delete caller is protected too and cleans up the reserved target directory.
+    to = tmp_path / "reserved"
+    to.mkdir()
+    with pytest.raises(OSError) as exc_info:
+        _copy_then_delete(face_dir, to)
+    assert exc_info.value.errno == errno.ELOOP
+    assert not to.exists()

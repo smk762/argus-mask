@@ -391,3 +391,22 @@ def test_a_name_from_a_committed_file_cannot_lead_the_build_out_of_its_folder(
         with pytest.raises(SystemExit, match="leads out"):
             build.faces_for([{"face": "f", "framing": "head"}], out, tmp_path / "assets")
         assert not (out / "faces" / "secret.glb").exists()
+
+
+def test_make_clips_encode_passes_a_subprocess_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stalled ffmpeg or git child must not hang demo/make_clips.py forever."""
+    spec = importlib.util.spec_from_file_location("demo_make_clips", DEMO / "make_clips.py")
+    make_clips = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_clips)
+    seen: list[dict] = []
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0, stdout="v0.0.0-0-gdeadbeef\n", stderr="")
+
+    monkeypatch.setattr(make_clips.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(make_clips.subprocess, "run", fake_run)
+    make_clips.encode(tmp_path / "in.wav", tmp_path / "out.m4a")
+    assert make_clips.made_by() == "v0.0.0-0-gdeadbeef"
+    assert len(seen) == 2
+    assert all(isinstance(k.get("timeout"), (int, float)) and k["timeout"] > 0 for k in seen), seen

@@ -1796,3 +1796,11 @@ def test_a_star_is_refused_while_the_stars_file_cannot_be_read(client, rig) -> N
     refused = client.put("/favourites/stock-01", json={"on": True})
     assert refused.status_code == 500 and "fix it, or remove it" in refused.json()["detail"]
     assert stars.read_text() == '["stock-02", "stock-03"'  # not replaced by a list of one
+
+
+def test_editor_env_example_defaults_to_loopback() -> None:
+    """The editor has no login and exposes DELETE routes, so the example binds loopback by default."""
+    repo = Path(__file__).resolve().parents[1]
+    text = (repo / "deploy" / "editor.env.example").read_text(encoding="utf-8")
+    args = next(line for line in text.splitlines() if line.startswith("EDITOR_ARGS="))
+    assert "--host 127.0.0.1" in args, args

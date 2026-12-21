@@ -396,11 +396,36 @@ class Withdrawal:
     unreadable: dict[str, str] = field(default_factory=dict)
 
 
+def _check_no_escaping_symlinks(folder: Path) -> None:
+    """Refuse a symlink inside *folder* whose target lies outside *folder*, so a bin copy cannot keep reaching
+    external data after ``rmtree(folder)``."""
+    root = folder.resolve()
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        parent = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            entry = parent / name
+            if not entry.is_symlink():
+                continue
+            raw = os.readlink(entry)
+            try:
+                target = entry.resolve()
+                inside = not os.path.isabs(raw) and target.is_relative_to(root)
+            except (OSError, RuntimeError):
+                inside = False
+            if not inside:
+                raise OSError(
+                    errno.ELOOP,
+                    f"{entry} is a link to {raw}, outside {folder}: a revocation moves the folder's own files. "
+                    "Replace the link with the file or folder it points at, then run the revocation again",
+                )
+
+
 def _copy_then_delete(folder: Path, to: Path) -> None:
     """Move *folder* onto the reserved, empty *to* across filesystems. A copy that fails leaves nothing in the bin
     (the folder is untouched); a delete that fails says the folder is only partly gone, and where the whole copy is,
     rather than passing for a revocation done."""
     try:
+        _check_no_escaping_symlinks(folder)
         shutil.copytree(folder, to, symlinks=True, dirs_exist_ok=True)
     except BaseException:
         shutil.rmtree(to, ignore_errors=True)
@@ -429,6 +454,7 @@ def _trash(folder: Path, bin_: Path, stamp: str) -> None:
             f"{folder} is a link to {os.readlink(folder)}, not a folder: a revocation moves the folder itself. Replace "
             "the link with the folder it points at, then run the revocation again",
         )
+    _check_no_escaping_symlinks(folder)
     bin_.mkdir(parents=True, exist_ok=True)
     for n in itertools.count(1):
         to = bin_ / (f"{folder.name}-{stamp}" if n == 1 else f"{folder.name}-{stamp}-{n}")
