@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 import numpy as np
+from argus_cortex.hashing import sha256_file
 from pydantic import ValidationError
 
 from argus_mask.arkit import ARKIT_52
@@ -600,14 +601,6 @@ SPLAT_MEDIA_TYPE = "application/octet-stream"  # an SPZ and a binding; neither h
 # the portrait was taken with: closer and wider, a head reads narrower, longer and older (#151). The viewer still takes
 # the old default (0.7 m, 50 degrees) in an older manifest as "not set".
 SPLAT_FRAMING = Framing(distance=1.6, height=1.65, fov=23.0)
-
-
-def sha256_file(path: str | Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def build_manifest(
