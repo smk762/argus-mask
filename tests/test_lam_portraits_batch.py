@@ -74,10 +74,18 @@ def test_a_record_id_stays_one_path_segment_on_darkroom(portraits, monkeypatch, 
         portraits.save("http://darkroom:8106", 1, PASSED, tmp_path)
 
 
-def test_a_failed_generation_request_is_a_skip_not_a_crash(portraits, monkeypatch) -> None:
+def test_a_failed_generation_request_is_a_skip_not_a_crash(portraits, monkeypatch, tmp_path, capsys) -> None:
     def refuse(url, timeout, **_):
         raise urllib.error.URLError("connection refused")
 
     monkeypatch.setattr(portraits, "open_http", refuse)
     with pytest.raises(portraits.DarkroomError, match="is darkroom up"):
         portraits.generate("http://darkroom:8106", "a prompt", 1, 64, 64, "default")
+    # And the batch that asked: each seed is reported as skipped and the run ends normally, with nothing written.
+    argv = ["portraits.py", "--subject", "an adult aged 30", "--seeds", "1,2", "--out", str(tmp_path / "out")]
+    monkeypatch.setattr(sys, "argv", argv)
+    portraits.main()
+    said = capsys.readouterr()
+    assert [line.split(":")[0:2] for line in said.err.splitlines()] == [["1", " skipped"], ["2", " skipped"]]
+    assert "is darkroom up" in said.err and said.out == ""
+    assert list((tmp_path / "out").iterdir()) == []

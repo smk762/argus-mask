@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -223,7 +224,8 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
                         out.write(block)
             except urllib.error.HTTPError as exc:
                 raise FetchError(f"{url}: HTTP {exc.code} {exc.reason}") from exc
-            except (urllib.error.URLError, OSError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                # HTTPException too: a body cut short is http.client.IncompleteRead, which is not an OSError
                 raise FetchError(f"{url}: {exc}") from exc
             out.flush()
             os.fsync(out.fileno())  # on disk before its name is: a crash must never leave the target name half empty

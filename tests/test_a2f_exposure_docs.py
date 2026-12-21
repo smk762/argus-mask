@@ -77,6 +77,19 @@ def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -
             assert not _oversells(sentence), f"{doc.relative_to(ROOT)}: {sentence.strip()}"
 
 
+def test_the_docs_say_how_to_reach_a2f_from_another_machine_without_a_token_in_the_clear() -> None:
+    """The server has no TLS, and the driver refuses to send the token in the clear off this machine: the docs name
+    TLS in front as the way, and the switch by the name the driver reads."""
+    driver = (ROOT / "src" / "argus_mask" / "drivers" / "a2f.py").read_text(encoding="utf-8")
+    switch = "ARGUS_MASK_A2F_INSECURE_TOKEN"
+    assert f'os.environ.get("{switch}") == "1"' in driver
+    readme = (ROOT / "a2f" / "README.md").read_text(encoding="utf-8")
+    remote = readme.split("### From another machine", 1)[1].split("\n## ", 1)[0]
+    assert "it has no TLS of its own" in remote and "reverse proxy" in remote and "https://" in remote
+    assert f"`{switch}=1`" in remote and f"Do not set `{switch}` for a plain LAN or the internet" in remote
+    assert f"| `{switch}` |" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
 def test_the_origin_check_refuses_a_browser_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
     """What the README says the Origin check does, the code does: a socket a page opens is refused, even with the
     token; a client that sends no Origin (any non-browser) passes it, and only the token is between it and the GPU."""

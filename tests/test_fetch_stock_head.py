@@ -447,3 +447,25 @@ def test_a_redirect_off_https_is_refused(tmp_path, monkeypatch, elsewhere: str) 
     with pytest.raises(fetch_stock_head.FetchError, match="https only"):
         fetch_stock_head.download("https://example.invalid/head.zip", 1, "0" * 64, tmp_path / "head.zip")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_download_cut_short_mid_body_is_a_fetch_error(tmp_path, monkeypatch) -> None:
+    """The connection dropping partway is http.client.IncompleteRead, not an OSError: still a FetchError, and no
+    file is left."""
+    import http.client  # noqa: PLC0415
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def read(self, n: int) -> bytes:
+            raise http.client.IncompleteRead(b"half", 4)
+
+    url = "https://github.com/smk762/argus-mask/releases/download/stock-heads/head.glb"
+    monkeypatch.setattr(fetch_stock_head._OPENER, "open", lambda requested, timeout: Reply())
+    with pytest.raises(fetch_stock_head.FetchError, match="IncompleteRead"):
+        fetch_stock_head.download(url, 8, "0" * 64, tmp_path / "head.glb")
+    assert list(tmp_path.iterdir()) == []
