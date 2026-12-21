@@ -1,0 +1,6100 @@
+{
+  "components": {
+    "schemas": {
+      "Accessory": {
+        "additionalProperties": false,
+        "description": "A small rigid piece the recipe makes and places on the dressed body (#61), riding on one bone: a ``badge`` on\nthe chest, collar ``pins`` beside the throat, an ``earpiece`` at the ear. Made from primitives (our own, CC0).",
+        "properties": {
+          "colour": {
+            "default": "#c9a227",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Colour",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "badge",
+              "pins",
+              "earpiece"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "side": {
+            "default": "left",
+            "enum": [
+              "left",
+              "right"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "Accessory",
+        "type": "object"
+      },
+      "AliasTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "face": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Face",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face"
+        ],
+        "title": "AliasTarget",
+        "type": "object"
+      },
+      "Assets": {
+        "additionalProperties": false,
+        "properties": {
+          "clothes": {
+            "items": {
+              "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Clothes",
+            "type": "array"
+          },
+          "eyebrows": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Eyebrows",
+            "type": "string"
+          },
+          "eyelashes": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Eyelashes",
+            "type": "string"
+          },
+          "eyes": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Eyes",
+            "type": "string"
+          },
+          "hair": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hair"
+          },
+          "skin": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Skin",
+            "type": "string"
+          },
+          "teeth": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Teeth",
+            "type": "string"
+          },
+          "tongue": {
+            "pattern": "^[a-z]+/[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_-]*\\.(mhmat|mhclo)$",
+            "title": "Tongue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skin",
+          "eyes",
+          "eyebrows",
+          "eyelashes",
+          "teeth",
+          "tongue",
+          "clothes"
+        ],
+        "title": "Assets",
+        "type": "object"
+      },
+      "Body_guided_source_upload_guided__build_id__candidates__candidate__source_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "license": {
+            "default": "",
+            "title": "License",
+            "type": "string"
+          },
+          "record_id": {
+            "default": "",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "release_sha256": {
+            "default": "",
+            "title": "Release Sha256",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "kind"
+        ],
+        "title": "Body_guided_source_upload_guided__build_id__candidates__candidate__source_upload_post",
+        "type": "object"
+      },
+      "BoundSplats": {
+        "additionalProperties": false,
+        "description": "Gaussian splats bound to the triangles of the mesh model they sit beside (#126 route A, ``bake/``).\n\n``file`` is the splats at the mesh's rest pose (SPZ, version 2 or 3). ``binding`` gives each splat, in the\nSPZ's order, the triangle it rides and where on it: little-endian uint32 triangle, float32 u, float32 v (12\nbytes a splat). Triangles are counted through ``parts``, the mesh nodes in file order, so the binding holds\nfor that one build of the mesh: ``mesh_sha256`` must be the model's own sha256. ``license`` is the splats',\n``inputs`` every input that went into them with its licence.",
+        "properties": {
+          "binding": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.bin$",
+            "title": "Binding",
+            "type": "string"
+          },
+          "binding_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Binding Sha256",
+            "type": "string"
+          },
+          "count": {
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "file": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.spz$",
+            "title": "File",
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Credit"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Inputs",
+            "type": "array"
+          },
+          "license": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "License",
+            "type": "string"
+          },
+          "mesh_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Mesh Sha256",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SplatPart"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "sha256",
+          "binding",
+          "binding_sha256",
+          "count",
+          "mesh_sha256",
+          "parts",
+          "license",
+          "inputs"
+        ],
+        "title": "BoundSplats",
+        "type": "object"
+      },
+      "Bust": {
+        "additionalProperties": false,
+        "properties": {
+          "half_width_m": {
+            "default": 0.23,
+            "maximum": 0.4,
+            "minimum": 0.1,
+            "title": "Half Width M",
+            "type": "number"
+          },
+          "height_m": {
+            "default": 0.4,
+            "maximum": 0.6,
+            "minimum": 0.2,
+            "title": "Height M",
+            "type": "number"
+          }
+        },
+        "title": "Bust",
+        "type": "object"
+      },
+      "Credit": {
+        "additionalProperties": false,
+        "description": "One input that went into a model, and its licence: a mesh, an environment map, a tool whose output it is.",
+        "properties": {
+          "license": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "license"
+        ],
+        "title": "Credit",
+        "type": "object"
+      },
+      "DarkroomDepth": {
+        "description": "The depth map darkroom derived from the plate's record (``POST /depth/{record_id}``).",
+        "properties": {
+          "model": {
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "model_license": {
+            "minLength": 1,
+            "title": "Model License",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          }
+        },
+        "required": [
+          "model",
+          "model_license",
+          "sha256"
+        ],
+        "title": "DarkroomDepth",
+        "type": "object"
+      },
+      "DarkroomRender": {
+        "description": "The argus-darkroom generation a plate came from: its record, and what was asked for.\n\nDarkroom keeps the full record (the guard's verdicts included); this is what a reader of the plate needs to\nfind it again and to judge it. ``plate.sha256`` is the record's image sha256: the plate is darkroom's bytes.",
+        "properties": {
+          "cfg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cfg"
+          },
+          "checkpoint": {
+            "minLength": 1,
+            "title": "Checkpoint",
+            "type": "string"
+          },
+          "darkroom_version": {
+            "default": "",
+            "title": "Darkroom Version",
+            "type": "string"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DarkroomDepth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcing_policy": {
+            "minLength": 1,
+            "title": "Enforcing Policy",
+            "type": "string"
+          },
+          "guidance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
+          "negative_prompt": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Negative Prompt",
+            "type": "string"
+          },
+          "outcome": {
+            "const": "passed",
+            "default": "passed",
+            "description": "only a released image becomes a plate",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "record_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Record Id",
+            "type": "string"
+          },
+          "sampler": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sampler"
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler"
+          },
+          "seed": {
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          },
+          "workflow": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow"
+          }
+        },
+        "required": [
+          "record_id",
+          "enforcing_policy",
+          "checkpoint",
+          "seed",
+          "prompt"
+        ],
+        "title": "DarkroomRender",
+        "type": "object"
+      },
+      "FaceManifest": {
+        "description": "``manifest.json`` in a face's directory.\n\n``model`` and ``framing`` are the face's head, which every screen can show. ``framings`` holds the same face at\nother framings (``waist``, ``full``), each a model of its own beside it; a screen asks for one with ``?framing=``.",
+        "properties": {
+          "blendshapes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blendshapes",
+            "type": "array"
+          },
+          "framing": {
+            "$ref": "#/components/schemas/Framing"
+          },
+          "framings": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FramedModel"
+            },
+            "propertyNames": {
+              "enum": [
+                "waist",
+                "full"
+              ]
+            },
+            "title": "Framings",
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Limits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mask_version": {
+            "default": "1.9",
+            "title": "Mask Version",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelFile"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "model",
+          "provenance"
+        ],
+        "title": "FaceManifest",
+        "type": "object"
+      },
+      "Favourite": {
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "Favourite",
+        "type": "object"
+      },
+      "FramedModel": {
+        "additionalProperties": false,
+        "description": "Another framing of the same face: its own model (a rigged ``.glb`` from the same preset) and camera.",
+        "properties": {
+          "framing": {
+            "$ref": "#/components/schemas/Framing"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelFile"
+          }
+        },
+        "required": [
+          "model",
+          "framing"
+        ],
+        "title": "FramedModel",
+        "type": "object"
+      },
+      "Framing": {
+        "description": "Where the viewer's camera sits for this head. Metres; the head's origin is the model's.",
+        "properties": {
+          "distance": {
+            "default": 0.6,
+            "exclusiveMinimum": 0.0,
+            "title": "Distance",
+            "type": "number"
+          },
+          "fov": {
+            "default": 30.0,
+            "exclusiveMaximum": 120.0,
+            "exclusiveMinimum": 1.0,
+            "title": "Fov",
+            "type": "number"
+          },
+          "height": {
+            "default": 0.0,
+            "title": "Height",
+            "type": "number"
+          }
+        },
+        "title": "Framing",
+        "type": "object"
+      },
+      "GarmentColour": {
+        "additionalProperties": false,
+        "description": "A garment's colourway (#61), baked into its colour texture at build time.\n\n``tint`` keeps the fabric's own shading and detail (one garment, a colour per division); ``solid`` paints it one\nflat colour, which also removes print the texture carries (a logo, an emblem), leaving the shading to the normal\nmap and the light.",
+        "properties": {
+          "colour": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Colour",
+            "type": "string"
+          },
+          "mode": {
+            "default": "tint",
+            "enum": [
+              "tint",
+              "solid"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "colour"
+        ],
+        "title": "GarmentColour",
+        "type": "object"
+      },
+      "Generator": {
+        "additionalProperties": false,
+        "description": "How a generated face was made: the model (and its sha256), the seed and the prompt.",
+        "properties": {
+          "model": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "model_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Sha256"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "Generator",
+        "type": "object"
+      },
+      "GuidedCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GuidedCreate",
+        "type": "object"
+      },
+      "GuidedLookAlike": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date",
+            "title": "At",
+            "type": "string"
+          },
+          "found": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Found",
+            "type": "string"
+          },
+          "how": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "How",
+            "type": "string"
+          },
+          "who": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "at",
+          "how",
+          "found"
+        ],
+        "title": "GuidedLookAlike",
+        "type": "object"
+      },
+      "GuidedOverrule": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Check",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "step": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "check",
+          "reason"
+        ],
+        "title": "GuidedOverrule",
+        "type": "object"
+      },
+      "GuidedPick": {
+        "additionalProperties": false,
+        "properties": {
+          "candidate": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Candidate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "title": "GuidedPick",
+        "type": "object"
+      },
+      "GuidedSave": {
+        "additionalProperties": false,
+        "properties": {
+          "lookalike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuidedLookAlike"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Notes",
+            "type": "string"
+          }
+        },
+        "title": "GuidedSave",
+        "type": "object"
+      },
+      "GuidedScene": {
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a scene's name (GET /scenes); null: a plain background",
+            "title": "Scene"
+          },
+          "shot": {
+            "anyOf": [
+              {
+                "enum": [
+                  "close",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a splat head's shot; null: the background's",
+            "title": "Shot"
+          }
+        },
+        "title": "GuidedScene",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HairColour": {
+        "additionalProperties": false,
+        "description": "A colour for the hair, baked into its texture by the recipe (``hair_colour.py``).\n\nTwo pigments, as in hair: ``eumelanin`` (brown to black) and ``pheomelanin`` (red to ginger), each 0 to\n1; neither gives near-white. An optional ``dye`` (``#rrggbb``) is mixed over that by ``dye_strength``.\n``parts`` says what takes the colour: the hair, and the brows and lashes if listed.",
+        "properties": {
+          "dye": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dye"
+          },
+          "dye_strength": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Dye Strength",
+            "type": "number"
+          },
+          "eumelanin": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Eumelanin",
+            "type": "number"
+          },
+          "parts": {
+            "items": {
+              "enum": [
+                "hair",
+                "eyebrows",
+                "eyelashes"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "pheomelanin": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pheomelanin",
+            "type": "number"
+          }
+        },
+        "title": "HairColour",
+        "type": "object"
+      },
+      "LamBuild": {
+        "additionalProperties": false,
+        "properties": {
+          "fit_shape": {
+            "default": false,
+            "title": "Fit Shape",
+            "type": "boolean"
+          }
+        },
+        "title": "LamBuild",
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "description": "How far a screen lets this head move, where the head itself gives out before the take does.\n\nA LAM splat head is made from one portrait: turned past what the portrait showed, the unseen side smears, and\nits mouth has no inside to show when the jaw opens wide. A screen eases the head turn towards these angles and\nnever passes them, and opens the jaw more slowly past ``jaw``. They shape what is drawn, never a take: the same\ntake plays in full on a head without them. Unset fields keep the screen's defaults for the model's format\n(``viewer/splat.js``); a mesh head has none.",
+        "properties": {
+          "jaw": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "jawOpen past which the jaw opens slowly; 1: no cap",
+            "title": "Jaw"
+          },
+          "pitch_down": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "degrees the head may tip forward",
+            "title": "Pitch Down"
+          },
+          "pitch_up": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "degrees the head may tip back",
+            "title": "Pitch Up"
+          },
+          "yaw": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "degrees, either way",
+            "title": "Yaw"
+          }
+        },
+        "title": "Limits",
+        "type": "object"
+      },
+      "LookAlike": {
+        "additionalProperties": false,
+        "description": "A look-alike check for a face shown publicly (#176): who looked, when, how, and what they found.\n\nCleared faces may be served without one; the hosted demo needs one (``demo_ready``). Until this field\nexisted the same facts lived in ``notes`` (splat-01 \u2026 splat-03). Kept in step with cortex's ``LookAlike``.\n\n``at`` is a UTC calendar day as ``YYYY-MM-DD`` (a string, not ``datetime.date``: this module is in the\ntake engine and must not import the clock).",
+        "properties": {
+          "at": {
+            "maxLength": 10,
+            "minLength": 10,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "At",
+            "type": "string"
+          },
+          "found": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Found",
+            "type": "string"
+          },
+          "how": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "How",
+            "type": "string"
+          },
+          "who": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "at",
+          "how",
+          "found"
+        ],
+        "title": "LookAlike",
+        "type": "object"
+      },
+      "ModelFile": {
+        "description": "A face's model, in its directory: its file name, sha256 and format.\n\n- ``gltf``: a glTF 2.0 binary (``.glb``), morph targets named for the ARKit shapes. The default, so a\n  manifest from before 1.2 reads as it did.\n- ``lam-splat``: a LAM Gaussian-splat head (``.zip``): one folder holding ``skin.glb`` (the FLAME mesh and\n  its ARKit shapes), ``offset.ply`` (the splats), ``animation.glb``, ``vertex_order.json`` and optionally\n  ``iris_occlusion.json``.\n\nA ``gltf`` model may carry ``splats`` (:class:`BoundSplats`): files beside it that a screen able to draw\nthem shows riding the mesh; one that is not shows the mesh.",
+        "properties": {
+          "file": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(glb|zip)$",
+            "title": "File",
+            "type": "string"
+          },
+          "format": {
+            "default": "gltf",
+            "description": "gltf: a .glb; lam-splat: a LAM Gaussian-splat head, a .zip",
+            "enum": [
+              "gltf",
+              "lam-splat"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "splats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundSplats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "file",
+          "sha256"
+        ],
+        "title": "ModelFile",
+        "type": "object"
+      },
+      "Mouth": {
+        "additionalProperties": false,
+        "properties": {
+          "cavity_shade": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cavity Shade"
+          },
+          "tongue_drop_mm": {
+            "default": 0.0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Tongue Drop Mm",
+            "type": "number"
+          },
+          "tongue_flatten": {
+            "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.2,
+            "title": "Tongue Flatten",
+            "type": "number"
+          },
+          "upper_teeth_drop_mm": {
+            "default": 0.0,
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Upper Teeth Drop Mm",
+            "type": "number"
+          }
+        },
+        "title": "Mouth",
+        "type": "object"
+      },
+      "Phenotype": {
+        "additionalProperties": false,
+        "description": "MakeHuman's macro settings, each 0 to 1.",
+        "properties": {
+          "age": {
+            "maximum": 1.0,
+            "minimum": 0.3542,
+            "title": "Age",
+            "type": "number"
+          },
+          "cupsize": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Cupsize",
+            "type": "number"
+          },
+          "firmness": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Firmness",
+            "type": "number"
+          },
+          "gender": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gender",
+            "type": "number"
+          },
+          "height": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Height",
+            "type": "number"
+          },
+          "muscle": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Muscle",
+            "type": "number"
+          },
+          "proportions": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Proportions",
+            "type": "number"
+          },
+          "race": {
+            "$ref": "#/components/schemas/Race"
+          },
+          "weight": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "gender",
+          "age",
+          "muscle",
+          "weight",
+          "proportions",
+          "height",
+          "cupsize",
+          "firmness",
+          "race"
+        ],
+        "title": "Phenotype",
+        "type": "object"
+      },
+      "PlateEffects": {
+        "additionalProperties": false,
+        "description": "How much each built-in effect moves the still, 0 (off) to 1. All are functions of the scene's time.\n\n- ``drift``: the camera drifts slowly across the plate; with a depth map, near things move more (parallax).\n- ``sway``: leaves and fronds move in a breeze, where ``sway_mask`` is light, or by depth without one.\n- ``dapple``: light through leaves drifts over the scene.\n- ``pulse``: lights breathe, where ``light_mask`` is light.\n- ``soft``: how far out of focus the plate is, so it sits behind the face.\n- ``exposure``: the plate's brightness, so it sits behind the face (below 1 darkens).",
+        "properties": {
+          "dapple": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Dapple",
+            "type": "number"
+          },
+          "drift": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Drift",
+            "type": "number"
+          },
+          "exposure": {
+            "default": 0.8,
+            "maximum": 2.0,
+            "minimum": 0.1,
+            "title": "Exposure",
+            "type": "number"
+          },
+          "pulse": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Pulse",
+            "type": "number"
+          },
+          "soft": {
+            "default": 0.4,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Soft",
+            "type": "number"
+          },
+          "sway": {
+            "default": 0.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Sway",
+            "type": "number"
+          }
+        },
+        "title": "PlateEffects",
+        "type": "object"
+      },
+      "PlateImage": {
+        "additionalProperties": false,
+        "description": "One image of a plate, in its directory: the file, its sha256, and its size in pixels.",
+        "properties": {
+          "file": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}\\.png$",
+            "title": "File",
+            "type": "string"
+          },
+          "height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "sha256",
+          "width",
+          "height"
+        ],
+        "title": "PlateImage",
+        "type": "object"
+      },
+      "PlateManifest": {
+        "description": "``background.json`` in a plate's directory: a still image, animated by the viewer's built-in effects.\n\nThe plate is the picture; ``depth`` (near is light) gives parallax and places the sway; ``sway_mask`` and\n``light_mask`` (light is on) say where leaves move and lights pulse. Every image is the plate's size.\nProvenance is required, as for a face: a plate without it is not shown, and only a cleared one may ship.",
+        "properties": {
+          "darkroom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DarkroomRender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effects": {
+            "$ref": "#/components/schemas/PlateEffects"
+          },
+          "kind": {
+            "const": "plate",
+            "default": "plate",
+            "title": "Kind",
+            "type": "string"
+          },
+          "light_mask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "mask_version": {
+            "default": "1.9",
+            "title": "Mask Version",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "plate": {
+            "$ref": "#/components/schemas/PlateImage"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/Provenance"
+          },
+          "sway_mask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlateImage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tint": {
+            "default": "#ffffff",
+            "description": "the scene's light, for the rim lights",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Tint",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "plate",
+          "provenance"
+        ],
+        "title": "PlateManifest",
+        "type": "object"
+      },
+      "PortraitRun": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "subset to check; default: every candidate with a source",
+            "title": "Candidates"
+          }
+        },
+        "title": "PortraitRun",
+        "type": "object"
+      },
+      "Preset": {
+        "additionalProperties": false,
+        "properties": {
+          "accessories": {
+            "items": {
+              "$ref": "#/components/schemas/Accessory"
+            },
+            "maxItems": 4,
+            "title": "Accessories",
+            "type": "array"
+          },
+          "assets": {
+            "$ref": "#/components/schemas/Assets"
+          },
+          "blend_parts": {
+            "items": {
+              "enum": [
+                "eyebrows",
+                "eyelashes"
+              ],
+              "type": "string"
+            },
+            "title": "Blend Parts",
+            "type": "array"
+          },
+          "bust": {
+            "$ref": "#/components/schemas/Bust"
+          },
+          "framings": {
+            "items": {
+              "enum": [
+                "waist",
+                "full"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Framings",
+            "type": "array"
+          },
+          "garment_colours": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GarmentColour"
+            },
+            "title": "Garment Colours",
+            "type": "object"
+          },
+          "hair_colour": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HairColour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_alpha_texture_px": {
+            "default": 1024,
+            "maximum": 2048.0,
+            "minimum": 256.0,
+            "title": "Max Alpha Texture Px",
+            "type": "integer"
+          },
+          "max_texture_px": {
+            "default": 2048,
+            "maximum": 2048.0,
+            "minimum": 256.0,
+            "title": "Max Texture Px",
+            "type": "integer"
+          },
+          "max_triangles": {
+            "default": 45000,
+            "maximum": 120000.0,
+            "minimum": 1000.0,
+            "title": "Max Triangles",
+            "type": "integer"
+          },
+          "mouth": {
+            "$ref": "#/components/schemas/Mouth"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "phenotype": {
+            "$ref": "#/components/schemas/Phenotype"
+          },
+          "shape_scale": {
+            "additionalProperties": {
+              "maximum": 3.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "eyeBlinkLeft",
+                "eyeLookDownLeft",
+                "eyeLookInLeft",
+                "eyeLookOutLeft",
+                "eyeLookUpLeft",
+                "eyeSquintLeft",
+                "eyeWideLeft",
+                "eyeBlinkRight",
+                "eyeLookDownRight",
+                "eyeLookInRight",
+                "eyeLookOutRight",
+                "eyeLookUpRight",
+                "eyeSquintRight",
+                "eyeWideRight",
+                "jawForward",
+                "jawLeft",
+                "jawRight",
+                "jawOpen",
+                "mouthClose",
+                "mouthFunnel",
+                "mouthPucker",
+                "mouthLeft",
+                "mouthRight",
+                "mouthSmileLeft",
+                "mouthSmileRight",
+                "mouthFrownLeft",
+                "mouthFrownRight",
+                "mouthDimpleLeft",
+                "mouthDimpleRight",
+                "mouthStretchLeft",
+                "mouthStretchRight",
+                "mouthRollLower",
+                "mouthRollUpper",
+                "mouthShrugLower",
+                "mouthShrugUpper",
+                "mouthPressLeft",
+                "mouthPressRight",
+                "mouthLowerDownLeft",
+                "mouthLowerDownRight",
+                "mouthUpperUpLeft",
+                "mouthUpperUpRight",
+                "browDownLeft",
+                "browDownRight",
+                "browInnerUp",
+                "browOuterUpLeft",
+                "browOuterUpRight",
+                "cheekPuff",
+                "cheekSquintLeft",
+                "cheekSquintRight",
+                "noseSneerLeft",
+                "noseSneerRight",
+                "tongueOut"
+              ]
+            },
+            "title": "Shape Scale",
+            "type": "object"
+          },
+          "targets": {
+            "additionalProperties": {
+              "maximum": 1.0,
+              "minimum": -1.0,
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "head-angle-in-out",
+                "head-scale-vert",
+                "head-trans-backward-forward",
+                "head-trans-down-up",
+                "head-fat",
+                "head-invertedtriangular",
+                "head-diamond",
+                "head-oval",
+                "head-rectangular",
+                "head-trans-in-out",
+                "head-back-scale-depth",
+                "head-round",
+                "head-age",
+                "head-scale-depth",
+                "head-scale-horiz",
+                "head-triangular",
+                "head-square",
+                "forehead-temple",
+                "forehead-trans-backward-forward",
+                "forehead-scale-vert",
+                "forehead-nubian",
+                "eyebrows-angle-down-up",
+                "eyebrows-trans-down-up",
+                "eyebrows-trans-backward-forward",
+                "eye-corner1-down-up",
+                "eye-height1",
+                "eye-scale",
+                "eye-push1-in-out",
+                "eye-eyefold-down-up",
+                "eye-height3",
+                "eye-height2",
+                "eye-bag",
+                "eye-push2-in-out",
+                "eye-trans-down-up",
+                "eye-bag-height",
+                "eye-epicanthus-in-out",
+                "eye-eyefold-angle-down-up",
+                "eye-bag-in-out",
+                "eye-corner2-down-up",
+                "eye-trans-in-out",
+                "eye-eyefold-concave-convex",
+                "ear-lobe",
+                "ear-shape-square-round",
+                "ear-trans-backward-forward",
+                "ear-rot-backward-forward",
+                "ear-trans-down-up",
+                "ear-scale-vert",
+                "ear-flap",
+                "ear-shape-pointed-triangle",
+                "ear-scale",
+                "ear-scale-depth",
+                "ear-wing",
+                "cheek-trans-down-up",
+                "cheek-volume",
+                "cheek-inner",
+                "cheek-bones",
+                "nose-nostrils-angle-down-up",
+                "nose-flaring",
+                "nose-curve-concave-convex",
+                "nose-scale-depth",
+                "nose-scale-vert",
+                "nose-point-width",
+                "nose-scale-horiz",
+                "nose-width1",
+                "nose-trans-backward-forward",
+                "nose-trans-down-up",
+                "nose-hump",
+                "nose-nostrils-width",
+                "nose-trans-in-out",
+                "nose-greek",
+                "nose-point-down-up",
+                "nose-width2",
+                "nose-width3",
+                "nose-septumangle",
+                "nose-base-down-up",
+                "nose-compression-compress-uncompress",
+                "nose-volume",
+                "mouth-lowerlip-height",
+                "mouth-scale-horiz",
+                "mouth-cupidsbow",
+                "mouth-laugh-lines-in-out",
+                "mouth-scale-depth",
+                "mouth-lowerlip-volume",
+                "mouth-angles-down-up",
+                "mouth-upperlip-ext-down-up",
+                "mouth-lowerlip-width",
+                "mouth-trans-backward-forward",
+                "mouth-upperlip-width",
+                "mouth-scale-vert",
+                "mouth-dimples-in-out",
+                "mouth-upperlip-height",
+                "mouth-upperlip-volume",
+                "mouth-cupidsbow-width",
+                "mouth-lowerlip-ext-down-up",
+                "mouth-upperlip-middle-down-up",
+                "mouth-trans-down-up",
+                "mouth-trans-in-out",
+                "mouth-lowerlip-middle-down-up",
+                "mouth-philtrum-volume",
+                "chin-jaw-drop",
+                "chin-height",
+                "chin-prominent",
+                "chin-bones",
+                "chin-width",
+                "chin-cleft",
+                "chin-triangle",
+                "chin-prognathism",
+                "measure-neck-circ",
+                "measure-neck-height",
+                "neck-scale-depth",
+                "neck-trans-backward-forward",
+                "neck-double",
+                "neck-trans-in-out",
+                "neck-back-scale-depth",
+                "neck-scale-horiz",
+                "neck-scale-vert",
+                "neck-trans-down-up"
+              ]
+            },
+            "title": "Targets",
+            "type": "object"
+          },
+          "texture_gain": {
+            "additionalProperties": {
+              "maximum": 3.0,
+              "minimum": 0.2,
+              "type": "number"
+            },
+            "propertyNames": {
+              "enum": [
+                "eyes",
+                "eyebrows",
+                "eyelashes",
+                "teeth",
+                "tongue",
+                "hair"
+              ]
+            },
+            "title": "Texture Gain",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "phenotype",
+          "assets"
+        ],
+        "title": "Preset",
+        "type": "object"
+      },
+      "Provenance": {
+        "additionalProperties": false,
+        "description": "Where a face came from. Required: a face without it is not served.\n\n- ``personal``: the user's own use, anything they may lawfully use privately. Needs only ``source``; not\n  cleared to show or share.\n- ``stock``: a published asset under its licence. ``synthetic``: generated, with no real person or\n  owned character going in.\n- ``consented``: a real person's likeness (or an owned character) under a signed release, bound by the\n  release's sha256 (never the document) and the subject as the release names them.\n- ``curated``: refused until 0.3 defines what a curated face must prove.\n\nA ``synthetic`` (or ``personal``) face may say how it was generated (``generator``). A ``consented`` face is\nserved only with a valid consent record for its release (:mod:`argus_mask.consent`), and carries the\ndisclosure label. A public look-alike check is ``lookalike`` (#176).\n\nUnknown fields are refused, so a misspelt field cannot be dropped in silence; ``licence`` is accepted for\n``license``, and the derived ``cleared``, ``disclosure`` and ``demo_ready`` a dumped record carries are\nrecomputed, never read.",
+        "properties": {
+          "cleared": {
+            "description": "Whether the face may be shown beyond the user's own screens: in a demo, a release, anything public.",
+            "readOnly": true,
+            "title": "Cleared",
+            "type": "boolean"
+          },
+          "demo_ready": {
+            "description": "Whether a cleared face may go in the hosted demo: needs a recorded look-alike check (#176).",
+            "readOnly": true,
+            "title": "Demo Ready",
+            "type": "boolean"
+          },
+          "disclosure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The label shown with the face: set for a real person's likeness, which is never shown unlabelled.",
+            "readOnly": true,
+            "title": "Disclosure"
+          },
+          "generator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Generator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "personal",
+              "stock",
+              "synthetic",
+              "consented",
+              "curated"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "license": {
+            "default": "",
+            "title": "License",
+            "type": "string"
+          },
+          "lookalike": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LookAlike"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "release_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Sha256"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "cleared",
+          "disclosure",
+          "demo_ready"
+        ],
+        "title": "Provenance",
+        "type": "object"
+      },
+      "Race": {
+        "additionalProperties": false,
+        "properties": {
+          "african": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "African",
+            "type": "number"
+          },
+          "asian": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Asian",
+            "type": "number"
+          },
+          "caucasian": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Caucasian",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asian",
+          "caucasian",
+          "african"
+        ],
+        "title": "Race",
+        "type": "object"
+      },
+      "Record": {
+        "additionalProperties": false,
+        "description": "Record the broadcast to an MP4, as `argus-mask record` does.",
+        "properties": {
+          "quality": {
+            "default": "high",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "size": {
+            "default": "1280x720",
+            "enum": [
+              "1920x1080",
+              "1280x720",
+              "854x480",
+              "1080x1920"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "title": "Record",
+        "type": "object"
+      },
+      "Rename": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "Rename",
+        "type": "object"
+      },
+      "RestChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a rest set's name; null: the default",
+            "title": "Set"
+          }
+        },
+        "title": "RestChoice",
+        "type": "object"
+      },
+      "RestDefine": {
+        "additionalProperties": false,
+        "properties": {
+          "life": {
+            "default": 1.0,
+            "title": "Life",
+            "type": "number"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "maxProperties": 52,
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "title": "RestDefine",
+        "type": "object"
+      },
+      "Say": {
+        "additionalProperties": false,
+        "description": "Everything `argus-mask say` takes, as the Broadcast page sends it.",
+        "properties": {
+          "context": {
+            "default": false,
+            "description": "each sentence sent with the one before it as context (experimental)",
+            "title": "Context",
+            "type": "boolean"
+          },
+          "face": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Face",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "-p key=value fields",
+            "title": "Params",
+            "type": "object"
+          },
+          "pause": {
+            "default": 300,
+            "description": "ms between sentences; 0 sends the text whole",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Pause",
+            "type": "integer"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Record"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "also record the broadcast to a file"
+          },
+          "seed": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "stream": {
+            "default": false,
+            "title": "Stream",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 5000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "tidy": {
+            "default": true,
+            "description": "numbers as words, short sentences joined, soft edges, even loudness",
+            "title": "Tidy",
+            "type": "boolean"
+          },
+          "tts_url": {
+            "default": "",
+            "description": "default: ARGUS_MASK_TTS_URL",
+            "maxLength": 500,
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "voice": {
+            "default": "",
+            "description": "default: ARGUS_MASK_TTS_VOICE",
+            "maxLength": 200,
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face",
+          "text"
+        ],
+        "title": "Say",
+        "type": "object"
+      },
+      "SceneChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "scene": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a scene's name (GET /scenes); null: a plain background",
+            "title": "Scene"
+          },
+          "shot": {
+            "anyOf": [
+              {
+                "enum": [
+                  "close",
+                  "wide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a splat head's shot; null: the background's",
+            "title": "Shot"
+          }
+        },
+        "title": "SceneChoice",
+        "type": "object"
+      },
+      "SceneInfo": {
+        "description": "A backdrop a screen can show (``GET /scenes``): a built-in scene, or a plate in the assets.",
+        "properties": {
+          "built_in": {
+            "title": "Built In",
+            "type": "boolean"
+          },
+          "cleared": {
+            "description": "whether it may be shown beyond the user's own screens",
+            "title": "Cleared",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "procedural",
+              "plate"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "kind",
+          "built_in",
+          "cleared"
+        ],
+        "title": "SceneInfo",
+        "type": "object"
+      },
+      "SourceGenerate": {
+        "additionalProperties": false,
+        "properties": {
+          "age": {
+            "maximum": 120.0,
+            "minimum": 18.0,
+            "title": "Age",
+            "type": "integer"
+          },
+          "clothes": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Clothes",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "eyes": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Eyes",
+            "type": "string"
+          },
+          "hair": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Hair",
+            "type": "string"
+          },
+          "seeds": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Seeds",
+            "type": "string"
+          },
+          "style": {
+            "default": "character",
+            "maxLength": 40,
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "required": [
+          "age",
+          "seeds"
+        ],
+        "title": "SourceGenerate",
+        "type": "object"
+      },
+      "SourcePick": {
+        "additionalProperties": false,
+        "properties": {
+          "record_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Record Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id"
+        ],
+        "title": "SourcePick",
+        "type": "object"
+      },
+      "SourceRestyle": {
+        "additionalProperties": false,
+        "properties": {
+          "denoise": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.05,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denoise"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "style": {
+            "default": "character",
+            "maxLength": 40,
+            "title": "Style",
+            "type": "string"
+          }
+        },
+        "title": "SourceRestyle",
+        "type": "object"
+      },
+      "SplatPart": {
+        "additionalProperties": false,
+        "description": "One mesh of the model, in the order the bake concatenated their vertices: what the binding indexes.",
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "triangles": {
+            "minimum": 1.0,
+            "title": "Triangles",
+            "type": "integer"
+          },
+          "vertices": {
+            "minimum": 1.0,
+            "title": "Vertices",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "vertices",
+          "triangles"
+        ],
+        "title": "SplatPart",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceClip": {
+        "additionalProperties": false,
+        "properties": {
+          "generated": {
+            "default": false,
+            "title": "Generated",
+            "type": "boolean"
+          },
+          "generator": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Generator",
+            "type": "string"
+          },
+          "name": {
+            "default": "clip.wav",
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha",
+            "type": "string"
+          },
+          "transcript": {
+            "maxLength": 3000,
+            "minLength": 1,
+            "title": "Transcript",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "transcript"
+        ],
+        "title": "VoiceClip",
+        "type": "object"
+      },
+      "VoiceCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceClip"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Clips",
+            "type": "array"
+          },
+          "delivery": {
+            "default": "neutral",
+            "enum": [
+              "neutral",
+              "warm",
+              "bright",
+              "calm",
+              "brisk",
+              "serious",
+              "playful",
+              "other"
+            ],
+            "title": "Delivery",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "additionalProperties": true,
+            "description": "kind (generated, own, consented, personal), and what made it, the release, or where from",
+            "title": "Source",
+            "type": "object"
+          },
+          "tts_url": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Tts Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "clips",
+          "source"
+        ],
+        "title": "VoiceCreate",
+        "type": "object"
+      },
+      "VoiceGenerate": {
+        "additionalProperties": false,
+        "description": "A synthetic candidate: the TTS service's own speaker, or a described voice, reading a script.",
+        "properties": {
+          "description": {
+            "default": "",
+            "description": "a described voice, on a service that designs them",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "instruction": {
+            "default": "",
+            "description": "how to say it, on a service that takes one",
+            "maxLength": 300,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "script": {
+            "maxLength": 1500,
+            "minLength": 20,
+            "title": "Script",
+            "type": "string"
+          },
+          "speaker": {
+            "default": "",
+            "description": "one of the service's own speakers (Miso: 0 or 1)",
+            "maxLength": 40,
+            "title": "Speaker",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "tts_url": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Tts Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "script"
+        ],
+        "title": "VoiceGenerate",
+        "type": "object"
+      },
+      "VoiceTry": {
+        "additionalProperties": false,
+        "properties": {
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 1.5,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "text": {
+            "maxLength": 600,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "tidy": {
+            "default": true,
+            "title": "Tidy",
+            "type": "boolean"
+          },
+          "tts_url": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "voice": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "voice",
+          "text"
+        ],
+        "title": "VoiceTry",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Argus Mask face editor",
+    "version": "1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/aliases": {
+      "get": {
+        "operationId": "alias_list_aliases_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Alias List Aliases Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Alias List"
+      }
+    },
+    "/aliases/{name}": {
+      "delete": {
+        "operationId": "alias_remove_aliases__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Alias Remove Aliases  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alias Remove"
+      },
+      "put": {
+        "description": "Make an alias, or point it at another face. Screens watching it load the new face on its next stream.",
+        "operationId": "alias_set_aliases__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AliasTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Alias Set Aliases  Name  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Alias Set"
+      }
+    },
+    "/backdrop.js": {
+      "get": {
+        "operationId": "backdrop_backdrop_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Backdrop"
+      }
+    },
+    "/broadcast/push": {
+      "post": {
+        "description": "An audio file (WAV) for a face, as `argus-mask push` plays one: the request's body is the file.",
+        "operationId": "broadcast_push_broadcast_push_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "face",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "title": "Face",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seed",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Seed",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "default": "audio.wav",
+              "maxLength": 200,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "also record the broadcast to a file",
+            "in": "query",
+            "name": "record",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "also record the broadcast to a file",
+              "title": "Record",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "record_size",
+            "required": false,
+            "schema": {
+              "default": "1280x720",
+              "enum": [
+                "1920x1080",
+                "1280x720",
+                "854x480",
+                "1080x1920"
+              ],
+              "title": "Record Size",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "record_quality",
+            "required": false,
+            "schema": {
+              "default": "high",
+              "enum": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "title": "Record Quality",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Broadcast Push Broadcast Push Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broadcast Push"
+      }
+    },
+    "/broadcast/say": {
+      "post": {
+        "operationId": "broadcast_say_broadcast_say_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Say"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Broadcast Say Broadcast Say Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broadcast Say"
+      }
+    },
+    "/broadcast/state": {
+      "get": {
+        "description": "The server's faces and who is watching them, the TTS defaults, and what is broadcasting from here.",
+        "operationId": "broadcast_state_broadcast_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Broadcast State Broadcast State Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Broadcast State"
+      }
+    },
+    "/broadcast/{job_id}": {
+      "get": {
+        "operationId": "broadcast_job_broadcast__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Broadcast Job Broadcast  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broadcast Job"
+      }
+    },
+    "/broadcast/{job_id}/stop": {
+      "post": {
+        "operationId": "broadcast_stop_broadcast__job_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Broadcast Stop Broadcast  Job Id  Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Broadcast Stop"
+      }
+    },
+    "/build": {
+      "post": {
+        "operationId": "build_build_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Build Build Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Build"
+      }
+    },
+    "/cache/{key}": {
+      "get": {
+        "operationId": "cache_manifest_cache__key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cache Manifest"
+      }
+    },
+    "/cache/{key}/model": {
+      "get": {
+        "operationId": "cache_model_cache__key__model_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cache Model"
+      }
+    },
+    "/export/{face_id}": {
+      "post": {
+        "operationId": "export_export__face_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Export Export  Face Id  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export"
+      }
+    },
+    "/expressions": {
+      "get": {
+        "operationId": "expression_list_expressions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expression List Expressions Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Expression List"
+      }
+    },
+    "/expressions/faces/{face_id}": {
+      "put": {
+        "description": "Which rest set a face shows. Screens pick it up when they next load the face.",
+        "operationId": "expression_choose_expressions_faces__face_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expression Choose Expressions Faces  Face Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Expression Choose"
+      }
+    },
+    "/expressions/sets/{name}": {
+      "delete": {
+        "operationId": "expression_remove_expressions_sets__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expression Remove Expressions Sets  Name  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Expression Remove"
+      },
+      "put": {
+        "operationId": "expression_define_expressions_sets__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestDefine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Expression Define Expressions Sets  Name  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Expression Define"
+      }
+    },
+    "/face/{face_id}": {
+      "get": {
+        "operationId": "face_face__face_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Face"
+      }
+    },
+    "/face/{face_id}/model": {
+      "get": {
+        "operationId": "face_model_face__face_id__model_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "framing",
+            "required": false,
+            "schema": {
+              "default": "head",
+              "pattern": "^(head|waist|full)$",
+              "title": "Framing",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Face Model"
+      }
+    },
+    "/face/{face_id}/model/{file}": {
+      "get": {
+        "operationId": "face_model_named_face__face_id__model__file__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Face Model Named"
+      }
+    },
+    "/favourites/{face_id}": {
+      "put": {
+        "operationId": "favourite_favourites__face_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Favourite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Favourite"
+      }
+    },
+    "/guided": {
+      "get": {
+        "operationId": "guided_builds_guided_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Builds Guided Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Guided Builds"
+      },
+      "post": {
+        "operationId": "guided_create_guided_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Create Guided Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Create"
+      }
+    },
+    "/guided/darkroom/records": {
+      "get": {
+        "operationId": "guided_darkroom_records_guided_darkroom_records_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Darkroom Records Guided Darkroom Records Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Darkroom Records"
+      }
+    },
+    "/guided/darkroom/records/{record_id}": {
+      "get": {
+        "operationId": "guided_darkroom_record_guided_darkroom_records__record_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Darkroom Record Guided Darkroom Records  Record Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Darkroom Record"
+      }
+    },
+    "/guided/{build_id}": {
+      "get": {
+        "operationId": "guided_build_guided__build_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Build Guided  Build Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Build"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/age": {
+      "post": {
+        "description": "Apparent age of the head against its portrait (#172).",
+        "operationId": "guided_age_guided__build_id__candidates__candidate__age_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Age Guided  Build Id  Candidates  Candidate  Age Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Age"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/build": {
+      "post": {
+        "description": "Build a candidate's head from the portrait its record keeps (#155). Answers at once, with the job.",
+        "operationId": "guided_lam_build_guided__build_id__candidates__candidate__build_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/LamBuild"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Lam Build Guided  Build Id  Candidates  Candidate  Build Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Lam Build"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/head.zip": {
+      "get": {
+        "description": "The built LAM head, for the guided page's Stage preview (#174).",
+        "operationId": "guided_head_zip_guided__build_id__candidates__candidate__head_zip_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Head Zip"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/likeness": {
+      "post": {
+        "description": "Score a candidate's head against its portrait (#169). Answers at once, with the job.",
+        "operationId": "guided_likeness_guided__build_id__candidates__candidate__likeness_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Likeness Guided  Build Id  Candidates  Candidate  Likeness Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Likeness"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/overrule": {
+      "post": {
+        "description": "Overrule an advisory on a candidate step (#166). Only advisories; reason required.",
+        "operationId": "guided_overrule_guided__build_id__candidates__candidate__overrule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedOverrule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Overrule Guided  Build Id  Candidates  Candidate  Overrule Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Overrule"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/rest": {
+      "post": {
+        "description": "Fit a candidate's rest set to its portrait (#169). Answers at once, with the job.",
+        "operationId": "guided_rest_guided__build_id__candidates__candidate__rest_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Rest Guided  Build Id  Candidates  Candidate  Rest Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Rest"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/source/pick": {
+      "post": {
+        "operationId": "guided_source_pick_guided__build_id__candidates__candidate__source_pick_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourcePick"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Source Pick Guided  Build Id  Candidates  Candidate  Source Pick Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Source Pick"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/source/restyle": {
+      "post": {
+        "operationId": "guided_source_restyle_guided__build_id__candidates__candidate__source_restyle_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SourceRestyle"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Source Restyle Guided  Build Id  Candidates  Candidate  Source Restyle Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Source Restyle"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/source/upload": {
+      "post": {
+        "operationId": "guided_source_upload_guided__build_id__candidates__candidate__source_upload_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_guided_source_upload_guided__build_id__candidates__candidate__source_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Source Upload Guided  Build Id  Candidates  Candidate  Source Upload Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Source Upload"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/speech": {
+      "post": {
+        "description": "Score the mouth in speech against a reference head (#171).",
+        "operationId": "guided_speech_guided__build_id__candidates__candidate__speech_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Speech Guided  Build Id  Candidates  Candidate  Speech Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Speech"
+      }
+    },
+    "/guided/{build_id}/candidates/{candidate}/turns": {
+      "post": {
+        "description": "Measure how far a head turns before the hairline or temples give out (#170).",
+        "operationId": "guided_turns_guided__build_id__candidates__candidate__turns_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate",
+            "required": true,
+            "schema": {
+              "title": "Candidate",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Turns Guided  Build Id  Candidates  Candidate  Turns Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Turns"
+      }
+    },
+    "/guided/{build_id}/file/{file_path}": {
+      "get": {
+        "description": "A file a step kept under this build (portrait, render, rest shot, \u2026).",
+        "operationId": "guided_file_guided__build_id__file__file_path__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_path",
+            "required": true,
+            "schema": {
+              "title": "File Path",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided File"
+      }
+    },
+    "/guided/{build_id}/jobs/{job_id}": {
+      "get": {
+        "operationId": "guided_job_guided__build_id__jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Job Guided  Build Id  Jobs  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Job"
+      }
+    },
+    "/guided/{build_id}/jobs/{job_id}/stop": {
+      "post": {
+        "operationId": "guided_job_stop_guided__build_id__jobs__job_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Job Stop Guided  Build Id  Jobs  Job Id  Stop Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Job Stop"
+      }
+    },
+    "/guided/{build_id}/overrule": {
+      "post": {
+        "description": "Overrule an advisory on a face step (scene, \u2026). Only advisories; reason required.",
+        "operationId": "guided_overrule_face_guided__build_id__overrule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedOverrule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Overrule Face Guided  Build Id  Overrule Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Overrule Face"
+      }
+    },
+    "/guided/{build_id}/pick": {
+      "post": {
+        "description": "Choose a candidate (step 5 of #163). Needs every eval settled for that candidate.",
+        "operationId": "guided_pick_guided__build_id__pick_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedPick"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Pick Guided  Build Id  Pick Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Pick"
+      }
+    },
+    "/guided/{build_id}/portrait": {
+      "get": {
+        "description": "The build's candidates ranked by how the portrait checks went (#168).",
+        "operationId": "guided_portrait_ranking_guided__build_id__portrait_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Portrait Ranking Guided  Build Id  Portrait Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Portrait Ranking"
+      },
+      "post": {
+        "description": "Run portrait checks on source candidates before any GPU time (#168). Answers with the job.",
+        "operationId": "guided_portrait_check_guided__build_id__portrait_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PortraitRun"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Portrait Check Guided  Build Id  Portrait Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Portrait Check"
+      }
+    },
+    "/guided/{build_id}/save": {
+      "post": {
+        "description": "Write the picked head into the assets root (#176). Needs settled pick and scene.",
+        "operationId": "guided_save_guided__build_id__save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/GuidedSave"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Save Guided  Build Id  Save Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Save"
+      }
+    },
+    "/guided/{build_id}/scene": {
+      "post": {
+        "description": "Background and shot for the picked head (#175). Bright floor on a plate is an advisory.",
+        "operationId": "guided_scene_guided__build_id__scene_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuidedScene"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Scene Guided  Build Id  Scene Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Scene"
+      }
+    },
+    "/guided/{build_id}/source/generate": {
+      "post": {
+        "description": "Generate a batch of source portraits through darkroom (#167). Answers at once, with the job.",
+        "operationId": "guided_source_generate_guided__build_id__source_generate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "build_id",
+            "required": true,
+            "schema": {
+              "title": "Build Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceGenerate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Guided Source Generate Guided  Build Id  Source Generate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guided Source Generate"
+      }
+    },
+    "/library": {
+      "get": {
+        "operationId": "assets_library_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Assets Library Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Assets"
+      }
+    },
+    "/library/{part}/{name}/thumb": {
+      "get": {
+        "operationId": "thumb_library__part___name__thumb_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "part",
+            "required": true,
+            "schema": {
+              "title": "Part",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Thumb"
+      }
+    },
+    "/look.js": {
+      "get": {
+        "operationId": "look_look_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Look"
+      }
+    },
+    "/modifiers": {
+      "get": {
+        "operationId": "modifiers_modifiers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Modifiers Modifiers Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Modifiers"
+      }
+    },
+    "/motion.js": {
+      "get": {
+        "operationId": "motion_motion_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Motion"
+      }
+    },
+    "/packs": {
+      "get": {
+        "operationId": "pack_list_packs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pack List Packs Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pack List"
+      }
+    },
+    "/packs/jobs/{job_id}": {
+      "get": {
+        "operationId": "pack_job_packs_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pack Job Packs Jobs  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Job"
+      }
+    },
+    "/packs/{pack_id}/install": {
+      "post": {
+        "operationId": "pack_install_packs__pack_id__install_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pack_id",
+            "required": true,
+            "schema": {
+              "title": "Pack Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pack Install Packs  Pack Id  Install Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pack Install"
+      }
+    },
+    "/presets": {
+      "get": {
+        "operationId": "presets_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Presets Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Presets"
+      }
+    },
+    "/recordings": {
+      "get": {
+        "description": "The clips recorded here, newest first.",
+        "operationId": "recordings_recordings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Recordings Recordings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Recordings"
+      }
+    },
+    "/recordings/{name}": {
+      "get": {
+        "description": "One recorded file: a plain name in the recordings directory, nothing else.",
+        "operationId": "recording_recordings__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recording"
+      }
+    },
+    "/rig.js": {
+      "get": {
+        "operationId": "rig_rig_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rig"
+      }
+    },
+    "/saved": {
+      "get": {
+        "operationId": "saved_saved_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Saved Saved Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Saved"
+      }
+    },
+    "/saved/{face_id}": {
+      "delete": {
+        "operationId": "delete_saved__face_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "any",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Any",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Saved  Face Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete"
+      }
+    },
+    "/saved/{face_id}/preset": {
+      "get": {
+        "operationId": "saved_preset_saved__face_id__preset_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "default": "preview",
+              "title": "From",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Saved Preset Saved  Face Id  Preset Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Saved Preset"
+      }
+    },
+    "/saved/{face_id}/rename": {
+      "post": {
+        "operationId": "rename_saved__face_id__rename_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rename Saved  Face Id  Rename Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename"
+      }
+    },
+    "/scene/{name}/background.json": {
+      "get": {
+        "description": "A plate in the assets, checked: what the viewer's plate.js reads.",
+        "operationId": "plate_manifest_scene__name__background_json_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlateManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plate Manifest"
+      }
+    },
+    "/scene/{name}/{file}": {
+      "get": {
+        "description": "One of a plate's images: only a file its manifest names, never a path the request makes up.",
+        "operationId": "plate_file_scene__name___file__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Plate File"
+      }
+    },
+    "/scenes": {
+      "get": {
+        "description": "The backdrops a screen can show (``?scene=``): the viewer's own, then the plates in the assets.",
+        "operationId": "scene_list_scenes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneInfo"
+                  },
+                  "title": "Response Scene List Scenes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scene List"
+      }
+    },
+    "/scenes/faces": {
+      "get": {
+        "operationId": "scene_choice_list_scenes_faces_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Scene Choice List Scenes Faces Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scene Choice List"
+      }
+    },
+    "/scenes/faces/{face_id}": {
+      "put": {
+        "description": "Which backdrop a face shows when a screen does not ask for one. Screens pick it up on their next load.",
+        "operationId": "scene_choose_scenes_faces__face_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Scene Choose Scenes Faces  Face Id  Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scene Choose"
+      }
+    },
+    "/scenes/shots": {
+      "get": {
+        "description": "Each splat face's chosen shot (close or wide); a face not listed takes the one its background suits.",
+        "operationId": "shot_choice_list_scenes_shots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Shot Choice List Scenes Shots Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Shot Choice List"
+      }
+    },
+    "/screen/{face_id}": {
+      "get": {
+        "operationId": "screen_screen__face_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screen Screen  Face Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screen"
+      }
+    },
+    "/screen/{face_id}/test": {
+      "post": {
+        "description": "A chime through the server's own source socket, as `push` sends one: its read-only and guards apply.",
+        "operationId": "screen_test_screen__face_id__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screen Test Screen  Face Id  Test Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screen Test"
+      }
+    },
+    "/screens": {
+      "get": {
+        "description": "The server's screens per face, for the saved-faces cards.",
+        "operationId": "screens_screens_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Screens Screens Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Screens"
+      }
+    },
+    "/splat.js": {
+      "get": {
+        "operationId": "splat_splat_js_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Splat"
+      }
+    },
+    "/thumb/{face_id}": {
+      "get": {
+        "operationId": "face_thumb_thumb__face_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "default": "export",
+              "title": "From",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Face Thumb"
+      },
+      "put": {
+        "operationId": "store_thumb_thumb__face_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "default": "export",
+              "title": "From",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Store Thumb"
+      }
+    },
+    "/voice/assess": {
+      "post": {
+        "description": "The set of checked clips (their reports, as /voice/check gave them): enough speech, and one voice.",
+        "operationId": "voice_assess_voice_assess_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "title": "Clips",
+                "type": "array"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Assess Voice Assess Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Assess"
+      }
+    },
+    "/voice/check": {
+      "post": {
+        "description": "A clip (the body, a WAV file) checked as a reference for a voice, and kept by its hash for making one.",
+        "operationId": "voice_check_voice_check_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "default": "clip.wav",
+              "maxLength": 200,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "transcript",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 3000,
+              "title": "Transcript",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Check Voice Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Check"
+      }
+    },
+    "/voice/clip/{sha}": {
+      "get": {
+        "operationId": "voice_clip_voice_clip__sha__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "title": "Sha",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Clip"
+      }
+    },
+    "/voice/create": {
+      "post": {
+        "description": "Make a voice on the TTS service from checked clips, and keep its record: where it came from, and the clips.",
+        "operationId": "voice_create_voice_create_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Create Voice Create Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Create"
+      }
+    },
+    "/voice/generate": {
+      "post": {
+        "operationId": "voice_generate_voice_generate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceGenerate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Generate Voice Generate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Generate"
+      }
+    },
+    "/voice/generate/{job_id}": {
+      "get": {
+        "operationId": "voice_generation_voice_generate__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Generation Voice Generate  Job Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Generation"
+      }
+    },
+    "/voice/state": {
+      "get": {
+        "operationId": "voice_state_voice_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice State Voice State Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Voice State"
+      }
+    },
+    "/voice/try": {
+      "post": {
+        "description": "A line in a voice, as a WAV for the browser to play: no face involved.",
+        "operationId": "voice_try_voice_try_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceTry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Try"
+      }
+    },
+    "/voice/{voice_id}": {
+      "delete": {
+        "description": "Remove a voice made here: from the TTS service, and its record to the trash. Only voices with a record.",
+        "operationId": "voice_delete_voice__voice_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "voice_id",
+            "required": true,
+            "schema": {
+              "title": "Voice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tts_url",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Tts Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voice Delete Voice  Voice Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voice Delete"
+      }
+    },
+    "/voices": {
+      "get": {
+        "description": "The voices the TTS service offers, if it says (a Wyoming server does; the HTTP contract cannot).\n\nA host the caller names is reached from here, so a read though it is, that takes the origin check\nthe writes have: no other site may use the editor to probe the LAN.",
+        "operationId": "voices_voices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tts",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 500,
+              "title": "Tts",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voices Voices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Voices"
+      }
+    },
+    "/voices/all": {
+      "get": {
+        "description": "The voices of every configured TTS service (``ARGUS_MASK_TTS_URL`` first, then ``ARGUS_MASK_TTS_SERVICES``\nand the suite's XTTS), asked at once. Only configured services, so no caller names a host here.",
+        "operationId": "voices_all_voices_all_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Voices All Voices All Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Voices All"
+      }
+    }
+  }
+}

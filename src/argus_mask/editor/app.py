@@ -113,6 +113,7 @@ from argus_mask.config import (
 from argus_mask.consent import ConsentStore, refusal, service_voice_id, voice_disclosed, voice_of, voice_refusal
 from argus_mask.editor.age import AgeError, AgeJobs
 from argus_mask.editor.age import Busy as ReadingAge
+from argus_mask.editor.api import EDITOR_API_VERSION
 from argus_mask.editor.broadcast import Broadcasts, RecordOptions, recording_ready
 from argus_mask.editor.broadcast import Busy as Broadcasting
 from argus_mask.editor.builder import PLACES, Builder, BuildError, Busy, NoPreview, NotOwned, Refused, Taken
@@ -526,7 +527,8 @@ def create_editor_app(
         await speech.stop_all()
         await age.stop_all()
 
-    app = FastAPI(title="Argus Mask face editor", version=__version__, lifespan=lifespan)
+    # The version is the API's own (editor/api.py), not the package's: /health carries both.
+    app = FastAPI(title="Argus Mask face editor", version=EDITOR_API_VERSION, lifespan=lifespan)
     app.state.builder = builder
     origin_refusal = install_guards(app, cfg)
 
@@ -553,7 +555,7 @@ def create_editor_app(
         app,
         service="argus-mask",
         version=__version__,
-        wire={"mask_version": MASK_VERSION},
+        wire={"mask_version": MASK_VERSION, "editor_api": EDITOR_API_VERSION},
         capabilities=("editor",),
         checks={"revoked_voices": revoked_voices},
         read_only=cfg.read_only,

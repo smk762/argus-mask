@@ -14,6 +14,7 @@ from argus_mask.config import DEFAULT_EDITOR_PORT, DEFAULT_FPS, DEFAULT_PORT, Co
 app = typer.Typer(help="A talking face: audio in, animation frames out.", no_args_is_help=True, add_completion=False)
 
 DEFAULT_SCHEMA_PATH = Path("schema/mask-wire.schema.json")
+DEFAULT_EDITOR_API_PATH = Path("schema/editor-api.openapi.json")
 DEFAULT_URL = f"http://127.0.0.1:{DEFAULT_PORT}"
 
 
@@ -521,16 +522,29 @@ def editor(
 @app.command()
 def schema(
     output: Path = Option(DEFAULT_SCHEMA_PATH, "--output", "-o", help="Where to write the JSON Schema"),
-    check: bool = Option(False, "--check", help="Exit non-zero if the committed schema is stale (for CI)"),
+    check: bool = Option(False, "--check", help="Exit non-zero if a committed schema is stale (for CI)"),
+    editor_api: Path = Option(DEFAULT_EDITOR_API_PATH, "--editor-api", help="Where to write the editor's OpenAPI"),
 ) -> None:
-    """Emit the wire-contract JSON Schema consumers codegen against."""
+    """Emit the wire-contract JSON Schema consumers codegen against, and the editor's HTTP API (OpenAPI)."""
     from argus_cortex.wire import sync_schema
 
     from argus_mask.models import render_wire_schema
 
-    result = sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema")
-    typer.echo(result.message, err=not result.ok)
-    if not result.ok:
+    try:
+        from argus_mask.editor.api import render_editor_api
+
+        editor_schema = render_editor_api()
+    except ImportError as exc:
+        raise _fail(
+            f"the editor's API needs the server extra ({exc}): pip install 'argus-mask[server]', then run this again"
+        ) from exc
+    results = [
+        sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema"),
+        sync_schema(editor_schema, editor_api, check=check, command="argus-mask schema"),
+    ]
+    for result in results:
+        typer.echo(result.message, err=not result.ok)
+    if not all(result.ok for result in results):
         raise typer.Exit(1)
 
 

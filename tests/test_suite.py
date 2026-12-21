@@ -21,6 +21,7 @@ from argus_mask.config import (
     Settings,
     SourceSettings,
 )
+from argus_mask.editor.api import EDITOR_API_VERSION
 from argus_mask.models import MASK_VERSION, Health
 from argus_mask.server.app import create_app
 from tests.helpers import make_face
@@ -225,7 +226,8 @@ def test_the_editor_health_is_a_service_health_and_keeps_its_own_fields(tmp_path
         body = reply.json()
         health = ServiceHealth.model_validate(body)
         assert (health.service, health.version, health.status) == ("argus-mask", __version__, "ok")
-        assert health.capabilities == ("editor",) and health.wire == {"mask_version": MASK_VERSION}
+        assert health.capabilities == ("editor",)
+        assert health.wire == {"mask_version": MASK_VERSION, "editor_api": EDITOR_API_VERSION}
         assert body["version"] == __version__ and body["read_only"] is True
         assert body["ready"] is False and "Blender not found" in body["reason"] and body["building"] is False
 

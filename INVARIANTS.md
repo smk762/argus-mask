@@ -8,6 +8,7 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | Never | Enforced by |
 |---|---|
 | The committed wire schema drifts from `models.py` | CI `argus-mask schema --check` (`ci.yml`; run `make schema`, commit the result) |
+| The editor's published API (`schema/editor-api.openapi.json`) drifts from its routes, or a page calls a route it does not name | The same `schema --check`; `test_editor_api::test_the_committed_editor_api_is_current`, `::test_every_route_a_page_calls_is_in_the_api` |
 | The same audio, driver and seed give a different take | `test_engine::test_a_clip_gives_the_same_take_every_time`; `must_never::test_the_engine_reads_no_clock_and_no_unseeded_random` (no clock, `uuid` or unseeded RNG in `ENGINE`'s modules) |
 | Mask falls back from `a2f` to `energy` | `test_push::test_a_down_driver_refuses_with_its_reason_and_never_falls_back`, `test_server::test_a2f_down_refuses_the_source_and_sends_no_energy_frames` |
 | The Audio2Face server's `/health` stops being a `ServiceHealth`, or drops a field mask's driver or `a2f/check.py` reads | `test_a2f_health::test_the_body_is_a_service_health_whether_ready_or_not`, `::test_the_legacy_fields_stay_for_the_driver_and_check`, `::test_the_driver_reads_the_new_body_as_before` |

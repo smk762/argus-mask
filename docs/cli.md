@@ -210,7 +210,7 @@ $ argus-mask editor [OPTIONS]
 
 ## `argus-mask schema`
 
-Emit the wire-contract JSON Schema consumers codegen against.
+Emit the wire-contract JSON Schema consumers codegen against, and the editor&#x27;s HTTP API (OpenAPI).
 
 **Usage**:
 
@@ -221,7 +221,8 @@ $ argus-mask schema [OPTIONS]
 **Options**:
 
 * `-o, --output <path>`: Where to write the JSON Schema  [default: schema/mask-wire.schema.json]
-* `--check`: Exit non-zero if the committed schema is stale (for CI)
+* `--check`: Exit non-zero if a committed schema is stale (for CI)
+* `--editor-api <path>`: Where to write the editor&#x27;s OpenAPI  [default: schema/editor-api.openapi.json]
 * `--help`: Show this message and exit.
 
 ## `argus-mask consent`
