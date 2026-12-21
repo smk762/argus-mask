@@ -194,6 +194,9 @@ def test_a_turns_report_is_judged_at_the_configured_threshold() -> None:
     assert report_from({**raw, "threshold": 0.25}, 0.25).threshold == 0.25
     with pytest.raises(TurnsError, match="threshold 0.18"):
         report_from({**raw, "threshold": 0.18}, 0.25)
+    for said, configured in ((True, 1.0), (False, 0.0)):  # a bool is not a number the script measured at
+        with pytest.raises(TurnsError, match=f"threshold {said!r}"):
+            report_from({**raw, "threshold": said}, configured)
 
 
 @pytest.mark.parametrize(

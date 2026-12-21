@@ -721,13 +721,15 @@ class GuidedStore:
             path = self.path(build_id, file)
             held = path.with_name(name) if name else None
             try:
-                if committed:
-                    if held is not None:
-                        held.unlink(missing_ok=True)
-                elif held is None:
-                    path.unlink(missing_ok=True)  # new with this put: the old record names no file here
-                elif held.exists():
-                    os.replace(held, path)
+                if not committed:
+                    if held is None:
+                        path.unlink(missing_ok=True)  # new with this put: the old record names no file here
+                    elif held.exists():
+                        os.replace(held, path)
+                # Kept, what was held goes. Put back, it goes too: a crash between the hold and the swap leaves the
+                # held name a link to the file still in place, and renaming a link onto its own file does nothing.
+                if held is not None:
+                    held.unlink(missing_ok=True)
             except OSError as exc:
                 raise GuidedError(
                     f"{build_id}: a step cut short left {file} changed, and it cannot be put back ({exc}): "

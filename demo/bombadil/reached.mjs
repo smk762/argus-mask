@@ -5,8 +5,9 @@ import { readFileSync } from 'node:fs';
 
 const wanted = {
   'a clip playing': (p) => p.playing,
-  'a caption showing': (p) => p.caption !== '',
-  'the scrubber moved': (p) => p.scrub !== null && p.scrub.value > 0,
+  // A page that leaves a field out has not shown it: an absent caption or scrubber is never counted as seen.
+  'a caption showing': (p) => typeof p.caption === 'string' && p.caption !== '',
+  'the scrubber moved': (p) => p.scrub?.value > 0,
   'the credits open': (p) => p.creditsOpen,
 };
 const seen = Object.fromEntries(Object.keys(wanted).map((name) => [name, 0]));

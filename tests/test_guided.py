@@ -1033,6 +1033,43 @@ def test_a_put_cut_short_by_a_crash_is_finished_by_the_next_read(tmp_path: Path,
     assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
 
 
+def test_a_crash_between_holding_a_file_and_swapping_it_leaves_nothing_held(tmp_path: Path) -> None:
+    """The put died with the old file held (a link to the file still in place) and the new one not yet swapped in:
+    the next read keeps the old file and removes the held name, which a rename onto its own file would leave."""
+    import multiprocessing
+    import os
+
+    from argus_mask.editor import guided
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait"}
+    second = result("source", outputs=[store.artifact("portrait", f, d) for f, d in new.items()])
+    home = store.directory("guide")
+
+    def child() -> None:
+        hold = guided._hold
+
+        def dies(path: Path, before: Path) -> None:
+            hold(path, before)
+            os._exit(9)
+
+        guided._hold = dies
+        store.put("guide", second, new)
+        os._exit(0)
+
+    process = multiprocessing.get_context("fork").Process(target=child)
+    process.start()
+    process.join(30)
+    assert process.exitcode == 9
+    assert len(list(home.rglob("*.was"))) == 1 and (home / ".put.journal").exists()  # what the crash left
+    store.load("guide")
+    assert store.path("guide", "candidates/c1/portrait.png").read_bytes() == b"old portrait"
+    assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
+
+
 def test_a_journal_that_cannot_be_read_stops_the_build_with_what_to_do(tmp_path: Path) -> None:
     store = GuidedStore(tmp_path)
     store.create("guide")
