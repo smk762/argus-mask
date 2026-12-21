@@ -7,12 +7,18 @@ export const unreachable = () =>
   'Start it on its host (`systemctl --user start argus-mask-editor`, or `argus-mask editor`; ' +
   'see deploy/README.md), then reload this page.';
 
+const NETWORK_ERR = /^(?:failed to fetch|networkerror\b|load failed|fetch failed)/i;
+
 export async function reach(url, options) {
   try {
     return await fetch(url, options);
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
-    throw new Error(unreachable());
+    const msg = err?.message || '';
+    if (err instanceof TypeError && NETWORK_ERR.test(msg)) {
+      throw new Error(`${unreachable()} (${msg})`, { cause: err });
+    }
+    throw err;
   }
 }
 

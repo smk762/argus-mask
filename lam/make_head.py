@@ -100,12 +100,14 @@ def fit_portrait_shape(image, shape_param, tracked):
     source = portrait_view(shape_param, tracked, fit_dir)
     detector = Path(frontend.__file__).parent / "landmarks" / "detect.py"
 
+    DETECT_TIMEOUT_S = 120
+
     def detect(paths):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "points.npz"
             subprocess.run(
                 [frontend.MEDIAPIPE_PYTHON, str(detector), str(frontend.MODELS / "face_landmarker.task"), str(out), *paths],
-                check=True, capture_output=True,
+                check=True, capture_output=True, timeout=DETECT_TIMEOUT_S,
             )  # fmt: skip
             return np.load(out)["points"]
 

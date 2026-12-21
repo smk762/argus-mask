@@ -25,3 +25,22 @@ def test_the_tracker_works_in_the_jobs_own_directory() -> None:
     text = HEAD.read_text(encoding="utf-8")
     assert 'FlameTrackingSingleImage(output_dir=os.path.join(out_dir, "tracking"))' in text
     assert '"output/tracking"' not in text
+
+
+def test_make_head_every_subprocess_run_has_a_timeout() -> None:
+    """A stalled MediaPipe child process must not hang the head build forever."""
+    import ast  # noqa: PLC0415
+
+    tree = ast.parse(HEAD.read_text(encoding="utf-8"))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "run"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "subprocess"
+    ]
+    assert calls, "expected at least one subprocess.run call in lam/make_head.py"
+    missing = [node.lineno for node in calls if not any(kw.arg == "timeout" for kw in node.keywords)]
+    assert missing == [], f"subprocess.run calls without timeout on lines {missing}"

@@ -469,3 +469,12 @@ def test_a_download_cut_short_mid_body_is_a_fetch_error(tmp_path, monkeypatch) -
     with pytest.raises(fetch_stock_head.FetchError, match="IncompleteRead"):
         fetch_stock_head.download(url, 8, "0" * 64, tmp_path / "head.glb")
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad", [{"weights": {}}, {"name": "calm"}])
+def test_install_rest_rejects_missing_required_keys_before_touching_state(tmp_path: Path, bad: dict) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    with pytest.raises(fetch_stock_head.FetchError, match="the head is in place, its rest set is not"):
+        fetch_stock_head.install_rest(assets, "splat-test", bad)
+    assert list(assets.iterdir()) == []
