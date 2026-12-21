@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -107,12 +108,25 @@ def check_rest(rest: object, path: Path) -> None:
         raise FetchError(f"{path}: the rest set's life is from 0 to 2")
 
 
+def _rest_entry(path: Path, rest: object) -> tuple[str, dict]:
+    """Validate a rest set payload before touching any lock or state, returning ``(name, entry)``."""
+    if not isinstance(rest, dict) or not isinstance(rest.get("name"), str) or not _ID.fullmatch(rest["name"]):
+        raise FetchError(f"{path}: rest set is missing a valid name; the head is in place, its rest set is not")
+    if "weights" not in rest or not isinstance(rest["weights"], dict):
+        raise FetchError(f"{path}: rest set is missing weights; the head is in place, its rest set is not")
+    life = rest.get("life", 1.0)
+    if isinstance(life, bool) or not isinstance(life, (int, float)) or not 0 <= life <= 2:
+        raise FetchError(f"{path}: rest set has an invalid life; the head is in place, its rest set is not")
+    return rest["name"], {"weights": rest["weights"], "life": life}
+
+
 def install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     """Add *rest* to the assets' expressions.json and choose it for *face_id*. Never replaces a set or a choice.
 
     Returns what happened, for the message. The file is replaced whole, as the editor writes it, under the lock the
     editor takes: a set or choice it writes meanwhile is never lost.
     """
+    _rest_entry(assets_dir / EXPRESSIONS, rest)
     with _expressions_locked(assets_dir):
         return _install_rest(assets_dir, face_id, rest)
 
@@ -135,6 +149,7 @@ def _expressions_locked(assets_dir: Path):  # noqa: ANN202 - a context manager
 
 def _install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     path = assets_dir / EXPRESSIONS
+    name, entry = _rest_entry(path, rest)
     try:
         raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except (OSError, ValueError) as exc:
@@ -145,8 +160,6 @@ def _install_rest(assets_dir: Path, face_id: str, rest: dict) -> str:
     faces = raw.setdefault("faces", {})
     if not isinstance(sets, dict) or not isinstance(faces, dict):
         raise FetchError(f"{path}: sets and faces must be objects; the head is in place, its rest set is not")
-    entry = {"weights": rest["weights"], "life": rest.get("life", 1.0)}
-    name = rest["name"]
     if name in sets and sets[name] != entry:
         return f"rest set {name} not installed: {path} has a different set of that name"
     if face_id in faces and faces[face_id] != name:
@@ -223,7 +236,8 @@ def download(url: str, size: int, sha256: str, target: Path) -> None:
                         out.write(block)
             except urllib.error.HTTPError as exc:
                 raise FetchError(f"{url}: HTTP {exc.code} {exc.reason}") from exc
-            except (urllib.error.URLError, OSError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+                # HTTPException too: a body cut short is http.client.IncompleteRead, which is not an OSError
                 raise FetchError(f"{url}: {exc}") from exc
             out.flush()
             os.fsync(out.fileno())  # on disk before its name is: a crash must never leave the target name half empty

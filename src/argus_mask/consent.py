@@ -390,9 +390,34 @@ class Withdrawal:
     voices_removed: list[str] = field(default_factory=list)
     voices_failed: dict[str, str] = field(default_factory=dict)  # voice id -> why it is still here
     faces_trashed: list[str] = field(default_factory=list)
+    faces_failed: dict[str, str] = field(default_factory=dict)  # face id -> why its folder is still here
     # A voice.json or manifest.json that could not be read: whether it was made under this release cannot be told,
     # so it is neither removed nor passed over in silence (folder -> why).
     unreadable: dict[str, str] = field(default_factory=dict)
+
+
+def _check_no_escaping_symlinks(folder: Path) -> None:
+    """Refuse a symlink inside *folder* whose target lies outside *folder*, so a bin copy cannot keep reaching
+    external data after ``rmtree(folder)``."""
+    root = folder.resolve()
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        parent = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            entry = parent / name
+            if not entry.is_symlink():
+                continue
+            raw = os.readlink(entry)
+            try:
+                target = entry.resolve()
+                inside = not os.path.isabs(raw) and target.is_relative_to(root)
+            except (OSError, RuntimeError):
+                inside = False
+            if not inside:
+                raise OSError(
+                    errno.ELOOP,
+                    f"{entry} is a link to {raw}, outside {folder}: a revocation moves the folder's own files. "
+                    "Replace the link with the file or folder it points at, then run the revocation again",
+                )
 
 
 def _copy_then_delete(folder: Path, to: Path) -> None:
@@ -400,6 +425,7 @@ def _copy_then_delete(folder: Path, to: Path) -> None:
     (the folder is untouched); a delete that fails says the folder is only partly gone, and where the whole copy is,
     rather than passing for a revocation done."""
     try:
+        _check_no_escaping_symlinks(folder)
         shutil.copytree(folder, to, symlinks=True, dirs_exist_ok=True)
     except BaseException:
         shutil.rmtree(to, ignore_errors=True)
@@ -428,6 +454,7 @@ def _trash(folder: Path, bin_: Path, stamp: str) -> None:
             f"{folder} is a link to {os.readlink(folder)}, not a folder: a revocation moves the folder itself. Replace "
             "the link with the folder it points at, then run the revocation again",
         )
+    _check_no_escaping_symlinks(folder)
     bin_.mkdir(parents=True, exist_ok=True)
     for n in itertools.count(1):
         to = bin_ / (f"{folder.name}-{stamp}" if n == 1 else f"{folder.name}-{stamp}-{n}")
@@ -616,7 +643,8 @@ def withdraw(
             try:
                 _trash(path.parent, assets / ".trash", stamp)
             except OSError as exc:
-                done.unreadable[str(path.parent)] = (
+                # A removal that failed, not a manifest that could not be read: this face is known to be revoked.
+                done.faces_failed[path.parent.name] = (
                     f"not moved to the trash ({exc}): it is revoked and refused; remove {path.parent}, "
                     "then run it again"
                 )

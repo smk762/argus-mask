@@ -84,6 +84,33 @@ def test_a_hand_edited_file_is_read_again_and_its_bad_entries_ignored(assets) ->
     assert aliases.all() == {}
 
 
+def test_a_name_or_target_that_is_a_path_is_never_looked_up_on_disk(assets, monkeypatch) -> None:
+    """The file's names and targets are whatever someone wrote there: one that is a path out of the assets root is
+    an entry to ignore, not a place to look for a directory."""
+    from pathlib import Path  # noqa: PLC0415
+
+    outside = assets.parent / f"{assets.name}-outside"
+    outside.mkdir()
+    out = f"../{outside.name}"
+    write(assets, {"holly": out, out: "test-head", "kiosk": "test-head"})
+    asked: list[Path] = []
+    real = Path.is_dir
+
+    def is_dir(self: Path, **kwargs: object) -> bool:
+        asked.append(self)
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    aliases = Aliases(FaceStore(assets))
+    assert aliases.all() == {"kiosk": "test-head"}
+    assert aliases.problems() == {
+        "holly": f"{out!r} is itself an alias: point at a face",
+        out: f"{out!r} is not a face id",
+    }
+    assert aliases.resolve(out) == out and aliases.resolve("holly") == "holly"
+    assert not [p for p in asked if ".." in p.parts], asked
+
+
 def test_aliases_follow_a_renamed_face_and_hold_a_deleted_one(assets) -> None:
     aliases = Aliases(FaceStore(assets))
     aliases.set("holly", "test-head")

@@ -450,10 +450,33 @@ def test_one_trash_failure_does_not_stop_the_rest_of_a_revocation(tmp_path, monk
     assert "could not be moved" in done.voices_failed["a-person-neutral"]
     assert (voices / "a-person-neutral").is_dir()
     assert done.voices_removed == ["a-person-warm"]
-    assert "could not be moved" in done.unreadable[str(tmp_path / "agreed")]
+    # A face that would not move is a removal that failed, by its id: not a folder that could not be read.
+    assert "could not be moved" in done.faces_failed["agreed"] and done.unreadable == {}
     assert (tmp_path / "agreed").is_dir()
     assert done.faces_trashed == ["zulu"]
     assert (tmp_path / ".trash" / "zulu-t" / "manifest.json").is_file()
+
+
+def test_consent_revoke_names_a_face_that_would_not_move_as_a_removal_that_failed(tmp_path, monkeypatch) -> None:
+    """Its manifest was read and it is known to be under the release: the CLI says the face is still there and what
+    to remove, not that a folder could not be read."""
+    import errno  # noqa: PLC0415
+
+    from argus_mask import consent as consent_mod  # noqa: PLC0415
+
+    make_face(tmp_path, "agreed", provenance=CONSENTED)
+    write_consent(tmp_path)
+
+    def stuck(folder, bin_, stamp):  # noqa: ANN001
+        raise OSError(errno.EPERM, f"{folder} could not be moved")
+
+    monkeypatch.setattr(consent_mod, "_trash", stuck)
+    args = ["consent", "revoke", RELEASE[:10], "--by", "B", "--assets", str(tmp_path), "--voices", str(tmp_path / "v")]
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 1, result.output
+    assert "face agreed: not moved to the trash" in result.output and f"remove {tmp_path / 'agreed'}" in result.output
+    assert "still in the assets folder" in result.output
+    assert "could not be read" not in result.output and "is unknown" not in result.output
 
 
 def test_revoking_deletes_the_voices_and_trashes_the_faces(tmp_path) -> None:
@@ -908,3 +931,43 @@ def test_the_consent_doc_names_the_use_each_voice_path_checks() -> None:
     say = next(use for where, use in rows.items() if "POST /speak" in where)
     assert say.startswith("`avatar`") and "Try" not in next(w for w in rows if "POST /speak" in w)
     assert next(use for where, use in rows.items() if "Try" in where) == "`speech`"
+
+
+def test_revoking_refuses_a_folder_containing_an_escaping_symlink(tmp_path: Path, monkeypatch) -> None:
+    """A symlink inside a revoked folder pointing outside it must be refused before copying into the bin."""
+    import errno
+
+    from argus_mask.consent import _copy_then_delete
+
+    secret = tmp_path / "outside-secret.txt"
+    secret.write_text("still here")
+    voices = tmp_path / "voices"
+    voices.mkdir()
+    face_dir = make_face(tmp_path, "agreed", provenance=CONSENTED)
+    link = face_dir / "leak.txt"
+    link.symlink_to(secret)
+    write_consent(tmp_path)
+    _cross_device(monkeypatch)
+
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert done.faces_trashed == []
+    assert str(face_dir) in done.unreadable
+    assert secret.read_text() == "still here"
+    assert link.is_symlink()
+    assert not (tmp_path / ".trash").exists() or list((tmp_path / ".trash").iterdir()) == []
+
+    # Direct _copy_then_delete caller is protected too and cleans up the reserved target directory.
+    to = tmp_path / "reserved"
+    to.mkdir()
+    with pytest.raises(OSError) as exc_info:
+        _copy_then_delete(face_dir, to)
+    assert exc_info.value.errno == errno.ELOOP
+    assert not to.exists()

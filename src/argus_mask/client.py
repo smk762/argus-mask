@@ -514,9 +514,12 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 def _effective_port(parts: urllib.parse.SplitResult) -> int | None:
     """The port *parts* reaches (its scheme's default when none is written), or None when it is not a port."""
     try:
-        return parts.port or _DEFAULT_PORTS.get(parts.scheme)
+        port = parts.port
     except ValueError:
         return None
+    if port == 0:
+        return None
+    return port if port is not None else _DEFAULT_PORTS.get(parts.scheme)
 
 
 class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
@@ -658,6 +661,20 @@ def delete_voice(tts_url: str, voice_id: str) -> dict:
         raise ClientError(f"no voice to delete ({voice_id!r}): give the stored voice's id")
     url = f"{base}/clones/{urllib.parse.quote(voice_id, safe='')}"
     return _clone_call("DELETE", url, None, {}, VOICES_TIMEOUT_S, base)
+
+
+def clone_listed(tts_url: str, voice_id: str) -> bool | None:
+    """Whether an HTTP TTS service's own list (``GET …/clones``) holds the stored voice *voice_id*. None when it
+    gives no such list (not the ``/synthesise`` contract, no ``/clones``, or an answer that is not one): then nothing
+    can be told, and that is not "gone". :class:`ClientError` while the service is still loading."""
+    base = http_base(tts_url)
+    if base is None:
+        return None
+    answer = _get_json(base, "/clones", time.monotonic() + VOICES_LOADING_WAIT_S)
+    clones = answer.get("clones") if answer is not None else None
+    if not isinstance(clones, list):
+        return None
+    return any(isinstance(c, dict) and c.get("companion_id") == voice_id for c in clones)
 
 
 def _http_voices(tts_url: str) -> list[dict] | None:

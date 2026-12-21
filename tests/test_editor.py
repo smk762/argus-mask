@@ -1787,3 +1787,20 @@ def test_a_star_is_kept_and_follows_the_face(client, rig) -> None:
     assert json.loads(stars.read_text()) == ["stock-01"] and served(rig["assets"]) == ["stock-01"]
     assert client.delete("/saved/stock-01?any=1").status_code == 200
     assert json.loads(stars.read_text()) == []
+
+
+def test_a_star_is_refused_while_the_stars_file_cannot_be_read(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    stars = rig["assets"] / "favourites.json"
+    stars.write_text('["stock-02", "stock-03"')  # cut short: the stars in it are not known
+    refused = client.put("/favourites/stock-01", json={"on": True})
+    assert refused.status_code == 500 and "fix it, or remove it" in refused.json()["detail"]
+    assert stars.read_text() == '["stock-02", "stock-03"'  # not replaced by a list of one
+
+
+def test_editor_env_example_defaults_to_loopback() -> None:
+    """The editor has no login and exposes DELETE routes, so the example binds loopback by default."""
+    repo = Path(__file__).resolve().parents[1]
+    text = (repo / "deploy" / "editor.env.example").read_text(encoding="utf-8")
+    args = next(line for line in text.splitlines() if line.startswith("EDITOR_ARGS="))
+    assert "--host 127.0.0.1" in args, args

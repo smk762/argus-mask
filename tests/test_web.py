@@ -170,3 +170,16 @@ def test_lam_portraits_follow_no_redirect_to_ftp(redirect_to_ftp, asked, monkeyp
         assert hits == []
     finally:
         sys.modules.pop("portraits", None)
+
+
+def test_explicit_port_zero_is_not_treated_as_default_port() -> None:
+    import urllib.parse  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    from argus_mask import client  # noqa: PLC0415
+
+    assert client._effective_port(urllib.parse.urlsplit("http://tts.example:0/x")) is None
+    assert client._effective_port(urllib.parse.urlsplit("https://tts.example:0/x")) is None
+    req = urllib.request.Request("http://tts.example/clones/v")  # noqa: S310
+    with pytest.raises(client.ClientError, match="redirected"):
+        client._SameHostRedirects().redirect_request(req, None, 302, "Found", {}, "http://tts.example:0/clones/v")

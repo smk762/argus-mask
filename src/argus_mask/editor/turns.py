@@ -345,7 +345,8 @@ def report_from(raw: dict, threshold: float) -> TurnReport:
             "the turns script did not say which threshold it measured at: update measure_turns.py, then retry"
         )
     said = raw["threshold"]
-    if not isinstance(said, (int, float)) or not math.isclose(float(said), threshold):
+    # A bool is an int to isinstance, and true is 1.0: it is not a threshold the script measured at.
+    if isinstance(said, bool) or not isinstance(said, (int, float)) or not math.isclose(float(said), threshold):
         raise TurnsError(f"the turns script measured at threshold {said!r}, not the configured {threshold:g}")
     if not isinstance(raw.get("limits"), dict):
         raise TurnsError(

@@ -12,6 +12,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The editor's HTTP API is a published contract** (#216, step 1): `schema/editor-api.openapi.json`, written by
   `argus-mask schema` and checked in CI. It has its own version (`EDITOR_API_VERSION`, 1.0), which the editor
   reports on `/health` as `wire.editor_api` and as the version of its `/openapi.json` (was the package's).
+  
+### Security
+
+- **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
+  assets root. The other joins the suite's `inter-path-join` rule named (a recording's name, a framing's model, a
+  saved face's model file, a pack's download, a bake's outputs, the shape fit's files) check the segment where it is
+  joined, and leave the baseline (51 hits to 38).
+### Fixed
+
+- **Deleting a voice no longer trashes its record on a 404 alone.** A TTS service also answers 404 for an id it could
+  not match, and the record is the only way from the editor (a consent revocation included) to the clone. The record
+  goes once the service's own list shows the clone is not there; otherwise the delete is refused (502) and says what
+  to check. The same holds for the clone removed when a revocation lands while a voice is being made.
+- `consent revoke` reports a face whose folder would not move to the trash as a removal that failed, by its id
+  (`Withdrawal.faces_failed`), where it was listed with folders that could not be read.
+- **Two stars set at once are both kept**, and a `favourites.json` that cannot be read is no longer written over
+  with a list of one: the star is refused (500) with what to do, and the file stays as it was.
+- A guided step cut short between holding a file and swapping it leaves no `.was` file behind after the next read.
+- The Audio2Face server writes its model JSON aside and renames it in, so a write cut short never leaves half a file.
+- A turns report whose `threshold` is `true` or `false` is refused, not read as 1 or 0.
+- `fetch_stock_head.py` reports a download cut short mid-body as a fetch error, not a traceback.
+  `make_asset_catalogue.py` reads a `Content-Length` that is not ASCII digits as no size, and refuses `tries` under 1
+  by name.
+- The demo's reach check (`demo/bombadil/reached.mjs`) counts a page with no caption or scrubber field as not having
+  shown one, where it crashed or counted the caption as seen.
+
+### Changed
+
+- **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
+  and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
+  configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.
 
 ## [0.7.0] - 2026-12-21
 
@@ -19,8 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **argus-cortex 0.23 and argus-ci v1.4.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.4.0,
   and `faces.sha256_file` is cortex's own. The suite rules' new findings are in the baseline.
-- **The Audio2Face server's port is 8112, not 8110** (#312), which SUITE.md gives to argus-realms. Recreate the a2f
-  container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that names 8110.
+- **The Audio2Face server's port is 8112** (#312), the port SUITE.md gives it. It was 8110, which SUITE.md gives to
+  argus-realms. Recreate the a2f container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that
+  names 8110.
 
 ### Added
 
@@ -284,7 +316,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stopping a likeness job while it writes its result waits for the write and reports `done`, not `stopped` beside a
   stored result.
 - The image's `latest` tag moves only for the newest final release: never for a pre-release or a fix tagged on an
-  older line. The demo deploys a tag (production) or a dispatch only once CI has passed on that commit.
+  older line.
+- **The hosted demo's production is a release tag** (`pages.yml`, by argus-ci's pages-deploy standard): a `v*` tag
+  deploys mask.dragonhound.dev, and each `dev` commit that passed CI deploys staging
+  (dev.argus-mask.pages.dev, noindex). Until now `dev` was production (0.3.0). A tag or a dispatch deploys only once
+  CI has passed on that commit.
 - `lam/portraits.py` reads a multi-line server-sent event whole, and a stream that ends with no record is an error
   with darkroom's reason, not an empty record. `lam/preflight.py` refuses an `.npy` whose header disagrees with its
   size before allocating anything.
@@ -553,7 +589,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deployed commit with a version header (version, commit, PyPI, GitHub), recorded in `docs/sources.json` with a
   sha256 per file. The build fails closed on an opsec hit, and on clips the engine has changed since. The demo page
   gets a Docs link and a "Made with" line from each clip's record, and unknown paths get a real 404. The demo now
-  deploys from `dev`, not `main`.
+  deploys from `dev`, not `main` (until 0.5.0, where a release tag became production and `dev` staging).
 - **Hosted demo** (#118). `demo/`: a static page that replays recorded clips (a take and its audio) with the viewer's
   own modules, with pause, scrub, captions and what made each clip; `demo/make_clips.py` makes the clips (TTS as
   `say`, Audio2Face as `drive`), `make demo` builds the site, and `pages.yml` deploys it to mask.dragonhound.dev.

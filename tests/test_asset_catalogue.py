@@ -152,3 +152,23 @@ def test_the_catalogue_opener_opens_nothing_but_https(scheme: str, tmp_path: Pat
     url = {"file": secret.as_uri(), "ftp": "ftp://127.0.0.1:9/pack.zip", "data": "data:,not-a-page"}[scheme]
     with pytest.raises(urllib.error.URLError, match="unknown url type"):
         cat._OPENER.open(url, timeout=1)
+
+
+@pytest.mark.parametrize(
+    ("sent", "size"), [("1234", 1234), ("\u00b2", None), ("\u2460", None), ("", None), ("12 ", None)]
+)
+def test_a_content_length_that_is_not_ascii_digits_is_no_size(monkeypatch: pytest.MonkeyPatch, sent, size) -> None:
+    """http.client reads header bytes as latin-1, so a server can send a digit int() refuses: no size, not a crash."""
+    import contextlib  # noqa: PLC0415
+    import types  # noqa: PLC0415
+
+    reply = types.SimpleNamespace(headers={"Content-Length": sent})
+    monkeypatch.setattr(cat._OPENER, "open", lambda req, timeout: contextlib.nullcontext(reply))
+    assert cat.head_size(ZIP) == size
+
+
+def test_a_fetch_asked_for_no_tries_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cat._OPENER, "open", lambda req, timeout: pytest.fail("nothing is fetched"))
+    for tries in (0, -1):
+        with pytest.raises(ValueError, match=f"tries is {tries}: give 1 or more"):
+            cat.fetch(ZIP, tries=tries)

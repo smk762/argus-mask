@@ -1759,3 +1759,38 @@ console.log(JSON.stringify({{ asked, state: job.state, buttons: ['send', 'stop']
             "or check the screens."
         ],
     }
+
+
+def test_reach_maps_only_network_errors_to_unreachable() -> None:
+    """Only browser network TypeErrors become the 'editor not running' message, preserving the original cause."""
+    out = _node("""
+const location = { host: '127.0.0.1:8111' };
+async function caseOf(err) {
+  globalThis.fetch = async () => { throw err; };
+  try {
+    await reach('/health');
+    return { threw: false };
+  } catch (caught) {
+    return {
+      threw: true,
+      name: caught.name,
+      isTypeError: caught instanceof TypeError,
+      same: caught === err,
+      message: caught.message,
+      hasCause: caught.cause === err,
+    };
+  }
+}
+const net = await caseOf(new TypeError('Failed to fetch'));
+const badUrl = await caseOf(new TypeError("Failed to execute 'fetch': Invalid URL"));
+const policy = await caseOf(new Error('blocked by policy'));
+const abort = await caseOf(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+console.log(JSON.stringify({ net, badUrl, policy, abort }));
+""")
+    assert "does not answer" in out["net"]["message"]
+    assert "Failed to fetch" in out["net"]["message"]
+    assert out["net"]["hasCause"] is True
+    assert out["badUrl"]["same"] is True and out["badUrl"]["isTypeError"] is True
+    assert "does not answer" not in out["badUrl"]["message"]
+    assert out["policy"]["same"] is True and "does not answer" not in out["policy"]["message"]
+    assert out["abort"]["same"] is True and out["abort"]["name"] == "AbortError"

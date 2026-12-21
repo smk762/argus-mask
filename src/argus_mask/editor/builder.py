@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import safe_name
 
 from argus_mask import __version__
 from argus_mask.editor.library import AssetLibrary, credits, licence_expression
@@ -412,6 +413,7 @@ class Builder:
     @staticmethod
     def _framed(work: Path, name: str) -> FramedModel:
         """The model Blender wrote for framing *name*, checked, with a camera that shows all of it."""
+        name = safe_name(name, label="framing")  # one path segment, whatever the preset called its framing
         path = work / f"{name}.glb"
         if not path.is_file():
             raise BuildError(f"Blender finished but wrote no {name} model")
@@ -484,7 +486,9 @@ class Builder:
             store = FaceStore(root)
             accepted, refused = store.scan()
             for manifest in accepted:
-                model = root / manifest.id / manifest.model.file
+                # Both checked when the store accepted the face; checked again here, where they become a path.
+                file = safe_name(manifest.model.file, max_len=255, label="model file")
+                model = root / safe_name(manifest.id, label="face id") / file
                 entry = out.setdefault(manifest.id, {"id": manifest.id, "export": None, "preview": None})
                 entry[place] = {
                     "name": manifest.name,
