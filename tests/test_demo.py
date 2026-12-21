@@ -190,6 +190,20 @@ def test_the_opsec_gate_refuses_and_never_echoes_the_denylist() -> None:
     assert docs.denylist({"OPSEC_DENYLIST": "a, b\nc"}) == ["a", "b", "c"]
 
 
+def test_a_git_call_that_hangs_refuses_the_build_instead_of_hanging_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _build().docs_page
+
+    def hang(command: list[str], **kwargs: object) -> None:
+        assert kwargs.get("timeout"), f"{command} is waited on with no timeout"
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(docs.subprocess, "run", hang)
+    with pytest.raises(docs.Refused, match="git rev-parse HEAD did not answer"):
+        docs.git("rev-parse", "HEAD")
+    with pytest.raises(docs.Refused, match="did not answer"):
+        docs.committed("0" * 40, "README.md")
+
+
 def test_agent_and_planning_files_never_go_out_from_docs_either(tmp_path: Path) -> None:
     docs = _build().docs_page
     (tmp_path / "docs").mkdir()
