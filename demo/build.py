@@ -258,7 +258,7 @@ def main() -> None:
         sys.exit("index.html has lost the strip marker")
     page = page.replace(MARKER, strip_html())
     (out / "index.html").write_text(page, encoding="utf-8")
-    for name in ("demo.css", "docs.css", "player.js", "og.png"):
+    for name in ("demo.css", "docs.css", "player.js", "og.png", "favicon.ico"):
         shutil.copyfile(HERE / name, out / name)
     (out / "vendor" / "dh").mkdir(parents=True)
     for name in DH_FILES:

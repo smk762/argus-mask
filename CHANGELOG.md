@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The hosted demo serves `/favicon.ico`**, the Dragonhound icon, where browsers asking for it got a 404.
+
 ### Changed
 
 - **The Audio2Face server's port is 8112, not 8110** (#312), which SUITE.md gives to argus-realms. Recreate the a2f
