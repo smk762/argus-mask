@@ -104,3 +104,31 @@ def test_every_model_file_has_a_pinned_digest() -> None:
         for size, sha256 in server.MODEL_DIGESTS[model].values():
             assert size > 0
             assert len(sha256) == 64 and int(sha256, 16) >= 0
+
+
+def test_a_model_json_write_cut_short_leaves_the_one_the_worker_loads(tmp_path: Path, monkeypatch) -> None:
+    """The JSON goes in whole by a rename: a write that dies partway leaves the last good file, not half of one."""
+    import json  # noqa: PLC0415
+
+    monkeypatch.setenv("A2F_DATA", str(tmp_path))
+    monkeypatch.setattr(server, "_gpu_name", lambda: "Test GPU")
+    config = server.Config()
+    model_dir = tmp_path / "models" / f"{config.repo.split('/')[-1]}@{config.revision[:12]}"
+    model_dir.mkdir(parents=True)
+    for name in server.MODEL_FILES:
+        (model_dir / name).write_bytes(b"x")
+    (model_dir / "network-b1-trtunknown-test-gpu.trt").write_bytes(b"engine")
+    model_json = server.prepare(config, lambda _: None)
+    good = json.loads(model_json.read_text())
+    assert good["networkPath"] == "network-b1-trtunknown-test-gpu.trt"
+
+    def cut_short(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        with self.open("w") as out:
+            out.write(data[: len(data) // 2])
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", cut_short)
+    with pytest.raises(OSError, match="No space left"):
+        server.prepare(config, lambda _: None)
+    assert json.loads(model_json.read_text()) == good
+    assert sorted(p.name for p in model_dir.glob("a2f-*")) == [model_json.name]  # and nothing half-written beside it

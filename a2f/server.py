@@ -401,22 +401,29 @@ def prepare(config: Config, phase) -> Path:  # noqa: ANN001
         log(f"engine built in {time.monotonic() - started:.0f} s: {engine}")
 
     model_json = model_dir / f"a2f-{key}.json"
-    model_json.write_text(
-        json.dumps(
-            {
-                "networkInfoPath": "network_info.json",
-                "networkPath": engine.name,
-                "emotionDatabasePath": "implicit_emo_db.npz",
-                "modelConfigPath": "model_config.json",
-                "modelDataPath": "model_data.npz",
-                "blendshapePaths": {
-                    "skin": {"config": "bs_skin_config.json", "data": "bs_skin.npz"},
-                    "tongue": {"config": "bs_tongue_config.json", "data": "bs_tongue.npz"},
+    # Written aside and renamed in, like the engine: a write cut short never leaves half a file under the name the
+    # worker loads.
+    json_part = model_json.with_name(model_json.name + ".part")
+    try:
+        json_part.write_text(
+            json.dumps(
+                {
+                    "networkInfoPath": "network_info.json",
+                    "networkPath": engine.name,
+                    "emotionDatabasePath": "implicit_emo_db.npz",
+                    "modelConfigPath": "model_config.json",
+                    "modelDataPath": "model_data.npz",
+                    "blendshapePaths": {
+                        "skin": {"config": "bs_skin_config.json", "data": "bs_skin.npz"},
+                        "tongue": {"config": "bs_tongue_config.json", "data": "bs_tongue.npz"},
+                    },
                 },
-            },
-            indent=2,
+                indent=2,
+            )
         )
-    )
+        json_part.replace(model_json)
+    finally:
+        json_part.unlink(missing_ok=True)
     return model_json
 
 
