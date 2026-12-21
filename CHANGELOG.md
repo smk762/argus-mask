@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 ### Changed
 
 - **The Audio2Face server's port is 8112, not 8110** (#312), which SUITE.md gives to argus-realms. Recreate the a2f
@@ -23,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
 - The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
+- Deleting a voice on the Voices page asks the TTS service that holds the clone, whatever service the page names. A
+  voice whose service is not an HTTP one is refused with a 409 and kept, not trashed.
+- `record` refuses a clip name that differs only in case from its own WAV, take or frames, which on a case-insensitive
+  file system (macOS, Windows) would overwrite them.
+- `lam/refine_gaussians.py` reads `offset.ply` up to the same size limit as other archive members, and `a2f/check.py`
+  reports a malformed URL instead of raising.
 
 ## [0.6.0] - 2026-12-18
 
@@ -903,7 +911,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
   when the model sends no frame for 10 s while audio waits on it.
 
-[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/smk762/argus-mask/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/smk762/argus-mask/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smk762/argus-mask/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smk762/argus-mask/compare/v0.3.0...v0.4.0
