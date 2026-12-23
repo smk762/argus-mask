@@ -14,7 +14,7 @@ from argus_mask.arkit import ARKIT_52
 from argus_mask.config import Settings
 from argus_mask.models import Health, StreamHeader
 from argus_mask.server.app import _DriverProbe, create_app
-from tests.helpers import fake_a2f, make_face, tone
+from tests.helpers import fake_a2f, make_face, tone, write_wav
 
 HELLO = json.dumps({"sample_rate": 24000, "channels": 1, "format": "f32le"})
 
@@ -292,14 +292,16 @@ def test_a_cross_site_page_cannot_open_either_socket(assets) -> None:
         (("other",), "testserver", False),
     ],
 )
-def test_a_screen_served_by_name_needs_the_name_trusted(assets, trusted, host, allowed) -> None:
+def test_a_screen_served_by_name_needs_the_name_trusted(assets, tmp_path, trusted, host, allowed) -> None:
+    audio = write_wav(tmp_path / "a.wav", np.zeros(2400, dtype=np.float32))
     app = create_app(Settings(assets_dir=assets, trusted_hosts=trusted))
     with TestClient(app) as client:
         headers = {"origin": f"http://{host}", "host": host}
         if allowed:
             with client.websocket_connect("/session/test-head/view", headers=headers):
                 pass
-            assert client.post("/push?face=test-head", content=b"", headers=headers).status_code != 403
+            pushed = client.post("/push?face=test-head", content=audio.read_bytes(), headers=headers)
+            assert pushed.status_code == 200, pushed.text
         else:
             with (
                 pytest.raises(WebSocketDisconnect),

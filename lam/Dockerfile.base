@@ -6,7 +6,8 @@
 #
 # The FBX SDK (Autodesk, fbx-2020.3.4 cp310 wheel) is needed by LAM's avatar export (ASCII FBX to binary). It is not
 # redistributable: download it yourself and point the `fbx` build context at it.
-FROM nvidia/cuda:12.1.1-devel-ubuntu22.04
+# Pinned by digest: the tag says which image, the digest makes it so.
+FROM nvidia/cuda:12.1.1-devel-ubuntu22.04@sha256:7012e535a47883527d402da998384c30b936140c05e2537158c80b8143ee7425
 ENV DEBIAN_FRONTEND=noninteractive TORCH_CUDA_ARCH_LIST="8.6" FORCE_CUDA=1 PIP_NO_CACHE_DIR=1 MAX_JOBS=8
 RUN apt-get update && apt-get install -y --no-install-recommends python3.10 python3.10-dev python3.10-venv python3-pip \
       git build-essential ffmpeg libgl1 libglib2.0-0 libegl1 libgles2 && rm -rf /var/lib/apt/lists/* \
