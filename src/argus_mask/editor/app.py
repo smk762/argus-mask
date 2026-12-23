@@ -179,9 +179,9 @@ from argus_mask.models import (
     is_safe_name,
 )
 from argus_mask.portraits import DEFAULT_STYLE, TEMPLATES
-from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body, sends
+from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body
 from argus_mask.voice import analyse, assess
-from argus_mask.web import open_http
+from argus_mask.web import open_http, sends
 
 log = structlog.get_logger(__name__)
 

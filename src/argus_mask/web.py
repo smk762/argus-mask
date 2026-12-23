@@ -4,12 +4,15 @@ urllib's own opener (``urlopen``, ``build_opener``) also opens ``file:``, ``ftp:
 redirect to ``ftp:``. Every address mask opens is a service on the network (its server, darkroom, curator, a TTS
 service, a pack host), so :func:`http_opener` registers only the http(s) handlers, and :func:`open_http` checks the
 scheme of the very URL it opens. Anything else fails before a byte is read.
+
+:func:`sends` is the one helper here for answering: the route options both apps give a route that returns a file.
 """
 
 from __future__ import annotations
 
 import urllib.parse
 import urllib.request
+from typing import Any
 
 HTTP_SCHEMES = ("http", "https")
 
@@ -66,3 +69,11 @@ def open_http(
         raise NotHttp(f"{url!r} is not an http(s) URL: give the service's http:// or https:// address")
     request = urllib.request.Request(url, data=data, method=method, headers=headers or {})  # noqa: S310 - checked above
     return (opener or OPENER).open(request, timeout=timeout)
+
+
+def sends(*media: str) -> dict[str, Any]:
+    """Route options for an answer that is a file: OpenAPI then names its media types, not FastAPI's default JSON."""
+    from fastapi.responses import Response  # noqa: PLC0415 - the server extra
+
+    content = {kind: {"schema": {"type": "string", "format": "binary"}} for kind in media}
+    return {"response_class": Response, "responses": {200: {"description": "The file", "content": content}}}

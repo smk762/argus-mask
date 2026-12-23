@@ -44,7 +44,7 @@ from argus_cortex.server import WriteGuard, constant_refuse, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -77,6 +77,7 @@ from argus_mask.models import (
 )
 from argus_mask.performance import BLOCK_MS, Performer, make_header
 from argus_mask.take import line
+from argus_mask.web import sends
 
 log = structlog.get_logger(__name__)
 
@@ -297,12 +298,6 @@ def install_guards(app: FastAPI, cfg: Settings) -> Callable:
         allow_headers=["*"],
     )
     return origin_refusal
-
-
-def sends(*media: str) -> dict[str, Any]:
-    """Route options for an answer that is a file: OpenAPI then names its media types, not FastAPI's default JSON."""
-    content = {kind: {"schema": {"type": "string", "format": "binary"}} for kind in media}
-    return {"response_class": Response, "responses": {200: {"description": "The file", "content": content}}}
 
 
 def add_scene_routes(app: FastAPI, plates: PlateStore) -> None:
