@@ -321,7 +321,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose.yaml` says the a2f server has no auth: publish it only where the broker's host alone can reach it.
 - **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
   the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
-  nothing. Otherwise run `chown -R 1000:1000` on `ASSETS_DIR`, or use group ownership (mode `750`/`640` with a matching `group_add`). Do not make `ASSETS_DIR` world-readable (`chmod -R o+rX`), because it holds `.consent/`, `.trash/` and `.guided/` records.
+  nothing. Otherwise run `chown -R 1000:1000` on `ASSETS_DIR`. Group ownership (mode `750`/`640` with a matching
+  `group_add`) is not enough for a consented face: consent records are written mode `600`, so only their owner can
+  read them and the face is refused. Do not make `ASSETS_DIR` world-readable (`chmod -R o+rX`), because it holds
+  `.consent/`, `.trash/` and `.guided/` records.
 
 - **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
   (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
