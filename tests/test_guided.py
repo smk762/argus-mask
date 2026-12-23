@@ -1125,3 +1125,16 @@ async def test_a_stop_waited_out_by_a_write_is_cleared_from_the_task() -> None:
     release.set()
     assert await task == "stored"
     assert task.cancelling() == 0
+
+
+def test_folder_refuses_symlinked_intermediate_directory(tmp_path: Path) -> None:
+    """A symlink planted at a subfolder name inside a build must be refused before creating directories through it."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    build_dir = store.directory("guide").resolve()
+    (build_dir / "c1").symlink_to(outside)
+    with pytest.raises(GuidedError, match=r"symlink|outside"):
+        store._folder("guide", build_dir / "c1" / "sub" / "portrait.png")
+    assert not (outside / "sub").exists()

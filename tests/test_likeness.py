@@ -345,3 +345,16 @@ async def test_a_stop_while_the_result_is_written_reports_what_was_stored(rig: R
     await asyncio.sleep(0)
     found = rig.store.load("guide").get("likeness", "c1")
     assert found is not None and (job.state, job.status) == ("done", "passed")
+
+
+def test_non_object_likeness_json_records_failed_check(rig: Rig) -> None:
+    """Valid JSON with the wrong shape produces a clean failed likeness check instead of an AttributeError."""
+    rig.built()
+    for payload in ("[1, 2, 3]", '{"scores": [1, 2]}'):
+        (rig.fake / "scores.json").write_text(payload)
+        job, found = asyncio.run(score(rig))
+        assert job.state == "failed"
+        assert found is not None and found.standing == "failed"
+        assert found.checks[0].name == "likeness" and found.checks[0].verdict == "failed"
+        assert "JSON object" in (found.checks[0].reason or "")
+        assert "AttributeError" not in (job.error or "")
