@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by name.
 - The demo's reach check (`demo/bombadil/reached.mjs`) counts a page with no caption or scrubber field as not having
   shown one, where it crashed or counted the caption as seen.
+- The age read ranks a face whose `bbox` curator sent as an object last, where it stopped the step with a `KeyError`.
+- The demo's docs build refuses, with what to check, when a `git` call does not answer in 60 s, where it waited
+  for ever.
 
 ### Changed
 
