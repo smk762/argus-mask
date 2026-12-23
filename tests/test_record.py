@@ -112,10 +112,8 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
         async with _pushing(server, 0.5, 0.2):
             try:
                 rec = await record.record(server, "test-head", out, width=160, height=120, keep=True)
-            except record.RecordError as exc:
-                if "no browser" in str(exc):
-                    pytest.skip(str(exc))
-                raise
+            except record.NoBrowserError as exc:
+                pytest.skip(str(exc))
         return rec
 
     rec = asyncio.run(run())
@@ -336,10 +334,8 @@ def test_two_recordings_of_one_take_match_at_high(server, tmp_path: Path, scene:
         try:
             for n in ("a", "b"):
                 await record.render_frames(page, rec, tmp_path / n, width=160, height=120)
-        except record.RecordError as exc:
-            if "no browser" in str(exc):
-                pytest.skip(str(exc))
-            raise
+        except record.NoBrowserError as exc:
+            pytest.skip(str(exc))
         return rec
 
     rec = asyncio.run(run())
@@ -392,10 +388,8 @@ def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> Non
             try:
                 for n in ("a", "b"):
                     await record.render_frames(page, rec, tmp_path / n, width=640, height=480)
-            except record.RecordError as exc:
-                if "no browser" in str(exc):
-                    pytest.skip(str(exc))
-                raise
+            except record.NoBrowserError as exc:
+                pytest.skip(str(exc))
             return rec
 
         rec = asyncio.run(run())
@@ -526,9 +520,18 @@ def test_a_backend_failing_with_no_message_closes_its_browser_and_falls_through(
     api.async_playwright = Playwright
     monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
     monkeypatch.setitem(sys.modules, "playwright.async_api", api)
-    with pytest.raises(record.RecordError, match="gpu: TimeoutError; software: TimeoutError"):
+    with pytest.raises(record.RecordError, match="gpu: TimeoutError; software: TimeoutError") as failed:
         asyncio.run(record.render_frames("http://x/", _recording(), tmp_path / "frames"))
     assert len(closed) == len(record.BACKENDS)
+    # A browser started, so this is a failure to render: the tests above must not skip on it.
+    assert not isinstance(failed.value, record.NoBrowserError)
+
+    async def not_installed(self, args):  # noqa: ANN001, ANN202
+        raise RuntimeError("Executable doesn't exist")
+
+    monkeypatch.setattr(Chromium, "launch", not_installed)
+    with pytest.raises(record.NoBrowserError, match="Executable doesn't exist"):
+        asyncio.run(record.render_frames("http://x/", _recording(), tmp_path / "none"))
 
 
 def _raw_ssl_error(reason: str) -> ssl.SSLError:

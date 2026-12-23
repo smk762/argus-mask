@@ -52,12 +52,42 @@ def test_dockerfile_builds_the_wheel_with_the_version_arg() -> None:
 
 
 def _is_push_step(step: dict) -> bool:
-    """Whether *step* runs ``docker push`` (ignoring comments and quoted mentions such as ``echo``)."""
-    for raw in str(step.get("run", "")).splitlines():
-        line = re.sub(r"#.*$", "", raw).strip()
-        if re.search(r"(?:^|[;&|]\s*|\bdo\s+)docker\s+push\b", line):
-            return True
-    return False
+    """Whether *step* runs ``docker push``: the words anywhere outside a comment or a quoted string, whatever comes
+    before them (``then``, ``sudo``, ``$(``). An unquoted mention counts too: better a false alarm than a push missed."""
+    run = str(step.get("run", "")).replace("\\\n", " ")
+
+    def bare(found: re.Match[str]) -> str:
+        text = found[0]
+        # Double quotes still run what is in $( ) or backticks.
+        return text.strip('"') if text.startswith('"') and ("$(" in text or "`" in text) else ""
+
+    # One pass, so a # inside quotes starts no comment and a quote inside a comment opens no string.
+    code = re.sub(r"""(?m)(?<!\S)#.*$|'[^']*'|"(?:\\.|[^"\\])*\"""", bare, run)
+    return bool(re.search(r"(?<![\w.-])docker[ \t]+push\b", code))
+
+
+@pytest.mark.parametrize(
+    ("run", "pushes"),
+    [
+        ('docker push "$TAG"', True),
+        ('for tag in $TAGS; do docker push "$tag"; done', True),
+        ('if [ -n "$TAG" ]; then docker push "$TAG"; fi', True),
+        ("sudo docker push app", True),
+        ("(docker push app)", True),
+        ('id="$(docker push app)"', True),
+        ("xargs -n1 docker push < tags", True),
+        ("docker \\\n  push app", True),
+        ('docker tag app "app #1" && docker push app', True),
+        ("# don't wait\ndocker push app", True),
+        ("# docker push app", False),
+        ("docker build . # then docker push app", False),
+        ('echo "docker push happens later"', False),
+        ("echo 'docker push happens later'", False),
+        ("docker pull app", False),
+    ],
+)
+def test_a_push_is_seen_wherever_the_shell_would_run_it(run: str, pushes: bool) -> None:
+    assert _is_push_step({"run": run}) is pushes
 
 
 def _version_check_gates_push(steps: list[dict], build_index: int) -> None:
