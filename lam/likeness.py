@@ -269,6 +269,9 @@ def scores_for_record(result: dict) -> dict[str, float]:
 # ---- what needs more than numpy --------------------------------------------------------------------------
 
 
+DETECT_TIMEOUT_S = 120  # detect.py on three pictures takes seconds: past this it is stuck, not slow
+
+
 def detect(paths: list[str]) -> np.ndarray:
     """MediaPipe's 478 points for each picture, x and y in 0..1 (NaN where it found no face): detect.py, run in
     the image's MediaPipe environment."""
@@ -277,7 +280,18 @@ def detect(paths: list[str]) -> np.ndarray:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "points.npz"
         detector = Path(__file__).resolve().parent / "landmarks" / "detect.py"
-        subprocess.run([python, str(detector), str(model), str(out), *paths], check=True, capture_output=True)  # noqa: S603
+        try:
+            subprocess.run(  # noqa: S603
+                [python, str(detector), str(model), str(out), *paths],
+                check=True,
+                capture_output=True,
+                timeout=DETECT_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"MediaPipe's detector gave no answer for {len(paths)} picture(s) in {DETECT_TIMEOUT_S:g} s and was "
+                f"stopped: check {python} runs and the machine is not out of memory, then score the head again"
+            ) from None
         return np.load(out)["points"]
 
 

@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joined, and leave the baseline (51 hits to 38).
 ### Fixed
 
+- `lam/frontend.py` and `lam/likeness.py` stop the MediaPipe detector after 120 s and say so, where a detector that
+  hung held the head build or the likeness score for ever. The release gate's check that the image copies only the
+  wheel from the build stage now refuses `/dist/.` and `/dist/*` too.
 - **Deleting a voice no longer trashes its record on a 404 alone.** A TTS service also answers 404 for an id it could
   not match, and the record is the only way from the editor (a consent revocation included) to the clone. The record
   goes once the service's own list shows the clone is not there; otherwise the delete is refused (502) and says what

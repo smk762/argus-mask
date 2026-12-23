@@ -215,24 +215,6 @@
    "path": "demo/build.py",
    "text": "subprocess.run( # noqa: S603 - our own script, fixed arguments",
    "count": 1
-  },
-  {
-   "rule": "subprocess-timeout",
-   "path": "demo/docs_page.py",
-   "text": "return subprocess.run( # noqa: S603 - fixed arguments",
-   "count": 2
-  },
-  {
-   "rule": "subprocess-timeout",
-   "path": "lam/frontend.py",
-   "text": "subprocess.run(",
-   "count": 1
-  },
-  {
-   "rule": "subprocess-timeout",
-   "path": "lam/likeness.py",
-   "text": "subprocess.run([python, str(detector), str(model), str(out), *paths], check=True, capture_output=True) # noqa: S603",
-   "count": 1
   }
  ]
 }
