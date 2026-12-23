@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
+import numpy as np
 import pytest
 import websockets
 from fastapi import FastAPI
@@ -113,3 +115,32 @@ def test_the_token_comes_from_the_environment_and_stays_out_of_repr(monkeypatch:
     assert cfg.a2f_token == "s3cret"
     assert "s3cret" not in repr(cfg)
     assert build_driver("a2f", a2f_url="http://127.0.0.1:9", a2f_token=cfg.a2f_token)._token == "s3cret"
+
+
+class _Closed:
+    """A socket the server closed before our next send. ``unread`` is what it had sent that nobody has read."""
+
+    def __init__(self, *unread: dict) -> None:
+        self._unread = [json.dumps(m) for m in unread]
+
+    async def send(self, _data: object) -> None:
+        raise websockets.ConnectionClosedOK(None, None)
+
+    async def recv(self) -> str:
+        if not self._unread:
+            raise websockets.ConnectionClosedOK(None, None)
+        return self._unread.pop(0)
+
+
+@pytest.mark.parametrize("step", ["feed", "finish"])
+def test_a_stream_closed_before_a_send_still_gives_the_servers_reason(step: str) -> None:
+    """The error may be behind frames nobody has read yet: read on to it, not "closed the stream"."""
+
+    async def run(*unread: dict) -> None:
+        session = A2FSession(_Closed(*unread), [0], fps=30)
+        await (session.feed(np.zeros(160, dtype=np.float32)) if step == "feed" else session.finish())
+
+    with pytest.raises(DriverError, match="the model fell over"):
+        asyncio.run(run({"i": 0, "weights": [0.5]}, {"error": "the model fell over"}))
+    with pytest.raises(DriverError, match="a2f closed the stream"):
+        asyncio.run(run({"i": 0, "weights": [0.5]}))
