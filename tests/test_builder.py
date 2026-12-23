@@ -90,6 +90,7 @@ def test_the_cache_key_changes_when_mpfb_or_its_assets_change(tmp_path: Path) ->
         os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
 
     first = key()
+    assert key() == first, "an unchanged install is served from the cache"
     touch(manifest, 'version = "2.0.0"\n# upgraded\n')
     second = key()
     assert second != first
