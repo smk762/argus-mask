@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The age read ranks a face whose `bbox` curator sent as an object last, where it stopped the step with a `KeyError`.
 - The demo's docs build refuses, with what to check, when a `git` call does not answer in 60 s, where it waited
   for ever.
+- A stream the Audio2Face server ends with an error reports that error, where it sometimes said only that a2f closed
+  the stream (when the server had closed before the next audio was sent).
 
 ### Changed
 
