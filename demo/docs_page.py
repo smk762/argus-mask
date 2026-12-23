@@ -116,13 +116,27 @@ def gate(label: str, text: str, deny: list[str]) -> None:
         raise Refused(f"opsec gate refused {label}; fix it at the source, nothing is redacted:\n{lines}")
 
 
+GIT_TIMEOUT_S = 60
+
+
+def _stalled(args: tuple[str, ...]) -> Refused:
+    return Refused(
+        f"git {' '.join(args)} did not answer in {GIT_TIMEOUT_S} s: check for a stale .git/index.lock or a "
+        "prompt it is waiting on, then build again"
+    )
+
+
 def git(*args: str) -> str:
-    return subprocess.run(  # noqa: S603 - fixed arguments
-        ["git", "-C", str(ROOT), *args],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    try:
+        return subprocess.run(  # noqa: S603 - fixed arguments
+            ["git", "-C", str(ROOT), *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=GIT_TIMEOUT_S,
+        ).stdout.strip()
+    except subprocess.TimeoutExpired:
+        raise _stalled(args) from None
 
 
 def committed(commit: str, path: str) -> bytes:
@@ -132,7 +146,10 @@ def committed(commit: str, path: str) -> bytes:
             ["git", "-C", str(ROOT), "cat-file", "blob", f"{commit}:{path}"],  # noqa: S607
             capture_output=True,
             check=True,
+            timeout=GIT_TIMEOUT_S,
         ).stdout
+    except subprocess.TimeoutExpired:
+        raise _stalled(("cat-file", "blob", f"{commit}:{path}")) from None
     except subprocess.CalledProcessError:
         raise Refused(f"{path} is not in {commit[:7]}: commit it, the docs are published from the commit") from None
 
