@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
   and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
   configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.
+- `lam/Dockerfile.base` names its CUDA image by digest as well as tag, so a tag pushed again changes nothing.
+- `record` raises `NoBrowserError` (a `RecordError`) when no browser starts at all, apart from one that starts and
+  cannot render the face.
 
 ## [0.7.0] - 2026-12-21
 

@@ -56,6 +56,10 @@ class RecordError(Exception):
     """A clip that cannot be made."""
 
 
+class NoBrowserError(RecordError):
+    """No browser started on this machine, so no face was tried."""
+
+
 @dataclass
 class Recording:
     header: StreamHeader
@@ -164,12 +168,14 @@ async def render_frames(
     names = list(recording.header.blendshapes)
     async with async_playwright() as p:
         browser = page = None
+        launched = False
         failures = []
         # The machine's GPU through EGL is about ten times faster than SwiftShader on a head this size.
         # A host with no usable GPU fails to load the face on the first try and falls through.
         for backend, args in BACKENDS:
             try:
                 browser = await p.chromium.launch(args=args)
+                launched = True
                 page = await browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
                 await page.goto(page_url)
                 await page.wait_for_function(
@@ -191,7 +197,8 @@ async def render_frames(
                     browser = page = None
                     failures.append(f"{backend}: {(str(exc).splitlines() or [type(exc).__name__])[0]}")
         if page is None or browser is None:
-            raise RecordError("no browser could render the face: " + "; ".join(failures))
+            why = "no browser could render the face: " + "; ".join(failures)
+            raise RecordError(why) if launched else NoBrowserError(why)
         try:
             total = len(recording.frames)
             # The cues, before any pose: a body framing gestures by them (the viewer ignores them otherwise).
