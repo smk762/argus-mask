@@ -67,14 +67,21 @@ def test_a_fetched_head_is_one_the_server_will_serve(tmp_path, published) -> Non
     assert served["calls"] == 1
 
 
-@pytest.mark.parametrize("tamper", ["changed", "truncated", "padded"])
-def test_a_download_that_does_not_match_the_lock_leaves_nothing(tmp_path, published, tamper: str) -> None:
+@pytest.mark.parametrize(
+    ("tamper", "pattern"),
+    [
+        ("changed", r"sha256 is .*, the lock expects"),
+        ("truncated", r"got \d+ bytes, the lock expects"),
+        ("padded", r"more than the \d+ bytes the lock expects"),
+    ],
+)
+def test_a_download_that_does_not_match_the_lock_leaves_nothing(tmp_path, published, tamper: str, pattern: str) -> None:
     locks, served = published
     body = served["body"]
     served["body"] = {"changed": body[:-1] + bytes([body[-1] ^ 1]), "truncated": body[:-10], "padded": body + b"extra"}[
         tamper
     ]
-    with pytest.raises(fetch_stock_head.FetchError):
+    with pytest.raises(fetch_stock_head.FetchError, match=pattern):
         fetch_stock_head.fetch("stock-test", tmp_path / "assets", lock_dir=locks)
     assert not (tmp_path / "assets" / "stock-test" / "manifest.json").exists()
     assert list((tmp_path / "assets").rglob("*.glb")) == [] and list((tmp_path / "assets").rglob("*.part")) == []

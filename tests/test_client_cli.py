@@ -77,6 +77,12 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     (directory / "head.glb").write_bytes(make_glb(["jawOpen", "jawLeft"]))
     changed = runner.invoke(app, ["inspect", str(directory)])
     assert changed.exit_code == 1 and "sha256 does not match" in changed.output
+    refused_json = runner.invoke(app, ["inspect", str(directory), "--json"])
+    assert refused_json.exit_code == 1
+    refused_report = json.loads(refused_json.stdout)
+    assert refused_report["manifest"] is None
+    assert "sha256 does not match" in (refused_report["refused"] or "")
+    assert refused_report["present"] == ["jawLeft", "jawOpen"]
 
 
 def test_inspect_defaults_to_a_personal_face(tmp_path) -> None:

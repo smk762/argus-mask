@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -58,7 +59,17 @@ def fake_portrait_darkroom(
                 "checkpoint": {"name": body.get("checkpoint") or CHECKPOINT},
                 "sampling": body.get("sampling") or {},
                 "loras": loras if loras is not None else body.get("loras") or [],
-                "init_image": {"sha256": "ab" * 32} if body.get("init_image") else None,
+                "init_image": (
+                    {
+                        "sha256": hashlib.sha256(
+                            base64.b64decode(body["init_image"]["data_base64"])
+                            if isinstance(body["init_image"], dict) and "data_base64" in body["init_image"]
+                            else json.dumps(body["init_image"], sort_keys=True).encode()
+                        ).hexdigest()
+                    }
+                    if body.get("init_image")
+                    else None
+                ),
             },
             "guard": {"enforcing_policy": body.get("enforcing_policy") or policy},
             "image": {"sha256": sha},
