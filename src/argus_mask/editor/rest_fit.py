@@ -25,7 +25,7 @@ import structlog
 
 from argus_mask.config import RestSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
-from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
+from argus_mask.editor.scripts import MEDIAPIPE_RUN, HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
 
@@ -262,14 +262,14 @@ class RestFits:
     async def _script(self, job: RestJob, url: str, portrait: Path, out: Path) -> dict[str, Any]:
         s = self.settings
         assert s.script is not None and s.landmarker is not None  # noqa: S101
-        # pillow and mediapipe are not package deps: pull them for this run only.
+        # pillow, playwright and mediapipe are not package deps: pull them for this run only.
         argv = [
             s.uv,
-            "run",
+            *MEDIAPIPE_RUN,
             "--with",
             "pillow",
             "--with",
-            "mediapipe==0.10.14",
+            "playwright",
             "--with",
             "numpy",
             "python",

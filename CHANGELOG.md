@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joined, and leave the baseline (51 hits to 38).
 ### Fixed
 
+- **The rest fit, the speech check and the LAM image install again.** All three pinned MediaPipe 0.10.14, which PyPI no
+  longer offers. They now pin 0.10.21, and a test keeps the image and the editor on one version. An image already built
+  keeps working.
+- The rest fit and the speech check run on Python 3.12 in an environment of their own, where a checkout on 3.13 had no
+  MediaPipe to install. The rest fit also brings its own Playwright.
 - `lam/frontend.py` and `lam/likeness.py` stop the MediaPipe detector after 120 s and say so, where a detector that
   hung held the head build or the likeness score for ever. The release gate's check that the image copies only the
   wheel from the build stage now refuses `/dist/.` and `/dist/*` too.
