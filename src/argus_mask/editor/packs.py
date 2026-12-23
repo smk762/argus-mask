@@ -349,6 +349,7 @@ def download(pack: Pack, dest: Path, progress: Callable[[int], None], opener: Op
     if pack.sha256 is None:
         raise PackError(f"{pack.id} is not pinned")
     limit = int((pack.bytes or MAX_UNPACKED) * DOWNLOAD_SLACK)
+    reported = 0
     errors = []
     for url in pack.urls:
         host = urllib.parse.urlsplit(url).hostname
@@ -365,7 +366,9 @@ def download(pack: Pack, dest: Path, progress: Callable[[int], None], opener: Op
                             raise PackError(f"{host} sent more than the catalogued {pack.bytes} bytes")
                         digest.update(chunk)
                         out.write(chunk)
-                        progress(size)
+                        shown = min(size, pack.bytes) if pack.bytes else size
+                        reported = max(reported, shown)
+                        progress(reported)
             finally:
                 with contextlib.suppress(Exception):
                     reply.close()  # type: ignore[attr-defined]

@@ -7,7 +7,7 @@ on research-only data). `install()` replaces the tracker's constructor and `prep
 - the crop is VGGHeads' head box, expanded and resized exactly as LAM does it (MIT code; CC BY-NC weights);
 - the matte is BiRefNet-portrait (MIT), composited on white as LAM's was;
 - the landmarks are MediaPipe Face Mesh's (Apache-2.0), the 68 of `landmarks/ibug68.py`, which
-  `landmarks/embedding.json` places on FLAME. MediaPipe runs in its own environment (it needs numpy 2).
+  `landmarks/embedding.json` places on FLAME. MediaPipe runs in its own environment (it needs a newer numpy).
 
 What it writes is what LAM's fit reads: `images/`, `mask/`, `alpha_maps/` and `landmark2d/landmarks.npz` under
 `<output>/preprocess/<name>/`. The fit (`optimize`) and the export are LAM's, unchanged.

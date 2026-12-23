@@ -17,7 +17,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-OUT=$ROOT/work/refine-spike
+IMAGE_TAG=$(printf '%s' "$IMAGE" | tr -c 'A-Za-z0-9._-' '_')
+RUN_TAG="scale-${STEPS_SCALE}_seed-${SEED}_${IMAGE_TAG}"
+OUT=$ROOT/work/refine-spike/$RUN_TAG
 mkdir -p "$OUT"
 FACES=(splat-01 lam-s622 lam-c1022)
 
@@ -42,11 +44,12 @@ for face in "${FACES[@]}"; do
       --repack
 done
 
-python3 - <<'PY' "$OUT" "${FACES[@]}"
+python3 - <<'PY' "$OUT" "$STEPS_SCALE" "$SEED" "$IMAGE" "${FACES[@]}"
 import json, sys
 from pathlib import Path
 out = Path(sys.argv[1])
-faces = sys.argv[2:]
+steps_scale, seed, image = sys.argv[2], sys.argv[3], sys.argv[4]
+faces = sys.argv[5:]
 rows = []
 for face in faces:
     rec = json.loads((out / face / "refine.json").read_text())
@@ -56,6 +59,9 @@ for face in faces:
     rows.append(
         {
             "face": face,
+            "steps_scale": float(steps_scale),
+            "seed": int(seed),
+            "image": image,
             "photo_before": first["photo"],
             "photo_after": last["photo"],
             "delta_photo": last["photo"] - first["photo"],

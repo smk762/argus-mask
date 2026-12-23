@@ -391,11 +391,48 @@ class LikenessJobs:
                 started=started,
                 finished=self.store.clock(),
             )
+        if not isinstance(raw, dict):
+            checks.append(
+                Check(
+                    name="likeness",
+                    verdict="failed",
+                    reason=f"likeness wrote no JSON object (got {type(raw).__name__})",
+                )
+            )
+            return StepResult(
+                step="likeness",
+                candidate=job.candidate,
+                checks=checks,
+                inputs=[pictures[PORTRAIT][0], pictures[RENDER][0]],
+                tools=tools,
+                run=run,
+                started=started,
+                finished=self.store.clock(),
+            )
+        raw_scores = raw.get("scores")
+        if raw_scores is not None and not isinstance(raw_scores, dict):
+            checks.append(
+                Check(
+                    name="likeness",
+                    verdict="failed",
+                    reason=f"likeness scores is not a JSON object (got {type(raw_scores).__name__})",
+                )
+            )
+            return StepResult(
+                step="likeness",
+                candidate=job.candidate,
+                checks=checks,
+                inputs=[pictures[PORTRAIT][0], pictures[RENDER][0]],
+                tools=tools,
+                run=run,
+                started=started,
+                finished=self.store.clock(),
+            )
         if err := raw.get("error"):
             checks.append(Check(name="faces", verdict="failed", reason=str(err)[:2000]))
         else:
             checks.append(Check(name="faces", verdict="passed"))
-            for name, value in (raw.get("scores") or {}).items():
+            for name, value in (raw_scores or {}).items():
                 if isinstance(value, (int, float)) and math.isfinite(value):
                     scores[str(name)] = float(value)
             if "identity" in scores:

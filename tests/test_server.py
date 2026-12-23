@@ -10,6 +10,7 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from argus_mask.arkit import ARKIT_52
 from argus_mask.config import Settings
 from argus_mask.models import Health, StreamHeader
 from argus_mask.server.app import _DriverProbe, create_app
@@ -325,11 +326,19 @@ def test_a2f_down_refuses_the_source_and_sends_no_energy_frames(assets) -> None:
         health = client.get("/health").json()
         assert health["driver"]["name"] == "a2f" and health["driver"]["available"] is False
         assert "does not answer" in health["driver"]["reason"]
-        with client.websocket_connect("/session/test-head/source") as source:
+        with (
+            client.websocket_connect("/session/test-head/view") as viewer,
+            client.websocket_connect("/session/test-head/source") as source,
+        ):
             refusal = source.receive_json()
             assert refusal["type"] == "error" and "the a2f driver is down" in refusal["detail"]
+            with pytest.raises(WebSocketDisconnect):
+                source.receive_json()
+            with pytest.raises(AssertionError, match="sent nothing"):
+                receive(viewer, seconds=0.2)
         stage = app.state.stages["test-head"]
         assert stage.header is None and stage.claimed is False
+        assert client.get("/health").json()["live"] == []
 
 
 def test_a2f_frames_reach_the_viewer_in_arkit_order(assets) -> None:
@@ -351,10 +360,15 @@ def test_a2f_frames_reach_the_viewer_in_arkit_order(assets) -> None:
             assert source.receive_json() == {"type": "done", "frames": 30, "duration_ms": 1000}
             notes, _ = drain(viewer)
     assert notes[0]["driver"] == {"name": "a2f", "model": "fake-a2f"}
+    assert notes[0]["blendshapes"] == list(ARKIT_52)
     jaw = notes[0]["blendshapes"].index("jawOpen")
     frames = [n for n in notes if n["type"] == "frame"]
     # The fake announces its shapes in reverse; the weights still land on jawOpen.
     assert [f["weights"][jaw] for f in frames[:11]] == [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.0]
+    for frame in frames:
+        assert len(frame["weights"]) == len(ARKIT_52)
+        # Idle life adds subtle motion (< 0.05); the driven jawOpen sequence never leaks onto another index.
+        assert all(0.0 <= w < 0.05 for i, w in enumerate(frame["weights"]) if i != jaw)
 
 
 def test_a2f_failing_mid_stream_ends_the_stream_and_tells_the_source(assets) -> None:
@@ -506,6 +520,7 @@ def test_a_viewer_saying_anything_else_is_ignored(client, message) -> None:
         viewer.send_text(json.dumps({"type": "status", "audio": True}))  # still heard after the bad one
         want = [{"display": "flat", "audio_ready": True, "kiosk": False, "sound": "local"}]
         assert _screens(client, want=want) == want
+        assert client.get("/health").json()["live"] == []
 
 
 async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_answer() -> None:

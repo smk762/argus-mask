@@ -386,3 +386,16 @@ def test_state_survives_a_dinov2_folder_that_cannot_be_read(rig: Rig, monkeypatc
 
     monkeypatch.setattr(Path, "is_file", refused)
     assert LikenessJobs(rig.store, rig.settings).state()["dinov2"] is False
+
+
+def test_non_object_likeness_json_records_failed_check(rig: Rig) -> None:
+    """Valid JSON with the wrong shape produces a clean failed likeness check instead of an AttributeError."""
+    rig.built()
+    for payload in ("[1, 2, 3]", '{"scores": [1, 2]}'):
+        (rig.fake / "scores.json").write_text(payload)
+        job, found = asyncio.run(score(rig))
+        assert job.state == "failed"
+        assert found is not None and found.standing == "failed"
+        assert found.checks[0].name == "likeness" and found.checks[0].verdict == "failed"
+        assert "JSON object" in (found.checks[0].reason or "")
+        assert "AttributeError" not in (job.error or "")

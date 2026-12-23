@@ -77,6 +77,7 @@ from argus_mask.models import (
 )
 from argus_mask.performance import BLOCK_MS, Performer, make_header
 from argus_mask.take import line
+from argus_mask.web import sends
 
 log = structlog.get_logger(__name__)
 
@@ -319,7 +320,7 @@ def add_scene_routes(app: FastAPI, plates: PlateStore) -> None:
         """A plate in the assets, checked: what the viewer's plate.js reads."""
         return plate_or_404(name)[0]
 
-    @app.get("/scene/{name}/{file}")
+    @app.get("/scene/{name}/{file}", **sends("image/png"))
     def plate_file(name: str, file: str) -> FileResponse:
         """One of a plate's images: only a file its manifest names, never a path the request makes up."""
         manifest, directory = plate_or_404(name)

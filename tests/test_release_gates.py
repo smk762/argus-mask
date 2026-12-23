@@ -165,16 +165,25 @@ def test_every_image_the_release_builds_from_is_pinned_by_digest() -> None:
     assert any(u["package-ecosystem"] == "docker" and u["directory"] == "/" for u in ecosystems)
 
 
-def _requirements() -> dict[str, str]:
-    text = (ROOT / "demo" / "requirements.txt").read_text(encoding="utf-8")
+def _requirements(text: str | None = None) -> dict[str, str]:
+    if text is None:
+        text = (ROOT / "demo" / "requirements.txt").read_text(encoding="utf-8")
     pins: dict[str, str] = {}
     for block in re.split(r"\n(?=\S)", text):
         if block.startswith("#") or not block.strip():
             continue
-        name, version = re.match(r"([A-Za-z0-9_.-]+)==(\S+)", block).groups()
+        match = re.match(r"([A-Za-z0-9_.-]+)==(\S+)", block)
+        assert match, f"unparseable requirement block (expected name==version): {block!r}"
+        name, version = match.groups()
         assert "--hash=sha256:" in block, f"{name} has no hash"
         pins[name.lower()] = version
     return pins
+
+
+@pytest.mark.parametrize("bad", ["-r other.txt\n", "pkg>=1.0\n", "pkg[extra]==1.0 --hash=sha256:00\n"])
+def test_requirements_parser_fails_cleanly_on_unpinned_or_option_block(bad: str) -> None:
+    with pytest.raises(AssertionError, match="unparseable requirement block"):
+        _requirements(bad)
 
 
 def test_the_demo_deploy_installs_only_hashed_pins() -> None:

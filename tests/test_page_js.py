@@ -1105,7 +1105,7 @@ def test_a_review_whose_model_fails_to_load_shows_nothing_of_the_face_before() -
 const x = openReview({ id: 'x' }); await tick(); loads[0].resolve(); await x;
 const before = $('m-poses').children.length;
 stage.load = () => Promise.reject(new Error('the model is refused'));
-await openReview({ id: 'y' }).catch((err) => said.push(`unhandled: ${err.message}`));
+await openReview({ id: 'y' });
 """,
         extra="{ before, buttons: $('m-poses').children.length }",
     )

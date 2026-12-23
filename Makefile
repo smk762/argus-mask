@@ -29,7 +29,7 @@ demo:  ## Build the hosted demo into demo/out (stock heads from assets/ if check
 docs:  ## Regenerate docs/cli.md from the Typer CLI (CI fails if it drifts)
 	$(UV) run --no-sync python -m typer argus_mask.cli utils docs --name argus-mask --output docs/cli.md
 
-schema:  ## Regenerate the committed wire schema
+schema:  ## Regenerate the committed wire schema and the editor's API
 	$(UV) run --no-sync argus-mask schema
 
 build:  ## Build sdist + wheel

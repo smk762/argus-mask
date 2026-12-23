@@ -100,8 +100,8 @@ def test_get_reports_a_reply_that_is_not_http_as_status_0(reply: bytes) -> None:
 
 
 async def _drive(handler) -> tuple[Server, str]:  # noqa: ANN001
-    port = free_port()
-    server = await serve(handler, "127.0.0.1", port)
+    server = await serve(handler, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
     return server, f"ws://127.0.0.1:{port}/drive"
 
 

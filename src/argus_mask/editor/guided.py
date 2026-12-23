@@ -821,22 +821,29 @@ class GuidedStore:
         """Make the folders *path* is in, below the build's own directory and never it: a build removed meanwhile
         is refused, not made again without its record. A *path* that is itself a folder is refused too, in the
         store's words: a file cannot be renamed onto one."""
-        folder = self.directory(build_id).resolve()  # path is resolved (self.path)
+        root = self.directory(build_id).resolve()  # path is resolved (self.path)
+        folder = root
         if not folder.is_dir():
             raise NoSuchBuild(f"there is no build {build_id!r}")
         try:
-            for part in path.parent.relative_to(folder).parts:
+            for part in path.parent.relative_to(root).parts:
                 folder = folder / part
+                if folder.is_symlink():
+                    rel = folder.relative_to(root)
+                    raise GuidedError(f"{rel} in build {build_id!r} is a symlink: refusing to follow it")
                 folder.mkdir(exist_ok=True)
+                if folder.is_symlink() or not folder.resolve().is_relative_to(root):
+                    rel = folder.relative_to(root)
+                    raise GuidedError(f"{rel} in build {build_id!r} resolves outside the build directory")
         except FileNotFoundError as exc:
             raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
         except (FileExistsError, NotADirectoryError) as exc:
-            rel = folder.relative_to(self.directory(build_id).resolve())
+            rel = folder.relative_to(root)
             raise GuidedError(
                 f"{rel} is a file in build {build_id!r}, not a folder: keep this file under another path"
             ) from exc
         if path.is_dir():
-            rel = path.relative_to(self.directory(build_id).resolve())
+            rel = path.relative_to(root)
             raise GuidedError(f"{rel} is a folder in build {build_id!r}, not a file: keep this file under another path")
 
     @staticmethod

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The editor's HTTP API is a published contract** (#216, step 1): `schema/editor-api.openapi.json`, written by
+  `argus-mask schema` and checked in CI. It has its own version (`EDITOR_API_VERSION`, 1.0), which the editor
+  reports on `/health` as `wire.editor_api` and as the version of its `/openapi.json` (was the package's).
+  
 ### Security
 
 - **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
@@ -15,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joined, and leave the baseline (51 hits to 38).
 ### Fixed
 
+- **The rest fit, the speech check and the LAM image install again.** All three pinned MediaPipe 0.10.14, which PyPI no
+  longer offers. They now pin 0.10.21, and a test keeps the image and the editor on one version. An image already built
+  keeps working.
+- The rest fit and the speech check run on Python 3.12 in an environment of their own, where a checkout on 3.13 had no
+  MediaPipe to install. The rest fit also brings its own Playwright.
 - `lam/frontend.py` and `lam/likeness.py` stop the MediaPipe detector after 120 s and say so, where a detector that
   hung held the head build or the likeness score for ever. The release gate's check that the image copies only the
   wheel from the build stage now refuses `/dist/.` and `/dist/*` too.
@@ -64,7 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
   the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
 - **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
-- **Delete on the Broadcast page**, for any face, the editor's own or not. It moves to `assets/.trash/`.
+- **Delete on the Broadcast page**, for any face, the editor's own or not. It calls
+  `DELETE /saved/{id}?from=export&any=1` (behind the `WriteGuard` origin and read-only checks) and moves the face to
+  `assets/.trash/`. A face an alias points at is refused, and so is a folder the editor did not make that has no
+  `manifest.json`. Without `any=1`, as on the Saved faces page, only a face the editor made (its `preset.json`, or a
+  guided head's `build.json`) can be deleted.
 
 ### Fixed
 
@@ -95,25 +110,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
 - Updated from argus-pkg-template 8937f34: CI checks the branch rules and the published docs, `docs/cli.md` is the
   generated CLI reference (`make docs`), and tests hold the version, image and Python-matrix rules.
-
-### Fixed
-
-- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
-  not "stopped", and the next job does not start early.
-- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
-  asks the editor until it can say whether one is playing.
-- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
-  list has its own wait while the service loads its model.
-- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
-- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
-- A LAM splat archive's member names are checked as the archive wrote them.
-- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
-  never does is refused as a `PackError`.
-- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
-  `IsADirectoryError`.
-
-### Changed
-
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
 - **The Audio2Face server needs `A2F_TOKEN`** (suite rule `admin-fail-open`). With none set it refuses every
   `WS /drive` with 503, where it used to let any client that reached the port drive the GPU; its `/health` answers
@@ -137,6 +133,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
+  not "stopped", and the next job does not start early.
+- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
+  asks the editor until it can say whether one is playing.
+- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
+  list has its own wait while the service loads its model.
+- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
+- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
+- A LAM splat archive's member names are checked as the archive wrote them.
+- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
+  never does is refused as a `PackError`.
+- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
+  `IsADirectoryError`.
 - **The Voices page sends no recording to a TTS service whose `/health` does not answer**: making a voice is refused
   (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
   with a failing `/health` could be sent a real person's clips. A service still loading its model (503) is
@@ -266,8 +275,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name.
 - Speech, rest-fit and turns re-check the sha256 of the head they serve, so a head changed after its hash is refused
   rather than measured; a turns report that does not say its threshold is refused.
-- **The release image's bases are pinned by digest**: `python:3.11-slim` and the `uv` binary copied into the image
-  (now 0.13.5) change only by a commit; dependabot proposes updates.
+- **The release image's bases are pinned by digest** (in `Dockerfile`, checked by `tests/test_release_gates.py`):
+  `python:3.11-slim` and the `uv` binary copied into the image (now 0.13.5) change only by a commit; dependabot
+  proposes updates.
 - A consent revocation reserves its name in the bin before moving there, so a revocation landing at the same moment
   never puts one folder inside the other.
 - lam: a portrait download is checked against the image sha256 in darkroom's record (a body cut short with no
@@ -332,7 +342,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose.yaml` says the a2f server has no auth: publish it only where the broker's host alone can reach it.
 - **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
   the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
-  nothing. Otherwise make it readable to uid 1000 (`chmod -R o+rX` or `chown -R 1000:1000` on `ASSETS_DIR`).
+  nothing. Otherwise run `chown -R 1000:1000` on `ASSETS_DIR`. Group ownership (mode `750`/`640` with a matching
+  `group_add`) is not enough for a consented face: consent records are written mode `600`, so only their owner can
+  read them and the face is refused. Do not make `ASSETS_DIR` world-readable (`chmod -R o+rX`), because it holds
+  `.consent/`, `.trash/` and `.guided/` records.
 
 - **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
   (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
@@ -382,34 +395,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GPU broker at startup (its lifespan, `argus_cortex.gpu.aregistered` around the live coordinator), keeps it
   registered, and sends `DELETE /tenants/argus-mask` on shutdown, so iris knows the `a2f` resident before the first
   stream. It never blocks startup and does nothing without a broker URL. The editor does not register.
-
-### Changed
-
-- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
-  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
-  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
-  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
-- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
-  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
-
-- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
-  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
-  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
-- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
-  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
-  stutter on m, b, p) and widened every opening.
-- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
-  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
-  old default takes the new one, and one that chose its own framing keeps it.
-
-- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
-  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
-  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
-  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
-  check: it is standard library only.
-
-### Added
-
 - **Accessories spike** (#67): a committed procedural earpiece (`viewer/accessories/`) layers on a
   splat or mesh head bone via `?accessory=earpiece`. Splat heads use a post-Gaussian overlay (the
   vendored scene draws under the splats). Record poses match; img2threejs stays an optional authoring
@@ -550,6 +535,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiles ran a shared host out of memory).
 - **A splat head ends in a soft edge** (#153) in place of ragged wisps under the collarbone, over a plain colour
   and over a backdrop, and in recordings.
+
+### Changed
+
+- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
+  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
+  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
+  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
+- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
+  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
+
+- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
+  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
+  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
+- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
+  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
+  stutter on m, b, p) and widened every opening.
+- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
+  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
+  old default takes the new one, and one that chose its own framing keeps it.
+
+- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
+  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
+  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
+  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
+  check: it is standard library only.
 
 ### Fixed
 

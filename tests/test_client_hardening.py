@@ -32,10 +32,10 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
 
     def run() -> None:
         try:
-            conn, _ = listener.accept()
-        except OSError:
-            return
-        try:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
             with conn:
                 conn.settimeout(5)
                 with contextlib.suppress(OSError):
@@ -64,9 +64,10 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
 def test_a_server_no_client_reaches_stops_at_once() -> None:
     """Leaving the server unused releases its accept() at once, not after the 5 s join."""
     started = time.monotonic()
-    with one_shot_server(lambda _conn: None):
+    with one_shot_server(lambda _conn: None) as (_, done):
         pass
     assert time.monotonic() - started < 2
+    assert done.is_set()
 
 
 def test_a_failure_in_the_servers_own_code_fails_the_test_and_releases_its_waiters() -> None:
@@ -241,7 +242,10 @@ def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed()
     def serve(conn: socket.socket) -> None:
         request = b""
         while not request.endswith(b"}"):  # the headers and the JSON body, which may come apart
-            request += conn.recv(65536)
+            chunk = conn.recv(65536)
+            if not chunk:
+                return
+            request += chunk
         conn.sendall(
             b"HTTP/1.1 200 OK\r\nConnection: close\r\nX-Sample-Rate: 24000\r\nX-Audio-Format: mp3\r\n"
             b"Content-Length: 100\r\n\r\nab"

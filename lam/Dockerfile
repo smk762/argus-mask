@@ -3,8 +3,8 @@
 #
 #   docker build -t argus-mask-lam lam/
 #
-# MediaPipe needs numpy 2 and LAM numpy 1.23, so MediaPipe lives in its own environment (/opt/mediapipe) and
-# frontend.py runs it as a subprocess.
+# LAM needs numpy 1.23.0 and MediaPipe a newer one, so MediaPipe lives in its own environment (/opt/mediapipe) and
+# frontend.py runs it as a subprocess. Its version is the editor's too (MEDIAPIPE in editor/scripts.py): change both.
 ARG BASE=argus-mask-lam-base
 FROM ${BASE}
 
@@ -19,7 +19,7 @@ RUN pip install --no-deps "timm==1.0.9" "kornia==0.7.3" "kornia_rs==0.1.5" \
  && python -c "import numpy; assert numpy.__version__ == '1.23.0', numpy.__version__" \
  && python -c "import einops, kornia.filters, timm.layers, torchvision.ops, transformers"
 RUN apt-get update && apt-get install -y --no-install-recommends python3.10-venv && rm -rf /var/lib/apt/lists/* \
- && python -m venv /opt/mediapipe && /opt/mediapipe/bin/pip install --no-cache-dir "mediapipe==0.10.14" \
+ && python -m venv /opt/mediapipe && /opt/mediapipe/bin/pip install --no-cache-dir "mediapipe==0.10.21" \
  && /opt/mediapipe/bin/python -c "import mediapipe"
 
 # The models, each checked against the hash it was tested with.

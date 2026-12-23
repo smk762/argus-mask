@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from argus_mask.editor.scripts import MEDIAPIPE
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -87,6 +89,14 @@ def test_the_lam_image_imports_what_it_installs_without_deps() -> None:
     step = next(r for r in runs if "/opt/mediapipe/bin/pip install" in r)
     commands = [c.strip() for c in step.split("&&")]
     assert '/opt/mediapipe/bin/python -c "import mediapipe"' in commands, commands
+
+
+def test_the_lam_image_and_the_editor_install_the_same_mediapipe() -> None:
+    """A head is fitted to one MediaPipe's landmarks and its rest and speech are scored by them: one exact version."""
+    image = (ROOT / "lam" / "Dockerfile").read_text()
+    pinned = re.findall(r'pip install [^\n]*"(mediapipe[^"]*)"', image)
+    assert re.fullmatch(r"mediapipe==[0-9.]+", MEDIAPIPE)
+    assert pinned == [MEDIAPIPE]
 
 
 def _instruction(dockerfile: str, start: int) -> str:

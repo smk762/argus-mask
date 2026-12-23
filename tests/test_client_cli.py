@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sys
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -24,6 +26,21 @@ def server(tmp_path, monkeypatch):
     make_face(tmp_path / "assets", "test-head")
     with live_server(create_app(Settings(assets_dir=tmp_path / "assets"))) as url:
         yield url
+
+
+def test_schema_with_an_output_path_handles_the_wire_schema_alone(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["schema", "-o", "mine.json"]).exit_code == 0
+    assert [p.name for p in tmp_path.iterdir()] == ["mine.json"]
+    assert runner.invoke(app, ["schema", "--check", "-o", "mine.json"]).exit_code == 0
+
+
+def test_schema_without_the_server_extra_still_writes_the_wire_schema(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(sys.modules, "argus_mask.editor.app", None)  # as if fastapi were not installed
+    result = runner.invoke(app, ["schema"])
+    assert result.exit_code == 1 and "argus-mask[server]" in result.output
+    assert (tmp_path / "schema" / "mask-wire.schema.json").is_file()
 
 
 def test_schema_is_committed_and_current() -> None:
@@ -50,7 +67,10 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     directory.mkdir()
     (directory / "head.glb").write_bytes(make_glb(["jawOpen"]))
     no_provenance = runner.invoke(app, ["inspect", str(directory / "head.glb"), "--write-manifest"])
-    assert no_provenance.exit_code == 1 and not (directory / "manifest.json").exists()
+    assert no_provenance.exit_code == 1
+    assert isinstance(no_provenance.exception, SystemExit)
+    assert "source" in no_provenance.output.lower()
+    assert not (directory / "manifest.json").exists()
     written = runner.invoke(
         app,
         [
@@ -77,6 +97,12 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     (directory / "head.glb").write_bytes(make_glb(["jawOpen", "jawLeft"]))
     changed = runner.invoke(app, ["inspect", str(directory)])
     assert changed.exit_code == 1 and "sha256 does not match" in changed.output
+    refused_json = runner.invoke(app, ["inspect", str(directory), "--json"])
+    assert refused_json.exit_code == 1
+    refused_report = json.loads(refused_json.stdout)
+    assert refused_report["manifest"] is None
+    assert "sha256 does not match" in (refused_report["refused"] or "")
+    assert refused_report["present"] == ["jawLeft", "jawOpen"]
 
 
 def test_inspect_defaults_to_a_personal_face(tmp_path) -> None:
