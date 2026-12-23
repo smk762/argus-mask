@@ -1214,3 +1214,57 @@ JSON
         by_seed[rows[0]["seed"]] = rows
     assert all(r["steps_scale"] == 0.5 and r["seed"] == 7 and r["image"] == "img:a" for r in by_seed[7])
     assert all(r["steps_scale"] == 1.0 and r["seed"] == 9 and r["image"] == "img:b" for r in by_seed[9])
+
+
+def test_run_refine_spike_reports_missing_colour_step_1_clearly(tmp_path: Path) -> None:
+    """When refine.json lacks colour step 1, the summary exits with a clear message instead of StopIteration."""
+    import os  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    if shutil.which("bash") is None:
+        pytest.skip("needs bash")
+
+    script_dir = tmp_path / "lam"
+    script_dir.mkdir()
+    script = script_dir / "run_refine_spike.sh"
+    shutil.copy2(LAM / "run_refine_spike.sh", script)
+    for face in ("splat-01", "lam-s622", "lam-c1022"):
+        face_dir = tmp_path / "assets" / face
+        face_dir.mkdir(parents=True)
+        (face_dir / "head.zip").write_bytes(b"zip")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+out_host=""
+out_arg=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-v" && "$arg" == *:/out ]]; then out_host="${arg%%:/out}"; fi
+  if [[ "$prev" == "--out" ]]; then out_arg="$arg"; fi
+  prev="$arg"
+done
+face="${out_arg#/out/}"
+mkdir -p "$out_host/$face"
+cat > "$out_host/$face/refine.json" <<'JSON'
+{"history":[{"stage":"xyz","step":2,"photo":0.3}],"final_pull":0.1,"ply_sha256":"0123456789abcdef0123","gaussian_count":42}
+JSON
+""",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    res = subprocess.run(
+        ["bash", str(script), "--steps-scale", "1", "--seed", "0", "--image", "img"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode != 0
+    assert "no colour step 1" in res.stderr and "StopIteration" not in res.stderr

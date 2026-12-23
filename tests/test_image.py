@@ -99,6 +99,14 @@ def test_the_lam_image_and_the_editor_install_the_same_mediapipe() -> None:
     assert pinned == [MEDIAPIPE]
 
 
+def test_the_lam_image_keeps_models_and_mediapipe_read_only_for_runtime_user() -> None:
+    """Verified models and /opt/mediapipe must not be owned or writable by the runtime lam user."""
+    image = (ROOT / "lam" / "Dockerfile").read_text()
+    assert "chown -R lam:lam /opt/argus-models /opt/mediapipe" not in image
+    assert "chown -R root:root /opt/argus-models /opt/mediapipe" in image
+    assert "chmod -R a+rX,go-w /opt/argus-models /opt/mediapipe" in image
+
+
 def _instruction(dockerfile: str, start: int) -> str:
     """The instruction at *start*, its continuation lines joined: up to the first line not ending in a backslash."""
     lines: list[str] = []

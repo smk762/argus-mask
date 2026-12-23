@@ -51,3 +51,22 @@ def test_the_likeness_score_stops_a_detector_that_hangs(stuck, tmp_path) -> None
     with pytest.raises(RuntimeError, match=r"gave no answer for 2 picture\(s\) in 0\.3 s .* score the head again"):
         likeness.detect([str(tmp_path / "portrait.png"), str(tmp_path / "head.png")])
     assert time.monotonic() - began < 30
+
+
+def test_the_likeness_detector_failure_includes_diagnostics(tmp_path, monkeypatch) -> None:
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\necho 'missing model file' >&2\nexit 2\n")
+    python.chmod(0o755)
+    monkeypatch.setenv("ARGUS_MEDIAPIPE_PYTHON", str(python))
+    monkeypatch.setenv("ARGUS_LAM_MODELS", str(tmp_path))
+    monkeypatch.syspath_prepend(str(LAM))
+    monkeypatch.syspath_prepend(str(LAM / "landmarks"))
+    for name in MODULES:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    try:
+        likeness = importlib.import_module("likeness")
+        with pytest.raises(RuntimeError, match="missing model file"):
+            likeness.detect([str(tmp_path / "portrait.png")])
+    finally:
+        for name in MODULES:
+            sys.modules.pop(name, None)

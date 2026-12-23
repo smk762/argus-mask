@@ -70,7 +70,7 @@ export const captionIsTheCurrentLine = always(
 // The browser clamps the value into min..max, so this catches a NaN or a range turned inside out.
 export const scrubberStaysInRange = always(() => {
   const s = page.current.scrub;
-  return s === null || (s.max > s.min && s.value >= s.min && s.value <= s.max);
+  return s === null || (s.max >= s.min && s.value >= s.min && s.value <= s.max);
 });
 
 // A modal dialog: nothing in the page behind it takes the focus. BODY is nothing focused: Tab past the last button

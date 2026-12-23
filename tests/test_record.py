@@ -627,3 +627,26 @@ def test_video_refusal_closes_http_error_body_on_all_error_branches(
     result = record.video_refusal("http://127.0.0.1:9", "alice")
     assert (result is None) is expect_none
     assert fp.closed, f"HTTPError response body leaked on HTTP {code}"
+
+
+def test_mux_leaves_existing_output_untouched_on_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed mux writes to a sibling temp file and cleans it up instead of overwriting out."""
+    import subprocess
+
+    out = tmp_path / "clip.mp4"
+    out.write_bytes(b"good-previous-video")
+    wav = tmp_path / "audio.wav"
+    wav.write_bytes(b"")
+    frames = tmp_path / "frames"
+    frames.mkdir()
+
+    def fake_run(command, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        Path(command[-1]).write_bytes(b"partial-junk")
+        return subprocess.CompletedProcess(command, 1, "", "boom")
+
+    monkeypatch.setattr(record, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(record.subprocess, "run", fake_run)
+    with pytest.raises(record.RecordError, match="boom"):
+        record.mux(frames, wav, out, 30)
+    assert out.read_bytes() == b"good-previous-video"
+    assert [p.name for p in tmp_path.iterdir() if p.suffix == ".mp4"] == ["clip.mp4"]

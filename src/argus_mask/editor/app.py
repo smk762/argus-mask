@@ -81,7 +81,6 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import AsyncIterator
-from datetime import date
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
@@ -423,7 +422,7 @@ class GuidedLookAlike(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     who: str = Field(..., min_length=1, max_length=200)
-    at: date
+    at: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", min_length=10, max_length=10)
     how: str = Field(..., min_length=1, max_length=500)
     found: str = Field(..., min_length=1, max_length=2000)
 

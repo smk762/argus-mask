@@ -680,7 +680,9 @@
         "additionalProperties": false,
         "properties": {
           "at": {
-            "format": "date",
+            "maxLength": 10,
+            "minLength": 10,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "title": "At",
             "type": "string"
           },

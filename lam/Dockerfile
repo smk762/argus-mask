@@ -56,6 +56,6 @@ for path, (url, sha) in files.items():
         raise SystemExit(f"{path}: sha256 {got}, want {sha}: the download is not the file tested; check the revision")
     print(path, got[:16])
 PY
-# Read by lam, and by whatever host uid make_heads.sh passes. Writes go to mounted volumes, not here.
-RUN chown -R lam:lam /opt/argus-models /opt/mediapipe && chmod -R a+rX /opt/argus-models /opt/mediapipe
+# Read-only for lam, and for whatever host uid make_heads.sh passes. Writes go to mounted volumes, not here.
+RUN chown -R root:root /opt/argus-models /opt/mediapipe && chmod -R a+rX,go-w /opt/argus-models /opt/mediapipe
 USER lam

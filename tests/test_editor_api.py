@@ -129,3 +129,13 @@ def test_a_route_the_api_lacks_is_caught() -> None:
     assert _covered("/saved/${enc(id)}${only}", paths)
     assert not _covered("/saved/${enc(id)}/rename", paths)
     assert not _covered("/nowhere", paths)
+
+
+def test_guided_lookalike_at_matches_lookalike_at() -> None:
+    """GuidedLookAlike.at must share LookAlike.at's YYYY-MM-DD length and pattern constraints."""
+    wire = json.loads((REPO / "schema" / "mask-wire.schema.json").read_text(encoding="utf-8"))
+    editor = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    assert (
+        editor["components"]["schemas"]["GuidedLookAlike"]["properties"]["at"]
+        == (wire["$defs"]["LookAlike"]["properties"]["at"])
+    )
