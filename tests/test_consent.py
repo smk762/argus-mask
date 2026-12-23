@@ -959,7 +959,7 @@ def test_revoking_refuses_a_folder_containing_an_escaping_symlink(tmp_path: Path
         delete_clone=lambda url, voice_id: None,
     )
     assert done.faces_trashed == []
-    assert str(face_dir) in done.unreadable
+    assert "agreed" in done.faces_failed and done.unreadable == {}
     assert secret.read_text() == "still here"
     assert link.is_symlink()
     assert not (tmp_path / ".trash").exists() or list((tmp_path / ".trash").iterdir()) == []

@@ -108,7 +108,7 @@ class CuratorClient:
             try:
                 x, y, w, h = (float(bbox[i]) for i in range(4))
                 area = abs(w * h)
-            except (TypeError, ValueError, IndexError):
+            except (TypeError, ValueError, LookupError):  # LookupError: a short list, or a bbox sent as an object
                 area = 0.0
             if area >= best_area:
                 best_area = area
