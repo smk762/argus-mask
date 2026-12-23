@@ -287,6 +287,12 @@ def detect(paths: list[str]) -> np.ndarray:
                 capture_output=True,
                 timeout=DETECT_TIMEOUT_S,
             )
+        except subprocess.CalledProcessError as exc:
+            detail = ((exc.stderr or b"") + b"\n" + (exc.stdout or b"")).decode(errors="replace").strip()
+            raise RuntimeError(
+                f"MediaPipe's detector failed (exit {exc.returncode}) for {len(paths)} picture(s)"
+                + (f": {detail[-1000:]}" if detail else "")
+            ) from None
         except subprocess.TimeoutExpired:
             raise RuntimeError(
                 f"MediaPipe's detector gave no answer for {len(paths)} picture(s) in {DETECT_TIMEOUT_S:g} s and was "

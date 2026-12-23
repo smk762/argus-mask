@@ -54,7 +54,11 @@ rows = []
 for face in faces:
     rec = json.loads((out / face / "refine.json").read_text())
     hist = rec["history"]
-    first = next(h for h in hist if h["stage"] == "colour" and h["step"] == 1)
+    first = next((h for h in hist if h["stage"] == "colour" and h["step"] == 1), None)
+    if first is None:
+        raise SystemExit(f"{face}: refine.json history has no colour step 1 entry")
+    if not hist:
+        raise SystemExit(f"{face}: refine.json history is empty")
     last = hist[-1]
     rows.append(
         {

@@ -460,3 +460,9 @@ def test_demo_build_faces_for_passes_a_subprocess_timeout(tmp_path: Path, monkey
     build.faces_for([{"face": "f", "framing": "head"}], out, None)
     assert len(seen) == 1
     assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0, seen
+
+
+def test_bombadil_scrubber_range_allows_zero_length_state() -> None:
+    """An unloaded or zero-length scrubber (min === max) must not fail Bombadil's range invariant."""
+    spec = (DEMO / "bombadil" / "spec.ts").read_text(encoding="utf-8")
+    assert "s.max >= s.min && s.value >= s.min && s.value <= s.max" in spec

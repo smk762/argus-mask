@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import http.client
 import json
+import os
 import shutil
 import ssl
 import struct
 import subprocess
 import urllib.error
 import urllib.request
+import uuid
 import wave
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -232,6 +234,7 @@ def find_ffmpeg() -> str:
 def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
     """Frames and audio into one H.264/AAC MP4 (or VP9/Opus WebM, by the output's suffix)."""
     webm = out.suffix.lower() == ".webm"
+    tmp = out.with_name(f".{out.stem}.{uuid.uuid4().hex}{out.suffix}")
     command = [
         find_ffmpeg(),
         "-nostdin",
@@ -253,16 +256,20 @@ def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
         "yuv420p",
         *(["-c:a", "libopus", "-b:a", "128k"] if webm else ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]),
         "-shortest",
-        str(out),
+        str(tmp),
     ]
     try:
-        result = subprocess.run(
-            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=MUX_TIMEOUT_S
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RecordError(f"ffmpeg did not finish in {MUX_TIMEOUT_S} s") from exc
-    if result.returncode != 0:
-        raise RecordError(f"ffmpeg failed: {result.stderr.strip() or result.returncode}")
+        try:
+            result = subprocess.run(
+                command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=MUX_TIMEOUT_S
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RecordError(f"ffmpeg did not finish in {MUX_TIMEOUT_S} s") from exc
+        if result.returncode != 0:
+            raise RecordError(f"ffmpeg failed: {result.stderr.strip() or result.returncode}")
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _http(base: str) -> str:
