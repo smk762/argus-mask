@@ -95,6 +95,9 @@ def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.Opene
 _OPENER = _https_opener(_CheckedRedirects())
 
 
+RETRY_4XX = (408, 425, 429)  # request timeout, too early, too many requests: these pass, other 4xx do not
+
+
 def fetch(url: str, tries: int = 4) -> bytes:
     """A page, retried with a backoff: the site resets the odd connection."""
     _http_only(url)
@@ -108,7 +111,8 @@ def fetch(url: str, tries: int = 4) -> bytes:
             with _OPENER.open(req, timeout=TIMEOUT_S) as reply:  # noqa: S310
                 return reply.read()
         except urllib.error.HTTPError as exc:
-            if 400 <= exc.code < 500 or attempt == tries - 1:
+            permanent = 400 <= exc.code < 500 and exc.code not in RETRY_4XX
+            if permanent or attempt == tries - 1:
                 raise
             time.sleep(2**attempt)
         except (urllib.error.URLError, OSError):

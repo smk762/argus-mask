@@ -106,7 +106,12 @@ class LikenessJobs:
         return None
 
     def _dinov2_ready(self) -> bool:
-        return self.settings.dinov2 is not None and (self.settings.dinov2 / "model.safetensors").is_file()
+        if self.settings.dinov2 is None:
+            return False
+        try:
+            return (self.settings.dinov2 / "model.safetensors").is_file()
+        except OSError:  # a folder this user cannot enter: state() must still answer
+            return False
 
     def state(self) -> dict:
         reason = self.check()
@@ -395,15 +400,21 @@ class LikenessJobs:
                     scores[str(name)] = float(value)
             if "identity" in scores:
                 checks.append(Check(name="identity", verdict="passed", measure={"identity": scores["identity"]}))
-            elif not self._dinov2_ready():
+            elif self.settings.dinov2 is None:
                 # Optional: no checkpoint configured. Do not leave an advisory that blocks the pick.
                 run["identity"] = "skipped: no DINOv2 checkpoint (set ARGUS_MASK_DINOV2)"
             else:
+                why = "DINOv2 did not return an identity score"
+                if not self._dinov2_ready():  # set, but wrong: not the same as never configured
+                    why = (
+                        f"no readable model.safetensors in {self.settings.dinov2}: "
+                        "download the DINOv2 checkpoint there or correct ARGUS_MASK_DINOV2, then score again"
+                    )
                 checks.append(
                     Check(
                         name="identity",
                         verdict="not_checked",
-                        reason="DINOv2 did not return an identity score",
+                        reason=why,
                         required=False,
                     )
                 )

@@ -194,7 +194,8 @@ def test_fetch_does_not_retry_4xx_errors(monkeypatch: pytest.MonkeyPatch, code: 
     assert sleeps == [cat.PAUSE_S]
 
 
-def test_fetch_retries_5xx_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("code", [408, 425, 429, 503])
+def test_fetch_retries_errors_that_pass(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
     import contextlib  # noqa: PLC0415
     import io  # noqa: PLC0415
     import urllib.error  # noqa: PLC0415
@@ -205,7 +206,7 @@ def test_fetch_retries_5xx_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
-            raise urllib.error.HTTPError(req.full_url, 503, "busy", None, None)
+            raise urllib.error.HTTPError(req.full_url, code, "busy", None, None)
         return contextlib.nullcontext(io.BytesIO(b"ok"))
 
     monkeypatch.setattr(cat._OPENER, "open", flaky)

@@ -360,3 +360,29 @@ def test_state_reports_dinov2_false_when_checkpoint_file_missing(rig: Rig, tmp_p
     assert jobs.state()["dinov2"] is False
     (dinov2_dir / "model.safetensors").write_bytes(b"weights")
     assert jobs.state()["dinov2"] is True
+
+
+async def test_a_dinov2_folder_without_its_checkpoint_is_an_advisory_not_a_skip(rig: Rig, tmp_path: Path) -> None:
+    """A mistyped folder or a half download must not read as "no checkpoint configured"."""
+    empty = tmp_path / "half-downloaded"
+    empty.mkdir()
+    (rig.fake / "scores.json").write_text(json.dumps({"scores": {"colour_mean": 1.875}}))
+    rig.built()
+    _job, found = await score(rig, dinov2=empty)
+    identity = next(c for c in found.checks if c.name == "identity")
+    assert (identity.verdict, identity.required) == ("not_checked", False)
+    assert str(empty) in (identity.reason or "") and "model.safetensors" in (identity.reason or "")
+    assert "identity" not in found.run
+
+
+def test_state_survives_a_dinov2_folder_that_cannot_be_read(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guided page lists every face through state(): an unreadable checkpoint must not take it down."""
+    real = Path.is_file
+
+    def refused(self: Path, *args: object, **kwargs: object) -> bool:
+        if self.name == "model.safetensors":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", refused)
+    assert LikenessJobs(rig.store, rig.settings).state()["dinov2"] is False
