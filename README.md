@@ -95,7 +95,7 @@ Or both in containers: `docker compose --profile a2f up --build`, with `DRIVER=a
 | `argus-mask serve` | The server and the viewer. Binds `127.0.0.1` unless given `--host`. |
 | `argus-mask editor` | The face editor (port 8111): mesh heads from presets with Blender, and the [guided head builder](#guided-head-builder) for splat heads (`/guided.html`). |
 | `argus-mask consent new\|list\|revoke` | Consent records for a real person's face or voice: write one from a signed release, list them, revoke one. See [Consented faces and voices](#consented-faces-and-voices). |
-| `argus-mask schema [--check]` | Writes or checks `schema/mask-wire.schema.json`. |
+| `argus-mask schema [--check]` | Writes or checks `schema/mask-wire.schema.json` and the editor's API, `schema/editor-api.openapi.json`. |
 
 ## Faces
 
@@ -496,7 +496,7 @@ From Python, `argus_mask.client.push` and `say` drive the socket directly and re
 make install   # venv + editable install with every extra
 make test
 make lint
-make schema    # after changing models.py
+make schema    # after changing models.py or an editor route
 ```
 
 Tests use fake Audio2Face and TTS services and a one-triangle `.glb` built in code. The viewer is not covered by CI; check it by hand with `argus-mask push`. The real Audio2Face server has its own live check, `a2f/check.py`, run by hand against a running container.

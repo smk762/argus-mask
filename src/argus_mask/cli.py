@@ -14,6 +14,7 @@ from argus_mask.config import DEFAULT_EDITOR_PORT, DEFAULT_FPS, DEFAULT_PORT, Co
 app = typer.Typer(help="A talking face: audio in, animation frames out.", no_args_is_help=True, add_completion=False)
 
 DEFAULT_SCHEMA_PATH = Path("schema/mask-wire.schema.json")
+DEFAULT_EDITOR_API_PATH = Path("schema/editor-api.openapi.json")
 DEFAULT_URL = f"http://127.0.0.1:{DEFAULT_PORT}"
 
 
@@ -521,16 +522,36 @@ def editor(
 @app.command()
 def schema(
     output: Path = Option(DEFAULT_SCHEMA_PATH, "--output", "-o", help="Where to write the JSON Schema"),
-    check: bool = Option(False, "--check", help="Exit non-zero if the committed schema is stale (for CI)"),
+    check: bool = Option(False, "--check", help="Exit non-zero if a committed schema is stale (for CI)"),
+    editor_api: Path | None = Option(
+        None,
+        "--editor-api",
+        help=f"Where to write the editor's OpenAPI (default: {DEFAULT_EDITOR_API_PATH}; skipped if only -o is given)",
+    ),
 ) -> None:
-    """Emit the wire-contract JSON Schema consumers codegen against."""
+    """Emit the wire-contract JSON Schema consumers codegen against, and the editor's HTTP API (OpenAPI)."""
     from argus_cortex.wire import sync_schema
 
     from argus_mask.models import render_wire_schema
 
-    result = sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema")
-    typer.echo(result.message, err=not result.ok)
-    if not result.ok:
+    # The wire schema first: it needs no server extra, so an install without one can still write or check it.
+    results = [sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema")]
+    typer.echo(results[0].message, err=not results[0].ok)
+    if editor_api is None and output == DEFAULT_SCHEMA_PATH:
+        editor_api = DEFAULT_EDITOR_API_PATH
+    if editor_api is not None:
+        try:
+            from argus_mask.editor.api import render_editor_api
+
+            editor_schema = render_editor_api()
+        except ImportError as exc:
+            raise _fail(
+                f"the editor's API needs the server extra ({exc}): pip install 'argus-mask[server]', then run this "
+                "again, or give -o a path to handle the wire schema alone"
+            ) from exc
+        results.append(sync_schema(editor_schema, editor_api, check=check, command="argus-mask schema"))
+        typer.echo(results[1].message, err=not results[1].ok)
+    if not all(result.ok for result in results):
         raise typer.Exit(1)
 
 

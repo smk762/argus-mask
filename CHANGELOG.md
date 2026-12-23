@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The editor's HTTP API is a published contract** (#216, step 1): `schema/editor-api.openapi.json`, written by
+  `argus-mask schema` and checked in CI. It has its own version (`EDITOR_API_VERSION`, 1.0), which the editor
+  reports on `/health` as `wire.editor_api` and as the version of its `/openapi.json` (was the package's).
+  
 ### Security
 
 - **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
