@@ -18,7 +18,25 @@ def test_the_image_ends_on_a_non_root_user() -> None:
     assert users[-1] == "mask"
     assert re.search(r"useradd --uid 1000 --gid mask ", text)
     # USER comes after the install, so pip's writes to the system site-packages still run as root.
-    assert text.index("uv pip install --system") < text.index("USER mask")
+    assert _installs_before_user(text)
+
+
+def _installs_before_user(dockerfile: str) -> bool:
+    """Whether the final stage, the one that ships, runs every system install before its first USER."""
+    stage = re.split(r"(?im)^[ \t]*FROM[ \t]", re.sub(r"(?m)^[ \t]*#.*\n?", "", dockerfile))[-1]
+    installs = [m.start() for m in re.finditer(r"uv pip install --system", stage)]
+    user = re.search(r"(?im)^[ \t]*USER[ \t]", stage)
+    return bool(installs and user and installs[-1] < user.start())
+
+
+def test_the_install_order_is_read_from_the_final_stage_alone() -> None:
+    build = "FROM a AS build\nRUN uv pip install --system x\nUSER mask\n"
+    assert _installs_before_user(build + "FROM b\nRUN uv pip install --system y\nUSER mask\n")
+    assert not _installs_before_user(build + "FROM b\nUSER mask\nRUN uv pip install --system y\n")
+    assert not _installs_before_user(
+        "FROM b\nRUN uv pip install --system x\nUSER mask\nRUN uv pip install --system y\n"
+    )
+    assert not _installs_before_user("FROM b\n# RUN uv pip install --system x\nUSER mask\n")
 
 
 def test_the_lam_images_end_on_a_non_root_user() -> None:
@@ -38,6 +56,13 @@ def test_compose_does_not_override_the_image_user() -> None:
     services = yaml.safe_load((ROOT / "compose.yaml").read_text())["services"]
     assert "user" not in services["mask"], f"compose runs mask as {services['mask'].get('user')}"
     assert "8120" in services["mask"]["group_add"], "mask must stay in the argus group to read the suite file"
+
+
+def test_the_lam_base_starts_from_an_image_pinned_by_digest() -> None:
+    """A tag can be pushed again: what the build runs on as root is the image the digest names."""
+    base = (ROOT / "lam" / "Dockerfile.base").read_text()
+    images = re.findall(r"(?im)^[ \t]*FROM[ \t]+(\S+)", base)
+    assert images and all(re.search(r":[^/@]+@sha256:[0-9a-f]{64}$", i) for i in images), images
 
 
 def test_the_lam_base_builds_its_git_sources_from_commits() -> None:
