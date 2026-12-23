@@ -203,18 +203,6 @@
    "path": "src/argus_mask/faces.py",
    "text": "path = directory / name",
    "count": 1
-  },
-  {
-   "rule": "subprocess-timeout",
-   "path": "a2f/server.py",
-   "text": "result = subprocess.run( # noqa: S603",
-   "count": 1
-  },
-  {
-   "rule": "subprocess-timeout",
-   "path": "demo/build.py",
-   "text": "subprocess.run( # noqa: S603 - our own script, fixed arguments",
-   "count": 1
   }
  ]
 }

@@ -1132,6 +1132,20 @@ def test_refine_reads_the_offset_ply_under_the_member_ceiling(lam, tmp_path, mon
         rg.extract_offset_ply(archive)
 
 
+def test_last_event_keeps_final_event_when_deadline_expires_after_eof(lam, monkeypatch) -> None:
+    """A final event fully received before the deadline must not be dropped when flushing at EOF."""
+    import portraits  # noqa: PLC0415
+
+    clock = [0.0]
+
+    def lines():  # noqa: ANN202
+        yield b'data: {"record": {"id": "r1"}}\n'
+        clock[0] = 10.0  # expires right as EOF arrives
+
+    monkeypatch.setattr(portraits.time, "monotonic", lambda: clock[0])
+    assert portraits.last_event(lines(), deadline=5.0) == {"record": {"id": "r1"}}
+
+
 def test_run_refine_spike_records_run_config_and_isolates_summaries(tmp_path: Path) -> None:
     """Distinct spike runs write separate summary files and record steps_scale, seed and image on each row."""
     import json  # noqa: PLC0415
