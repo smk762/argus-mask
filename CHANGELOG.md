@@ -69,7 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
   the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
 - **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
-- **Delete on the Broadcast page**, for any face, the editor's own or not. It moves to `assets/.trash/`.
+- **Delete on the Broadcast page**, for any face, the editor's own or not. It calls
+  `DELETE /saved/{id}?from=export&any=1` (behind the `WriteGuard` origin and read-only checks) and moves the face to
+  `assets/.trash/`. A face an alias points at is refused, and so is a folder the editor did not make that has no
+  `manifest.json`. Without `any=1`, as on the Saved faces page, only a face the editor made (its `preset.json`, or a
+  guided head's `build.json`) can be deleted.
 
 ### Fixed
 
@@ -265,8 +269,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name.
 - Speech, rest-fit and turns re-check the sha256 of the head they serve, so a head changed after its hash is refused
   rather than measured; a turns report that does not say its threshold is refused.
-- **The release image's bases are pinned by digest**: `python:3.11-slim` and the `uv` binary copied into the image
-  (now 0.13.5) change only by a commit; dependabot proposes updates.
+- **The release image's bases are pinned by digest** (in `Dockerfile`, checked by `tests/test_release_gates.py`):
+  `python:3.11-slim` and the `uv` binary copied into the image (now 0.13.5) change only by a commit; dependabot
+  proposes updates.
 - A consent revocation reserves its name in the bin before moving there, so a revocation landing at the same moment
   never puts one folder inside the other.
 - lam: a portrait download is checked against the image sha256 in darkroom's record (a body cut short with no
