@@ -40,7 +40,7 @@
     "life": 1.0
   },
   "made_with": {
-    "argus_mask": "v0.5.0-24-gedd38d1",
+    "argus_mask": "v0.6.0-41-gb4b523a",
     "driver": {
       "name": "a2f",
       "model": null
