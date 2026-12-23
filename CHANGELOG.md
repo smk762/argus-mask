@@ -100,25 +100,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
 - Updated from argus-pkg-template 8937f34: CI checks the branch rules and the published docs, `docs/cli.md` is the
   generated CLI reference (`make docs`), and tests hold the version, image and Python-matrix rules.
-
-### Fixed
-
-- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
-  not "stopped", and the next job does not start early.
-- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
-  asks the editor until it can say whether one is playing.
-- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
-  list has its own wait while the service loads its model.
-- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
-- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
-- A LAM splat archive's member names are checked as the archive wrote them.
-- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
-  never does is refused as a `PackError`.
-- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
-  `IsADirectoryError`.
-
-### Changed
-
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
 - **The Audio2Face server needs `A2F_TOKEN`** (suite rule `admin-fail-open`). With none set it refuses every
   `WS /drive` with 503, where it used to let any client that reached the port drive the GPU; its `/health` answers
@@ -142,6 +123,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
+  not "stopped", and the next job does not start early.
+- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
+  asks the editor until it can say whether one is playing.
+- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
+  list has its own wait while the service loads its model.
+- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
+- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
+- A LAM splat archive's member names are checked as the archive wrote them.
+- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
+  never does is refused as a `PackError`.
+- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
+  `IsADirectoryError`.
 - **The Voices page sends no recording to a TTS service whose `/health` does not answer**: making a voice is refused
   (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
   with a failing `/health` could be sent a real person's clips. A service still loading its model (503) is
@@ -337,7 +331,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compose.yaml` says the a2f server has no auth: publish it only where the broker's host alone can reach it.
 - **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
   the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
-  nothing. Otherwise make it readable to uid 1000 (`chmod -R o+rX` or `chown -R 1000:1000` on `ASSETS_DIR`).
+  nothing. Otherwise run `chown -R 1000:1000` on `ASSETS_DIR`. Group ownership (mode `750`/`640` with a matching
+  `group_add`) is not enough for a consented face: consent records are written mode `600`, so only their owner can
+  read them and the face is refused. Do not make `ASSETS_DIR` world-readable (`chmod -R o+rX`), because it holds
+  `.consent/`, `.trash/` and `.guided/` records.
 
 - **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
   (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
@@ -387,34 +384,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GPU broker at startup (its lifespan, `argus_cortex.gpu.aregistered` around the live coordinator), keeps it
   registered, and sends `DELETE /tenants/argus-mask` on shutdown, so iris knows the `a2f` resident before the first
   stream. It never blocks startup and does nothing without a broker URL. The editor does not register.
-
-### Changed
-
-- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
-  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
-  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
-  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
-- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
-  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
-
-- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
-  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
-  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
-- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
-  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
-  stutter on m, b, p) and widened every opening.
-- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
-  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
-  old default takes the new one, and one that chose its own framing keeps it.
-
-- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
-  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
-  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
-  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
-  check: it is standard library only.
-
-### Added
-
 - **Accessories spike** (#67): a committed procedural earpiece (`viewer/accessories/`) layers on a
   splat or mesh head bone via `?accessory=earpiece`. Splat heads use a post-Gaussian overlay (the
   vendored scene draws under the splats). Record poses match; img2threejs stays an optional authoring
@@ -555,6 +524,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiles ran a shared host out of memory).
 - **A splat head ends in a soft edge** (#153) in place of ragged wisps under the collarbone, over a plain colour
   and over a backdrop, and in recordings.
+
+### Changed
+
+- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
+  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
+  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
+  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
+- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
+  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
+
+- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
+  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
+  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
+- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
+  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
+  stutter on m, b, p) and widened every opening.
+- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
+  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
+  old default takes the new one, and one that chose its own framing keeps it.
+
+- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
+  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
+  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
+  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
+  check: it is standard library only.
 
 ### Fixed
 
