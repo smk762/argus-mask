@@ -65,6 +65,29 @@ def test_curator_age_picks_largest_face() -> None:
     assert reading == AgeReading(years=34.2, source="mivolo", faces=2)
 
 
+def test_a_face_whose_bbox_is_not_a_list_is_ranked_last_not_a_crash() -> None:
+    body = {
+        "source": "mivolo",
+        "faces": [
+            {"age_estimate_years": 50.0, "bbox": {"x": 0, "y": 0, "w": 500, "h": 500}},
+            {"age_estimate_years": 34.2, "bbox": [0, 0, 100, 100]},
+        ],
+    }
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return None
+
+        def read(self):
+            return json.dumps(body).encode()
+
+    client = CuratorClient("http://curator.test", opener=lambda *a, **k: Reply())
+    assert client.age(_png()) == AgeReading(years=34.2, source="mivolo", faces=2)
+
+
 def test_curator_age_no_face() -> None:
     class Reply:
         def __enter__(self):

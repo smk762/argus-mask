@@ -684,11 +684,14 @@ def test_a_reference_with_its_eyes_shut_still_ranks_the_candidates(lam) -> None:
     shut = points.copy()
     shut[[159, 386], 1] = shut[[145, 374], 1]
     ref = {"points": shut, "scores": scores}
+    nearly = shut.copy()  # not the reference itself, which would score 0 whatever the ratio did
+    nearly[[159, 386], 1] += 0.1 * (points - shut)[[159, 386], 1]
     with np.errstate(divide="raise", invalid="raise"):
-        closing = fit_rest.misfit(ref, {"points": shut + (0, 0.0), "scores": dict(scores)})
+        closing = fit_rest.misfit(ref, {"points": nearly, "scores": dict(scores)})
         open_ = fit_rest.misfit(ref, {"points": points, "scores": dict(scores)})
     assert np.isfinite(closing["total"]) and np.isfinite(open_["total"])
-    assert closing["total"] < open_["total"]
+    assert 0 < closing["aperture"] < open_["aperture"]
+    assert 0 < closing["total"] < open_["total"]
 
 
 def test_a_picture_placed_where_it_is_comes_back_to_its_last_row_and_column(lam) -> None:

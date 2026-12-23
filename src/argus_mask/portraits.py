@@ -60,7 +60,7 @@ MAX_PORTRAIT_PIXELS = 40_000_000
 PORTRAIT_FORMATS = ("JPEG", "PNG", "WEBP")
 
 # Candidate id for a seed: ``s501``. Matches FACE_ID_PATTERN.
-_SEED_CANDIDATE = re.compile(r"^s(\d+)$")
+_SEED_CANDIDATE = re.compile(r"s([0-9]+)")  # ASCII digits, as FACE_ID_PATTERN has; used with fullmatch
 
 
 class PortraitError(Exception):
