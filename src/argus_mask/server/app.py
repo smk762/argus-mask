@@ -44,7 +44,7 @@ from argus_cortex.server import WriteGuard, constant_refuse, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -299,6 +299,12 @@ def install_guards(app: FastAPI, cfg: Settings) -> Callable:
     return origin_refusal
 
 
+def sends(*media: str) -> dict[str, Any]:
+    """Route options for an answer that is a file: OpenAPI then names its media types, not FastAPI's default JSON."""
+    content = {kind: {"schema": {"type": "string", "format": "binary"}} for kind in media}
+    return {"response_class": Response, "responses": {200: {"description": "The file", "content": content}}}
+
+
 def add_scene_routes(app: FastAPI, plates: PlateStore) -> None:
     """``GET /scenes`` and the assets' plates (``/scene/{name}/...``): the server's, and the editor's previews'."""
 
@@ -319,7 +325,7 @@ def add_scene_routes(app: FastAPI, plates: PlateStore) -> None:
         """A plate in the assets, checked: what the viewer's plate.js reads."""
         return plate_or_404(name)[0]
 
-    @app.get("/scene/{name}/{file}")
+    @app.get("/scene/{name}/{file}", **sends("image/png"))
     def plate_file(name: str, file: str) -> FileResponse:
         """One of a plate's images: only a file its manifest names, never a path the request makes up."""
         manifest, directory = plate_or_404(name)

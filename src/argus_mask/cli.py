@@ -523,27 +523,34 @@ def editor(
 def schema(
     output: Path = Option(DEFAULT_SCHEMA_PATH, "--output", "-o", help="Where to write the JSON Schema"),
     check: bool = Option(False, "--check", help="Exit non-zero if a committed schema is stale (for CI)"),
-    editor_api: Path = Option(DEFAULT_EDITOR_API_PATH, "--editor-api", help="Where to write the editor's OpenAPI"),
+    editor_api: Path | None = Option(
+        None,
+        "--editor-api",
+        help=f"Where to write the editor's OpenAPI (default: {DEFAULT_EDITOR_API_PATH}; skipped if only -o is given)",
+    ),
 ) -> None:
     """Emit the wire-contract JSON Schema consumers codegen against, and the editor's HTTP API (OpenAPI)."""
     from argus_cortex.wire import sync_schema
 
     from argus_mask.models import render_wire_schema
 
-    try:
-        from argus_mask.editor.api import render_editor_api
+    # The wire schema first: it needs no server extra, so an install without one can still write or check it.
+    results = [sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema")]
+    typer.echo(results[0].message, err=not results[0].ok)
+    if editor_api is None and output == DEFAULT_SCHEMA_PATH:
+        editor_api = DEFAULT_EDITOR_API_PATH
+    if editor_api is not None:
+        try:
+            from argus_mask.editor.api import render_editor_api
 
-        editor_schema = render_editor_api()
-    except ImportError as exc:
-        raise _fail(
-            f"the editor's API needs the server extra ({exc}): pip install 'argus-mask[server]', then run this again"
-        ) from exc
-    results = [
-        sync_schema(render_wire_schema(), output, check=check, command="argus-mask schema"),
-        sync_schema(editor_schema, editor_api, check=check, command="argus-mask schema"),
-    ]
-    for result in results:
-        typer.echo(result.message, err=not result.ok)
+            editor_schema = render_editor_api()
+        except ImportError as exc:
+            raise _fail(
+                f"the editor's API needs the server extra ({exc}): pip install 'argus-mask[server]', then run this "
+                "again, or give -o a path to handle the wire schema alone"
+            ) from exc
+        results.append(sync_schema(editor_schema, editor_api, check=check, command="argus-mask schema"))
+        typer.echo(results[1].message, err=not results[1].ok)
     if not all(result.ok for result in results):
         raise typer.Exit(1)
 

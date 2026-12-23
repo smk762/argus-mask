@@ -179,7 +179,7 @@ from argus_mask.models import (
     is_safe_name,
 )
 from argus_mask.portraits import DEFAULT_STYLE, TEMPLATES
-from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body
+from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body, sends
 from argus_mask.voice import analyse, assess
 from argus_mask.web import open_http
 
@@ -458,6 +458,12 @@ class Rename(BaseModel):
 PAGE_DIR = Path(__file__).resolve().parent / "page"
 
 
+def takes(media: str) -> dict[str, Any]:
+    """Route options for a body read raw from the request, which FastAPI leaves out of OpenAPI."""
+    content = {media: {"schema": {"type": "string", "format": "binary"}}}
+    return {"openapi_extra": {"requestBody": {"required": True, "content": content}}}
+
+
 def create_editor_app(
     settings: Settings | None = None,
     editor: EditorSettings | None = None,
@@ -566,7 +572,7 @@ def create_editor_app(
     def assets() -> dict[str, list[dict]]:
         return {part: [a.public() for a in found] for part, found in builder.library.scan().items()}
 
-    @app.get("/library/{part}/{name}/thumb")
+    @app.get("/library/{part}/{name}/thumb", **sends("image/png"))
     def thumb(part: str, name: str) -> FileResponse:
         asset = builder.library.find(part, name) if part in PART_DIRS or part == CLOTHES else None
         if asset is None or asset.thumb is None:
@@ -637,7 +643,7 @@ def create_editor_app(
     def face(face_id: str, where: str | None = Query(None, alias="from")) -> FaceManifest:
         return find_face(face_id, where)[0]
 
-    @app.get("/face/{face_id}/model")
+    @app.get("/face/{face_id}/model", **sends(*MEDIA_TYPES.values()))
     def face_model(
         face_id: str,
         where: str | None = Query(None, alias="from"),
@@ -649,7 +655,7 @@ def create_editor_app(
             raise HTTPException(404, f"face {face_id!r} has no {framing} framing")
         return model_response(found[0], path.parent / found[0].file)
 
-    @app.get("/face/{face_id}/model/{file}")
+    @app.get("/face/{face_id}/model/{file}", **sends(*MEDIA_TYPES.values()))
     def face_model_named(face_id: str, file: str, where: str | None = Query(None, alias="from")) -> FileResponse:
         # A model under its own name (the splat renderer wants a URL ending .zip): only a file the manifest names.
         manifest, path = find_face(face_id, where)
@@ -707,7 +713,7 @@ def create_editor_app(
     def cache_manifest(key: str) -> FaceManifest:
         return from_cache(key)[0]
 
-    @app.get("/cache/{key}/model")
+    @app.get("/cache/{key}/model", **sends(*MEDIA_TYPES.values()))
     def cache_model(key: str) -> FileResponse:
         manifest, path = from_cache(key)
         # The key names what the build was made from, so its model never changes: cache it hard.
@@ -726,14 +732,14 @@ def create_editor_app(
         key = hashlib.sha256(json.dumps(look, sort_keys=True).encode()).hexdigest()[:16]
         return manifest, builder.assets_dir / THUMBS_DIR / manifest.id / f"{where}-{key}.jpg"
 
-    @app.get("/thumb/{face_id}")
+    @app.get("/thumb/{face_id}", **sends("image/jpeg"))
     def face_thumb(face_id: str, where: str = Query("export", alias="from")) -> FileResponse:
         path = thumb_path(face_id, where)[1]
         if not path.is_file():
             raise HTTPException(404, f"no picture of {face_id!r} yet")
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
 
-    @app.put("/thumb/{face_id}", status_code=204)
+    @app.put("/thumb/{face_id}", status_code=204, **takes("image/jpeg"))
     async def store_thumb(
         face_id: str, request: Request, model: str = Query(...), where: str = Query("export", alias="from")
     ) -> None:
@@ -1003,7 +1009,7 @@ def create_editor_app(
                     known.add(art.file)
         return known
 
-    @app.get("/guided/{build_id}/file/{file_path:path}")
+    @app.get("/guided/{build_id}/file/{file_path:path}", **sends("image/png", "application/octet-stream"))
     def guided_file(build_id: str, file_path: str) -> FileResponse:
         """A file a step kept under this build (portrait, render, rest shot, …)."""
         try:
@@ -1019,7 +1025,7 @@ def create_editor_app(
         media = "image/png" if path.suffix.lower() == ".png" else "application/octet-stream"
         return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=60"})
 
-    @app.get("/guided/{build_id}/candidates/{candidate}/head.zip")
+    @app.get("/guided/{build_id}/candidates/{candidate}/head.zip", **sends("application/zip"))
     def guided_head_zip(build_id: str, candidate: str) -> FileResponse:
         """The built LAM head, for the guided page's Stage preview (#174)."""
         try:
@@ -1546,7 +1552,7 @@ def create_editor_app(
             "deliveries": list(DELIVERIES),
         }
 
-    @app.post("/voice/check")
+    @app.post("/voice/check", **takes("audio/wav"))
     async def voice_check(
         request: Request,
         name: str = Query("clip.wav", max_length=200),
@@ -1562,7 +1568,7 @@ def create_editor_app(
         sha = await asyncio.to_thread(voice_store.stage, data)
         return {"sha": sha, "name": name, "report": report.public()}
 
-    @app.get("/voice/clip/{sha}")
+    @app.get("/voice/clip/{sha}", **sends("audio/wav"))
     def voice_clip(sha: str) -> FileResponse:
         try:
             return FileResponse(voice_store.clip(sha), media_type="audio/wav")
@@ -1793,7 +1799,7 @@ def create_editor_app(
             "permissions, then make the voice again",
         ) from failed
 
-    @app.post("/voice/try")
+    @app.post("/voice/try", **sends("audio/wav"))
     async def voice_try(req: VoiceTry, request: Request) -> Response:
         """A line in a voice, as a WAV for the browser to play: no face involved."""
         tts = chosen_tts(request, req.tts_url)
@@ -1930,7 +1936,7 @@ def create_editor_app(
         log.info("broadcast", face=req.face, kind="say", chars=len(req.text))  # never the text itself
         return job.public()
 
-    @app.post("/broadcast/push")
+    @app.post("/broadcast/push", **takes("audio/wav"))
     async def broadcast_push(
         request: Request,
         face: str = Query(..., pattern=FACE_ID_PATTERN),
@@ -1979,7 +1985,7 @@ def create_editor_app(
         clips.sort(key=lambda c: c[1].st_mtime, reverse=True)
         return [{"name": name, "bytes": st.st_size, "modified": st.st_mtime} for name, st in clips]
 
-    @app.get("/recordings/{name}")
+    @app.get("/recordings/{name}", **sends("video/mp4", "video/webm"))
     def recording(name: str) -> FileResponse:
         """One recorded file: a plain name in the recordings directory, nothing else."""
         if not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX):  # before the name is joined to anything
@@ -2002,27 +2008,27 @@ def create_editor_app(
             raise HTTPException(404, "no such broadcast running")
         return {"stopping": job_id}
 
-    @app.get("/motion.js")
+    @app.get("/motion.js", **sends("text/javascript"))
     def motion() -> FileResponse:
         # The lip budget, rest sets and idle life, shared with the viewer.
         return FileResponse(VIEWER_DIR / "motion.js", media_type="text/javascript")
 
-    @app.get("/splat.js")
+    @app.get("/splat.js", **sends("text/javascript"))
     def splat() -> FileResponse:
         # LAM Gaussian-splat heads, driven as the viewer drives them: the previews of a splat face use it.
         return FileResponse(VIEWER_DIR / "splat.js", media_type="text/javascript")
 
-    @app.get("/rig.js")
+    @app.get("/rig.js", **sends("text/javascript"))
     def rig() -> FileResponse:
         # A rigged head's turn at the neck, as the viewer does it.
         return FileResponse(VIEWER_DIR / "rig.js", media_type="text/javascript")
 
-    @app.get("/look.js")
+    @app.get("/look.js", **sends("text/javascript"))
     def look() -> FileResponse:
         # The viewer's lighting and materials, so the editor's previews look as the face will on a screen.
         return FileResponse(VIEWER_DIR / "look.js", media_type="text/javascript")
 
-    @app.get("/backdrop.js")
+    @app.get("/backdrop.js", **sends("text/javascript"))
     def backdrop() -> FileResponse:
         # The viewer's backdrops, so a face's preview shows the scene it will have on a screen.
         return FileResponse(VIEWER_DIR / "backdrop.js", media_type="text/javascript")

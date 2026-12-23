@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sys
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -24,6 +26,21 @@ def server(tmp_path, monkeypatch):
     make_face(tmp_path / "assets", "test-head")
     with live_server(create_app(Settings(assets_dir=tmp_path / "assets"))) as url:
         yield url
+
+
+def test_schema_with_an_output_path_handles_the_wire_schema_alone(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["schema", "-o", "mine.json"]).exit_code == 0
+    assert [p.name for p in tmp_path.iterdir()] == ["mine.json"]
+    assert runner.invoke(app, ["schema", "--check", "-o", "mine.json"]).exit_code == 0
+
+
+def test_schema_without_the_server_extra_still_writes_the_wire_schema(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(sys.modules, "argus_mask.editor.app", None)  # as if fastapi were not installed
+    result = runner.invoke(app, ["schema"])
+    assert result.exit_code == 1 and "argus-mask[server]" in result.output
+    assert (tmp_path / "schema" / "mask-wire.schema.json").is_file()
 
 
 def test_schema_is_committed_and_current() -> None:

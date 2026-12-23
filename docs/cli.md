@@ -222,7 +222,7 @@ $ argus-mask schema [OPTIONS]
 
 * `-o, --output <path>`: Where to write the JSON Schema  [default: schema/mask-wire.schema.json]
 * `--check`: Exit non-zero if a committed schema is stale (for CI)
-* `--editor-api <path>`: Where to write the editor&#x27;s OpenAPI  [default: schema/editor-api.openapi.json]
+* `--editor-api <path>`: Where to write the editor&#x27;s OpenAPI (default: schema/editor-api.openapi.json; skipped if only -o is given)
 * `--help`: Show this message and exit.
 
 ## `argus-mask consent`
