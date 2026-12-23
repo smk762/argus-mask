@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
+import typing
 from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
+from starlette.responses import Response
 
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.api import EDITOR_API_VERSION, SUPPORTED_EDITOR_API_MAJORS, render_editor_api
@@ -101,7 +104,14 @@ def test_a_file_answer_is_not_published_as_json() -> None:
     document = json.loads(SCHEMA.read_text(encoding="utf-8"))
     checked = 0
     for route in create_editor_app(Settings(), EditorSettings()).routes:
-        if isinstance(route, APIRoute) and str(route.endpoint.__annotations__.get("return")).endswith("Response"):
+        if isinstance(route, APIRoute):
+            try:
+                ret = typing.get_type_hints(route.endpoint).get("return")
+            except (NameError, TypeError):
+                ret = route.endpoint.__annotations__.get("return")
+            is_response = (inspect.isclass(ret) and issubclass(ret, Response)) or str(ret).endswith("Response")
+            if not is_response:
+                continue
             for method in route.methods:
                 content = document["paths"][route.path_format][method.lower()]["responses"]["200"].get("content", {})
                 assert content and "application/json" not in content, f"{method} {route.path}: say what it sends"

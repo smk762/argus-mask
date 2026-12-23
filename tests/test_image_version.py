@@ -52,18 +52,38 @@ def test_dockerfile_builds_the_wheel_with_the_version_arg() -> None:
 
 
 def _is_push_step(step: dict) -> bool:
-    """Whether *step* runs ``docker push``: the words anywhere outside a comment or a quoted string, whatever comes
-    before them (``then``, ``sudo``, ``$(``). An unquoted mention counts too: better a false alarm than a push missed."""
+    """Whether *step* runs a Docker push: ``docker push``, ``docker image push``, with global flags,
+    ``buildx build --push`` / ``type=registry``, or inside ``sh -c`` / ``bash -c`` / ``eval`` strings."""
     run = str(step.get("run", "")).replace("\\\n", " ")
 
-    def bare(found: re.Match[str]) -> str:
-        text = found[0]
-        # Double quotes still run what is in $( ) or backticks.
-        return text.strip('"') if text.startswith('"') and ("$(" in text or "`" in text) else ""
+    def _has_push(text: str) -> bool:
+        def bare(found: re.Match[str]) -> str:
+            token = found[0]
+            # Double quotes still run what is in $( ) or backticks.
+            return token.strip('"') if token.startswith('"') and ("$(" in token or "`" in token) else ""
 
-    # One pass, so a # inside quotes starts no comment and a quote inside a comment opens no string.
-    code = re.sub(r"""(?m)(?<!\S)#.*$|'[^']*'|"(?:\\.|[^"\\])*\"""", bare, run)
-    return bool(re.search(r"(?<![\w.-])docker[ \t]+push\b", code))
+        # One pass, so a # inside quotes starts no comment and a quote inside a comment opens no string.
+        code = re.sub(r"""(?m)(?<!\S)#.*$|'[^']*'|"(?:\\.|[^"\\])*\"""", bare, text)
+        docker_push = re.search(
+            r"(?<![\w.-])docker(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*[ \t]+(?:image[ \t]+)?push\b",
+            code,
+        )
+        buildx_push = re.search(
+            r"(?<![\w.-])docker(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*[ \t]+buildx[ \t]+build\b[^\n;&|]*(?:--push\b|type=registry\b)",
+            code,
+        )
+        return bool(docker_push or buildx_push)
+
+    if _has_push(run):
+        return True
+    # Also scan quoted bodies handed to sh -c / bash -c / eval.
+    for match in re.finditer(
+        r"""\b(?:(?:ba|z|da)?sh[ \t]+(?:-[a-zA-Z]*c\b)|eval\b)[ \t]+('[^']*'|"(?:\\.|[^"\\])*")""", run
+    ):
+        inner = match.group(1)[1:-1]
+        if _has_push(inner):
+            return True
+    return False
 
 
 @pytest.mark.parametrize(
@@ -79,6 +99,12 @@ def _is_push_step(step: dict) -> bool:
         ("docker \\\n  push app", True),
         ('docker tag app "app #1" && docker push app', True),
         ("# don't wait\ndocker push app", True),
+        ('docker image push "$TAG"', True),
+        ('docker --context prod push "$TAG"', True),
+        ('docker buildx build --push -t "$TAG" .', True),
+        ('sh -c "docker push app"', True),
+        ("bash -c 'docker image push app'", True),
+        ('eval "docker push app"', True),
         ("# docker push app", False),
         ("docker build . # then docker push app", False),
         ('echo "docker push happens later"', False),
