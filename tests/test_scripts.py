@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import os
 import sys
 import time
@@ -14,8 +15,10 @@ from types import SimpleNamespace
 import pytest
 
 from argus_mask.config import RestSettings, SpeechSettings, TurnsSettings
+from argus_mask.editor import rest_fit, speech
 from argus_mask.editor.guided import GuidedStore
 from argus_mask.editor.rest_fit import RestError, RestFits
+from argus_mask.editor.scripts import MEDIAPIPE
 from argus_mask.editor.speech import SpeechError, SpeechJobs
 from argus_mask.editor.turns import TurnsError, TurnsJobs
 
@@ -56,6 +59,27 @@ def _run(kind: str, tmp_path: Path, timeout_s: float):  # noqa: ANN202 - a corou
         return TurnsJobs(store, TurnsSettings(**common))._script(job, url, out), TurnsError
     settings = SpeechSettings(**common, take=files["talk.json"], landmarker=files["model.task"])
     return SpeechJobs(store, settings)._script(job, url, "face", out), SpeechError
+
+
+@pytest.mark.parametrize("kind", ["rest", "speech"])
+async def test_a_mediapipe_script_runs_on_a_python_that_has_its_wheel(
+    kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """uv gives a fresh checkout its newest Python, which the pinned MediaPipe has no wheel for, and no Playwright."""
+    ran: list[list[str]] = []
+
+    async def run(argv: list[str], **_: object) -> tuple[int, str]:
+        ran.append(argv)
+        return 0, ""
+
+    module = {"rest": rest_fit, "speech": speech}[kind]
+    monkeypatch.setattr(module, "run_script", run)
+    coro, _ = _run(kind, tmp_path, 30)
+    await coro
+    flags = ran[0][1 : ran[0].index("python")]
+    assert "--isolated" in flags, "the checkout's .venv would be rebuilt on another Python"
+    assert flags[flags.index("--python") + 1] == "3.12"
+    assert {w for f, w in itertools.pairwise(flags) if f == "--with"} >= {MEDIAPIPE, "playwright", "pillow"}
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
