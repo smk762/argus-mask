@@ -28,5 +28,7 @@ spec.orig.md
 # Its property tests (demo/bombadil)
 /demo/bombadil/node_modules/
 /demo/bombadil/out
+/demo/bombadil/trace.jsonl
+/demo/bombadil/reach.txt
 /demo/bombadil/.venv/
 .env.bak*

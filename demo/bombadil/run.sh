@@ -41,14 +41,21 @@ for _ in $(seq 50); do
 done
 kill -0 "$server" 2>/dev/null || { echo "run.sh: port $port is taken: stop what is on it" >&2; cat "$work/server.log" >&2; exit 2; }
 
+rm -f trace.jsonl reach.txt
 # Inline scripts only: instrumenting the files (the default) rewrites three.js and the player never gets a clip up.
 status=0
 CHROME="$work/chrome" npx bombadil browser test --headless --no-sandbox --instrument-javascript inline \
   --exit-on-violation --time-limit "${TIME_LIMIT:-4m}" --output-path out --output-path-overwrite \
   "http://127.0.0.1:$port/" spec.ts || status=$?
-# The trace is binary since Bombadil 0.8: reached.mjs reads it as one JSON object per state.
-{ npx bombadil trace --json out > "$work/trace.jsonl" && node reached.mjs "$work/trace.jsonl"; } || [ "$status" -ne 0 ] || {
+# The trace is binary since Bombadil 0.8: trace.jsonl is the same walk as one JSON object per state, for reached.mjs and
+# for the nightly run's artifact. reach.txt is there only when the reach check is what failed.
+reach=0
+{ npx bombadil trace --json out > trace.jsonl && node reached.mjs trace.jsonl 2>&1 | tee "$work/reach.txt"; } || reach=1
+if [ "$status" -eq 0 ] && [ "$reach" -ne 0 ]; then
   if [ "${REACH:-required}" = optional ]; then echo "::warning title=Bombadil reach::the reach check failed (see the log); the nightly run requires it"
-  else status=1; fi
-}
+  else
+    status=1
+    if [ -s "$work/reach.txt" ]; then cp "$work/reach.txt" reach.txt; fi
+  fi
+fi
 exit "$status"
