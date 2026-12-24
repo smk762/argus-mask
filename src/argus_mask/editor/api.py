@@ -8,12 +8,15 @@ reports the version on ``GET /health`` (``wire.editor_api``), so a UI can refuse
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 EDITOR_API_VERSION = "1.0"
-SUPPORTED_EDITOR_API_MAJORS = (1,)
+SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
 def render_editor_api() -> str:
@@ -21,15 +24,42 @@ def render_editor_api() -> str:
     from argus_mask.config import EditorSettings, Settings
     from argus_mask.editor.app import create_editor_app
 
-    with tempfile.TemporaryDirectory() as tmp:
+    with _no_settings(), tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         settings = Settings(assets_dir=root / "assets")
         editor = EditorSettings(
             blender_user=root / "blender", recordings_dir=root / "recordings", voices_dir=root / "voices"
         )
         document = create_editor_app(settings, editor).openapi()
-    _bind_consent(document["components"]["schemas"]["Provenance"])
+    schemas = document["components"]["schemas"]
+    _bind_consent(schemas["Provenance"])
+    _describe_refusals(schemas)
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
+
+
+@contextlib.contextmanager
+def _no_settings() -> Iterator[None]:
+    """The process without its Argus settings, in the environment or the suite file: the editor app reads many as it
+    is built, none of them changes the API, and a malformed one would end the render."""
+    saved = {name: os.environ.pop(name) for name in list(os.environ) if name.startswith("ARGUS_")}
+    os.environ["ARGUS_ENV_FILE"] = "off"
+    try:
+        yield
+    finally:
+        del os.environ["ARGUS_ENV_FILE"]
+        os.environ.update(saved)
+
+
+def _describe_refusals(schemas: dict) -> None:
+    """A 422 is FastAPI's list when the request does not validate, and a sentence when a route refuses it: FastAPI
+    documents only the list. ``input`` and ``ctx`` are written by newer FastAPI versions only."""
+    detail = schemas["HTTPValidationError"]["properties"]["detail"]
+    if "anyOf" not in detail:
+        title = detail.pop("title", "Detail")
+        schemas["HTTPValidationError"]["properties"]["detail"] = {"anyOf": [detail, {"type": "string"}], "title": title}
+    fields = schemas["ValidationError"]["properties"]
+    fields.setdefault("ctx", {"title": "Context", "type": "object"})
+    fields.setdefault("input", {"title": "Input"})
 
 
 def _bind_consent(provenance: dict) -> None:
@@ -46,10 +76,12 @@ def _bind_consent(provenance: dict) -> None:
 
 def _same_everywhere(node: object) -> object:
     """Drop what only some FastAPI versions write, so CI (the newest) and a locked install render the same bytes:
-    an upload is ``contentMediaType`` on all of them, and ``format: binary`` as well on some."""
+    an upload is ``contentMediaType`` on newer ones, ``format: binary`` on older ones, and both on some."""
     if isinstance(node, list):
         return [_same_everywhere(item) for item in node]
     if not isinstance(node, dict):
         return node
-    upload = "contentMediaType" in node and node.get("format") == "binary"
-    return {key: _same_everywhere(value) for key, value in node.items() if not (upload and key == "format")}
+    if node.get("format") == "binary" and node.get("type") == "string":
+        node = {"contentMediaType": "application/octet-stream", **node}
+        del node["format"]
+    return {key: _same_everywhere(value) for key, value in node.items()}
