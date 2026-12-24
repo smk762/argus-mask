@@ -561,6 +561,52 @@ def test_a_plain_http_host_gets_the_calls_without_a_token_as_before(monkeypatch:
     assert client._clone_auth("http://morpheus:8031") == {}
 
 
+def _speech(req) -> None:  # noqa: ANN001
+    """argus-echo's stream for an owned clone: anyone but the owner is told there is no such clone."""
+    asked = json.loads(req.rfile.read(int(req.headers["Content-Length"])))
+    owner = req.headers.get("Authorization") == f"Bearer {CLONE_TOKEN}"
+    refused = asked.get("voice_clone_id") == "owned" and not owner
+    body = b'{"detail": "Voice clone not found"}' if refused else b"\x00" * 8
+    req.send_response(422 if refused else 200)
+    for name, value in (("X-Sample-Rate", "24000"), ("X-Audio-Format", "pcm_f32le"), ("X-Channels", "1")):
+        req.send_header(name, value)
+    req.send_header("Content-Length", str(len(body)))
+    req.end_headers()
+    req.wfile.write(body)
+
+
+def test_speech_in_a_stored_clone_carries_the_clone_token_and_other_speech_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    bodies = ({"voice_clone_id": "owned"}, {"speaker": "0"}, {})
+    with http_server(_speech) as (url, seen):
+        for body in bodies:
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", **body}).close()
+        # agent-composer's rag-chat: a bearer there is its own user's key
+        client.open_tts(f"{url}/synthesise/pcm", {"text": "hello", "voice_clone_id": "open"}).close()
+        client.open_tts(f"{url}/tts", {"text": "hello", "voice_clone_id": "open"}).close()  # not echo's contract
+    assert [headers.get("Authorization") for _, headers in seen] == [f"Bearer {CLONE_TOKEN}", None, None, None, None]
+
+
+def test_speech_goes_without_the_token_where_it_may_not_go_and_a_refusal_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from argus_cortex import net  # noqa: PLC0415
+
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    monkeypatch.setattr(net, "plaintext_credential_host", lambda url: "morpheus:8031")
+    with http_server(_speech) as (url, seen):
+        client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "open"}).close()
+        with pytest.raises(
+            client.ServiceRefused, match="Voice clone not found.*morpheus:8031 over plain http"
+        ) as refused:
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "owned"})
+    assert refused.value.status == 422
+    assert CLONE_TOKEN not in str(refused.value)
+    assert all("Authorization" not in headers for _, headers in seen)
+
+
 def test_a_refused_clone_token_says_whose_token_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
 

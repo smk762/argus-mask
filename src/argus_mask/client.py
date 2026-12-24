@@ -599,6 +599,26 @@ def _clone_auth(base: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _speech_auth(tts_url: str, body: dict) -> tuple[dict[str, str], str]:
+    """The bearer header for speech in a stored clone's voice, and why it was held back ("" if it was not).
+
+    argus-echo speaks in an owned clone's voice only for its owner; to anyone else the clone is missing. No clone, or
+    a service that is not echo's contract (agent-composer's ``/synthesise/pcm`` reads a bearer as its own user's
+    key), gets no token. Where the token may not go, the request is made without it: a clone nobody owns still
+    speaks, and the service refuses an owned one itself."""
+    base = http_base(tts_url)
+    if (
+        base is None
+        or not body.get("voice_clone_id")
+        or urllib.parse.urlsplit(tts_url).path.rstrip("/").endswith("/pcm")
+    ):
+        return {}, ""
+    try:
+        return _clone_auth(base), ""
+    except ClientError as exc:
+        return {}, str(exc)
+
+
 def _clone_call(method: str, url: str, body: bytes | None, headers: dict, timeout: float, base: str) -> dict:
     """:func:`_http_call` on a clone route, with mask's clone token. A 401 says whose token was refused: the
     service's own answer reads as if the person at the page had to sign in."""
@@ -823,6 +843,7 @@ def open_tts(tts_url: str, body: dict) -> TtsReply | WyomingReply:
         port = parts.port
     except ValueError as exc:
         raise ClientError(f"ARGUS_MASK_TTS_URL {tts_url!r} is not a URL: {exc}") from exc
+    auth, held_back = _speech_auth(tts_url, body)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.hostname or "", port, timeout=TTS_TIMEOUT_S)
     path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
@@ -833,7 +854,7 @@ def open_tts(tts_url: str, body: dict) -> TtsReply | WyomingReply:
             "POST",
             path,
             body=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Connection": "close"},
+            headers={"Content-Type": "application/json", "Connection": "close", **auth},
         )
         sock = connection.sock  # getresponse() hands it to the response, and drops it here, when the reply closes
         response = connection.getresponse()
@@ -854,6 +875,8 @@ def open_tts(tts_url: str, body: dict) -> TtsReply | WyomingReply:
         finally:
             response.close()
             connection.close()
+        if held_back:
+            detail = f"{detail} ({held_back})"
         raise ServiceRefused(f"the TTS service answered {response.status}: {detail}", response.status)
     declared = (response.getheader("X-Audio-Format") or "").lower()
     try:
