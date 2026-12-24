@@ -243,7 +243,7 @@ async function loadVoices(again = false) {
   let typed = null;
   if (tts && !all.some((s) => s.tts_url === tts)) {
     typed = { tts_url: tts, engine: null, listed: false, voices: [] };
-    try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`)); } catch (err) { typed.reason = err.message; }
+    try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`, { headers: { 'X-Argus-Mask': '1' } })); } catch (err) { typed.reason = err.message; }
     if (!Array.isArray(typed.voices)) typed.voices = [];
   }
   if (voicesFor !== tts) return;   // the TTS changed while this list was asked for: the latest call fills the select

@@ -1086,6 +1086,24 @@ def test_say_speaks_through_the_tts_into_the_face(broadcasting, capsys) -> None:
             seen.clear()
 
 
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({}, 403),  # another site's <img> over plain HTTP sends neither Origin nor Sec-Fetch-Site
+        ({"Sec-Fetch-Site": "same-site"}, 403),
+        ({"Sec-Fetch-Site": "same-origin"}, 200),
+        ({"Sec-Fetch-Site": "none"}, 200),
+        ({"X-Argus-Mask": "1"}, 200),
+        ({"X-Argus-Mask": "1", "Sec-Fetch-Site": "cross-site"}, 403),
+        ({"X-Argus-Mask": "1", "Origin": "http://evil.example"}, 403),
+    ],
+)
+def test_a_get_naming_a_tts_needs_a_sign_it_is_not_another_sites(broadcasting, headers, status) -> None:
+    with broadcasting() as (c, _):
+        reply = c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=headers)
+        assert reply.status_code == status, reply.text
+
+
 def test_the_voices_come_from_a_wyoming_service(broadcasting) -> None:
     from tests.helpers import fake_wyoming  # noqa: PLC0415
 
@@ -1094,10 +1112,17 @@ def test_the_voices_come_from_a_wyoming_service(broadcasting) -> None:
         found = c.get("/voices").json()
         assert found["listed"] and [v["name"] for v in found["voices"]] == ["en_GB-alba", "x"]
         assert found["voices"][0]["speakers"] == ["a", "b"] and found["voices"][0]["languages"] == ["en_GB"]
-        http = c.get("/voices", params={"tts": "http://127.0.0.1:9/tts"}).json()
+        ours = {"X-Argus-Mask": "1"}
+        http = c.get("/voices", params={"tts": "http://127.0.0.1:9/tts"}, headers=ours).json()
         assert not http["listed"] and "does not list" in http["reason"]
-        assert "does not answer" in c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}).json()["reason"]
-        assert "wyoming://host:port" in c.get("/voices", params={"tts": "wyoming://127.0.0.1:99999"}).json()["reason"]
+        assert (
+            "does not answer"
+            in c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=ours).json()["reason"]
+        )
+        assert (
+            "wyoming://host:port"
+            in c.get("/voices", params={"tts": "wyoming://127.0.0.1:99999"}, headers=ours).json()["reason"]
+        )
         # Another site may not use the editor to reach a host of its choosing.
         evil = {"Origin": "http://evil.example"}
         assert c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=evil).status_code == 403
