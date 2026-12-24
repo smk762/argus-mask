@@ -1524,12 +1524,22 @@ def create_editor_app(
 
     def chosen_tts(request: Request, given: str) -> str:
         """The TTS service a request names, or the configured one. A host the caller names is reached from here,
-        so that takes the origin check the writes have: no other site may use the editor to probe the LAN."""
+        so that takes the origin check the writes have: no other site may use the editor to probe the LAN.
+
+        A browser sends a GET with no Origin, and over plain HTTP no Sec-Fetch-Site either, so a GET that shows
+        neither must carry ``X-Argus-Mask``: another site cannot set a header without a preflight it would fail."""
         given = given.strip()
         if given and given not in cfg.voice_services:
             why = origin_refusal(request.scope, request.headers)
             if why is None and request.headers.get("sec-fetch-site") == "cross-site":
                 why = "a cross-site request may not name a TTS service"
+            unmarked = "origin" not in request.headers and "x-argus-mask" not in request.headers
+            ours = request.headers.get("sec-fetch-site") in ("same-origin", "none")
+            if why is None and unmarked and not ours and request.method in ("GET", "HEAD"):
+                why = (
+                    "cannot tell this request is not from another site, so it may not name a TTS service: "
+                    "reload the editor page, or from a script send the header X-Argus-Mask: 1"
+                )
             if why is not None:
                 raise HTTPException(403, why)
         return given or cfg.tts_url
