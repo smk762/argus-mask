@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
-from starlette.responses import Response
+from starlette.responses import FileResponse, JSONResponse, Response
 
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.api import EDITOR_API_VERSION, SUPPORTED_EDITOR_API_MAJORS, render_editor_api
@@ -99,18 +99,35 @@ def test_the_scan_reads_every_way_a_page_writes_a_path() -> None:
     assert "/face/${}/model${}" in called("stage.js")  # a template inside ${...}
 
 
+def _answers_a_file(route: APIRoute) -> bool:
+    """Whether *route* says it answers with a response of its own: by its return annotation or its response_class."""
+    try:
+        ret = typing.get_type_hints(route.endpoint).get("return")
+    except (NameError, TypeError):
+        ret = route.endpoint.__annotations__.get("return")
+    declared = getattr(route.response_class, "value", route.response_class)  # FastAPI wraps its default
+    return any(
+        inspect.isclass(kind) and issubclass(kind, Response) and not issubclass(kind, JSONResponse)
+        for kind in (ret, declared)
+    ) or str(ret).endswith("Response")
+
+
+@pytest.mark.parametrize("response_class", [FileResponse, Response])
+def test_a_route_declaring_its_file_answer_by_response_class_is_checked(response_class: type[Response]) -> None:
+    def endpoint() -> dict:
+        return {}
+
+    assert _answers_a_file(APIRoute("/x", endpoint, response_class=response_class))
+    assert not _answers_a_file(APIRoute("/x", endpoint))
+
+
 def test_a_file_answer_is_not_published_as_json() -> None:
     """A client generated from the contract would parse the WAV, picture or model as JSON."""
     document = json.loads(SCHEMA.read_text(encoding="utf-8"))
     checked = 0
     for route in create_editor_app(Settings(), EditorSettings()).routes:
         if isinstance(route, APIRoute):
-            try:
-                ret = typing.get_type_hints(route.endpoint).get("return")
-            except (NameError, TypeError):
-                ret = route.endpoint.__annotations__.get("return")
-            is_response = (inspect.isclass(ret) and issubclass(ret, Response)) or str(ret).endswith("Response")
-            if not is_response:
+            if not _answers_a_file(route):
                 continue
             for method in route.methods:
                 content = document["paths"][route.path_format][method.lower()]["responses"]["200"].get("content", {})
@@ -149,3 +166,16 @@ def test_guided_lookalike_at_matches_lookalike_at() -> None:
         editor["components"]["schemas"]["GuidedLookAlike"]["properties"]["at"]
         == (wire["$defs"]["LookAlike"]["properties"]["at"])
     )
+
+
+def test_the_contract_says_where_age_starts() -> None:
+    schemas = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]
+    age = schemas["Phenotype"]["properties"]["age"]
+    assert str(age["minimum"]) in schemas["Phenotype"]["description"]
+
+
+def test_the_contract_binds_a_consented_face_to_its_release() -> None:
+    provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
+    assert provenance["if"]["properties"]["kind"] == {"const": "consented"}
+    assert set(provenance["then"]["required"]) == {"release_sha256", "subject"}
+    assert provenance["then"]["properties"]["release_sha256"]["type"] == "string"

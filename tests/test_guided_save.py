@@ -253,3 +253,13 @@ def test_a_face_saved_over_leaves_no_copy_behind(editor) -> None:
     assert json.loads((assets / "guide" / "manifest.json").read_text())["name"] == "Third"
     trash = assets / ".trash"
     assert not trash.exists() or not list(trash.iterdir())
+
+
+@pytest.mark.parametrize("day", ["2026-02-31", "2026-13-45", "٢٠٢٦-11-23"])
+def test_save_refuses_a_lookalike_day_that_is_not_in_the_calendar(editor, day) -> None:
+    client, store, assets = editor
+    _ready_with_head(store, assets)
+    lookalike = {"who": "the maintainer", "at": day, "how": "a visual search", "found": "no match"}
+    reply = client.post("/guided/guide/save", json={"name": "Guide", "lookalike": lookalike})
+    assert reply.status_code == 422, reply.text
+    assert not (assets / "guide" / "manifest.json").exists()

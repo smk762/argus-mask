@@ -53,26 +53,30 @@ def test_dockerfile_builds_the_wheel_with_the_version_arg() -> None:
 
 def _is_push_step(step: dict) -> bool:
     """Whether *step* runs a Docker push: ``docker push``, ``docker image push``, with global flags,
-    ``buildx build --push`` / ``type=registry``, or inside ``sh -c`` / ``bash -c`` / ``eval`` strings."""
+    ``docker compose push``, ``docker manifest push``, a build or bake with ``--push`` / ``type=registry`` /
+    ``push=true``, or inside ``sh -c`` / ``bash -c`` / ``eval`` strings."""
     run = str(step.get("run", "")).replace("\\\n", " ")
 
     def _has_push(text: str) -> bool:
         def bare(found: re.Match[str]) -> str:
             token = found[0]
+            if token[1:].startswith("type="):  # a quoted --output spec is an argument, not prose
+                return token[1:-1]
             # Double quotes still run what is in $( ) or backticks.
             return token.strip('"') if token.startswith('"') and ("$(" in token or "`" in token) else ""
 
         # One pass, so a # inside quotes starts no comment and a quote inside a comment opens no string.
         code = re.sub(r"""(?m)(?<!\S)#.*$|'[^']*'|"(?:\\.|[^"\\])*\"""", bare, text)
-        docker_push = re.search(
-            r"(?<![\w.-])docker(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*[ \t]+(?:image[ \t]+)?push\b",
+        flags = r"(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*"
+        docker = r"(?<![\w.-])docker(?:-compose)?" + flags
+        compose = rf"(?:compose{flags}[ \t]+)?"
+        push = re.search(rf"{docker}[ \t]+(?:(?:image|manifest)[ \t]+|{compose})push\b", code)
+        build_and_push = re.search(
+            rf"{docker}[ \t]+(?:buildx[ \t]+(?:build|bake)|(?:image[ \t]+)?build|{compose}build)\b"
+            r"[^\n;&|]*(?:--push\b|type=registry\b|\bpush=(?:true|1)\b)",
             code,
         )
-        buildx_push = re.search(
-            r"(?<![\w.-])docker(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*[ \t]+buildx[ \t]+build\b[^\n;&|]*(?:--push\b|type=registry\b)",
-            code,
-        )
-        return bool(docker_push or buildx_push)
+        return bool(push or build_and_push)
 
     if _has_push(run):
         return True
@@ -105,6 +109,18 @@ def _is_push_step(step: dict) -> bool:
         ('sh -c "docker push app"', True),
         ("bash -c 'docker image push app'", True),
         ('eval "docker push app"', True),
+        ("docker buildx build --output type=image,name=app,push=true .", True),
+        ('docker buildx build --output="type=image,push=true" .', True),
+        ("docker buildx build -o 'type=image,push=1' .", True),
+        ("docker buildx bake --push", True),
+        ("docker build --push -t app .", True),
+        ("docker compose push", True),
+        ("docker compose -f compose.yml push app", True),
+        ("docker-compose push", True),
+        ("docker compose build --push", True),
+        ("docker manifest push app:latest", True),
+        ("docker buildx build --output type=image,push=false .", False),
+        ("docker compose pull && git push", False),
         ("# docker push app", False),
         ("docker build . # then docker push app", False),
         ('echo "docker push happens later"', False),

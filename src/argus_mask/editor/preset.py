@@ -68,7 +68,8 @@ class Race(_Strict):
 
 
 class Phenotype(_Strict):
-    """MakeHuman's macro settings, each 0 to 1."""
+    """MakeHuman's macro settings, each 0 to 1, except ``age``: it starts at 0.3542, an adult of 18, the youngest a
+    head may be."""
 
     gender: Unit  # 0 female, 1 male
     age: Annotated[float, Field(ge=ADULT_AGE, le=1.0)]

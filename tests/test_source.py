@@ -898,6 +898,7 @@ async def test_a_stopped_job_writes_nothing_once_it_reads_as_stopped(tmp_path: P
         await jobs.stop(job.id)
         assert job.state == "stopped"
         record = (jobs.store.root / "guide" / "build.json").read_bytes()
+        pictures = set((jobs.store.root / "guide").rglob("*.png"))  # whichever kind: none may follow "stopped"
         held.answer.set()  # darkroom answers the thread nobody waits for
         assert await asyncio.to_thread(ended.wait, 30)
     assert calls.count("generate") == 1  # and a stopped batch asks for no further seed
@@ -905,4 +906,4 @@ async def test_a_stopped_job_writes_nothing_once_it_reads_as_stopped(tmp_path: P
     assert (jobs.store.root / "guide" / "build.json").read_bytes() == record
     assert jobs.store.load("guide").get("source", "c1") == before
     assert jobs.store.load("guide").candidates() == ["c1"]
-    assert not list((jobs.store.root / "guide").rglob("restyle-*.png"))
+    assert set((jobs.store.root / "guide").rglob("*.png")) == pictures

@@ -81,6 +81,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from collections.abc import AsyncIterator
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
@@ -92,7 +93,7 @@ from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from argus_mask import __version__, client
 from argus_mask.audio import AudioError, decode_wav, read_wav
@@ -426,6 +427,15 @@ class GuidedLookAlike(BaseModel):
     at: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", min_length=10, max_length=10)
     how: str = Field(..., min_length=1, max_length=500)
     found: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("at")
+    @classmethod
+    def _a_real_day(cls, value: str) -> str:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"{value} is not a day in the calendar: give the day of the check as YYYY-MM-DD") from None
+        return value
 
 
 class GuidedSave(BaseModel):

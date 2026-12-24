@@ -28,7 +28,20 @@ def render_editor_api() -> str:
             blender_user=root / "blender", recordings_dir=root / "recordings", voices_dir=root / "voices"
         )
         document = create_editor_app(settings, editor).openapi()
+    _bind_consent(document["components"]["schemas"]["Provenance"])
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
+
+
+def _bind_consent(provenance: dict) -> None:
+    """What ``Provenance`` requires of a consented face, for whoever validates by the schema: pydantic does not write
+    a model validator into it. Added here, not on the model: ``models.py`` is what the demo's clips are pinned to."""
+    from argus_mask.models import SHA256_PATTERN
+
+    provenance["if"] = {"properties": {"kind": {"const": "consented"}}, "required": ["kind"]}
+    provenance["then"] = {
+        "properties": {"release_sha256": {"type": "string", "pattern": SHA256_PATTERN}, "subject": {"minLength": 1}},
+        "required": ["release_sha256", "subject"],
+    }
 
 
 def _same_everywhere(node: object) -> object:

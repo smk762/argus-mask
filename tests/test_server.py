@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import struct
 
@@ -12,8 +13,9 @@ from starlette.websockets import WebSocketDisconnect
 
 from argus_mask.arkit import ARKIT_52
 from argus_mask.config import Settings
-from argus_mask.models import Health, StreamHeader
-from argus_mask.server.app import _DriverProbe, create_app
+from argus_mask.drivers.energy import EnergyDriver, EnergySession
+from argus_mask.models import Health, Screen, StreamHeader
+from argus_mask.server.app import Stage, _DriverProbe, create_app
 from tests.helpers import fake_a2f, make_face, tone, write_wav
 
 HELLO = json.dumps({"sample_rate": 24000, "channels": 1, "format": "f32le"})
@@ -137,8 +139,6 @@ def test_a_second_source_for_a_face_is_refused(client) -> None:
 def test_a_late_cleanup_never_frees_a_source_that_claimed_the_face_since(assets) -> None:
     import asyncio
     import threading
-
-    from argus_mask.drivers.energy import EnergyDriver, EnergySession
 
     closing, let_close = threading.Event(), threading.Event()
 
@@ -555,3 +555,54 @@ async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_ans
 def test_raw_pcm_that_is_not_whole_samples_is_refused(client, body, headers) -> None:
     out = client.post("/push", params={"face": "test-head"}, content=body, headers=headers)
     assert out.status_code == 422 and "not whole samples" in out.json()["detail"]
+
+
+def test_a_viewer_dropped_for_falling_behind_is_no_longer_a_screen() -> None:
+    stage = Stage("test-head")
+    queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+    stage.viewers.add(queue)
+    stage.screens[queue] = Screen(display="hld", audio_ready=True, kiosk=False, sound="local")
+    stage.send("one")
+    stage.send("two")  # the queue is full: the viewer is dropped
+    assert not stage.viewers and not stage.screens
+
+
+def test_a_driver_that_blows_up_as_the_stream_ends_still_ends_it_for_viewers(assets) -> None:
+    class Blows(EnergySession):
+        async def finish(self):
+            raise RuntimeError("the driver fell over")
+
+    class Driver(EnergyDriver):
+        async def open(self, fps: int) -> EnergySession:
+            return Blows(fps)
+
+    with (
+        TestClient(create_app(Settings(assets_dir=assets), driver=Driver())) as client,
+        client.websocket_connect("/session/test-head/view") as viewer,
+    ):
+        with contextlib.suppress(RuntimeError), client.websocket_connect("/session/test-head/source") as source:
+            source.send_text(HELLO)
+            source.receive_json()
+            source.send_bytes(pcm(0.2))
+            source.send_text(json.dumps({"type": "end"}))
+            source.receive_json()
+        notes, _ = drain(viewer)
+    assert notes[-1]["type"] == "end" and "cut short" in notes[-1]["error"]
+
+
+@pytest.mark.parametrize("says", [[HELLO], []], ids=["before-ready", "before-hello"])
+def test_a_source_that_leaves_early_is_an_ordinary_disconnect(assets, says) -> None:
+    """Over bare ASGI, as a server sees a socket that has gone: a send raises OSError, a receive says disconnect."""
+    app = create_app(Settings(assets_dir=assets))
+    incoming = [{"type": "websocket.connect"}, *({"type": "websocket.receive", "text": text} for text in says)]
+
+    async def incoming_message() -> dict:
+        return incoming.pop(0) if incoming else {"type": "websocket.disconnect", "code": 1001}
+
+    async def send(message: dict) -> None:
+        if message["type"] == "websocket.send":
+            raise OSError("the socket is gone")
+
+    scope = {"type": "websocket", "path": "/session/test-head/source", "query_string": b"", "headers": []}
+    asyncio.run(app(scope, incoming_message, send))  # raised WebSocketDisconnect before
+    assert not app.state.stages["test-head"].claimed
