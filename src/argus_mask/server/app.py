@@ -140,9 +140,14 @@ class Stage:
             except asyncio.QueueFull:
                 # Too far behind to catch up. Its own loop sees the None and closes the socket.
                 self.viewers.discard(queue)
+                self.screens.pop(queue, None)  # it hears nothing more, however long its socket takes to close
                 while not queue.empty():
                     queue.get_nowait()
                 queue.put_nowait(None)
+
+
+class _SourceGoneError(Exception):
+    """A source socket closed before it could be told it was ready."""
 
 
 class _DriverProbe:
@@ -618,6 +623,11 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 except DriverError as exc:
                     failure = str(exc)
                     probe.forget()
+                except BaseException:  # cancelled, or anything unforeseen: viewers hold an open stream otherwise
+                    held.clear()
+                    error = "the stream was cut short as it ended"
+                    stage.send(json.dumps({"type": "end", "frames": 0, "duration_ms": duration_ms, "error": error}))
+                    raise
             if failure is not None:
                 # Viewers are told the stream is over; what they already have is still valid. Audio no
                 # frame reached is dropped: playing it would be sound with no mouth for it.
@@ -669,6 +679,8 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
             await ws.accept()
             try:
                 hello = SourceHello.model_validate_json(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
+            except WebSocketDisconnect:
+                return  # it left without saying anything
             except (ValidationError, TimeoutError, KeyError) as exc:
                 await ws.send_text(
                     json.dumps({"type": "error", "detail": f"the first message must be the audio format: {exc}"})
@@ -695,10 +707,15 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                     return
 
             async def ready(header: StreamHeader) -> None:
-                await ws.send_text(json.dumps({"type": "ready", "session_id": header.session_id, "fps": cfg.fps}))
+                try:
+                    await ws.send_text(json.dumps({"type": "ready", "session_id": header.session_id, "fps": cfg.fps}))
+                except (RuntimeError, WebSocketDisconnect) as exc:
+                    raise _SourceGoneError from exc
 
             try:
                 played = await perform(face_id, stage, claim, hello, received(), ready)
+            except _SourceGoneError:
+                return  # perform() has ended the stream for viewers
             except SourceRefused as exc:
                 await ws.send_text(json.dumps({"type": "error", "detail": str(exc)}))
                 await ws.close(code=TRY_LATER)
@@ -831,6 +848,8 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 try:
                     status = ViewerStatus.model_validate_json(text)
                 except ValidationError:
+                    continue
+                if queue not in stage.viewers:  # dropped for falling behind: not a screen again
                     continue
                 stage.screens[queue] = Screen(
                     display=status.display,

@@ -1846,3 +1846,23 @@ await generate();
 console.log(JSON.stringify(clips.map((c) => c.name)));
 """)
     assert out == ["candidate-2.wav", "candidate-1.wav"]
+
+
+def test_a_generated_voice_is_kept_when_its_waveform_cannot_be_fetched() -> None:
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag) => document.createElement(tag);
+const state = {{ tts_url: 'http://tts' }};
+const clips = [];
+const paintClips = () => {{}}; const assessSet = () => {{}};
+const post = async () => ({{ id: 'j1', state: 'done', seconds: 3, result: {{ sha: 'abc', transcript: 'Hi.', report: {{}} }} }});
+const samplesOf = async () => new Float32Array(1);
+globalThis.fetch = async () => {{ throw new TypeError('Failed to fetch'); }};
+const location = {{ host: 'editor' }};
+{_function(VOICES, "async function generate(")}
+$('gen-script').value = 'Hi.';
+await generate();
+console.log(JSON.stringify({{ names: clips.map((c) => c.name), note: $('gen-note').textContent }}));
+""")
+    assert out["names"] == ["candidate-1.wav"]
+    assert "waveform did not load" in out["note"]

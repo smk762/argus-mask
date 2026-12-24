@@ -217,11 +217,17 @@ async function generate() {
     const generator = desc ? `described voice "${desc}", temperature ${temperature}` : `speaker ${speaker || '0'}, temperature ${temperature}`;
     const clip = { key: job.id, name: `candidate-${n}.wav`, sha: job.result.sha, transcript: job.result.transcript, generated: true,
       generator: `${state.tts_url} ${generator}`, use: clips.every((c) => !c.use), report: job.result.report };
-    clip.samples = await samplesOf(await (await reach(`/voice/clip/${clip.sha}`)).blob());
-    clips.push(clip);
-    $('gen-note').textContent = `Candidate ${n} ready in ${Math.round(job.seconds)}s: listen to all of it before you use it.`;
+    clips.push(clip);   // made: kept whatever happens to the fetch for its waveform
+    const ready = `Candidate ${n} ready in ${Math.round(job.seconds)}s: listen to all of it before you use it.`;
+    $('gen-note').textContent = ready;
     if (!$('v-generator').value) $('v-generator').value = clip.generator;
     paintClips(); assessSet();
+    try {
+      const audio = await reach(`/voice/clip/${clip.sha}`);
+      if (!audio.ok) throw new Error(`HTTP ${audio.status}`);
+      clip.samples = await samplesOf(await audio.blob());
+      paintClips();
+    } catch (err) { $('gen-note').textContent = `${ready} Its waveform did not load (${err.message}): play it below.`; }
   } catch (err) { $('gen-note').textContent = err.message; }
   $('gen-go').disabled = false;
 }

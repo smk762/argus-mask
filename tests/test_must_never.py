@@ -342,7 +342,9 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
         head = css[i:brace]
         # a nested rule follows its parent's declarations: not its selector (a ";" in a quoted selector is text)
         head = head[_last_outside_strings(head, 0, len(head), ";") + 1 :]
-        selector, body = f"{outer} {head.strip()}".strip(), css[brace + 1 : close]
+        selector, body = head.strip(), css[brace + 1 : close]
+        if outer:  # "&" stands for the parent; a selector without it is the parent's descendant
+            selector = selector.replace("&", outer) if "&" in selector else f"{outer} {selector}"
         if _next_outside_strings(body, 0, "{") >= 0:
             found.extend(_rules(body, selector))
             body = _own_declarations(body)
@@ -355,7 +357,7 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     """A nested child that hides itself does not make its parent hide: each rule keeps only its own declarations."""
     css = '.disclosure { color: red; .x { display: none; } &:hover { opacity: 0 } content: "}"; }'
     rules = dict(_rules(css))
-    assert set(rules) == {".disclosure", ".disclosure .x", ".disclosure &:hover"}
+    assert set(rules) == {".disclosure", ".disclosure .x", ".disclosure:hover"}
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]

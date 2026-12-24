@@ -205,7 +205,19 @@ class Provenance(BaseModel):
     recomputed, never read.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={  # what _complete() requires of a consented face, for whoever validates by the schema
+            "if": {"properties": {"kind": {"const": "consented"}}, "required": ["kind"]},
+            "then": {
+                "properties": {
+                    "release_sha256": {"type": "string", "pattern": SHA256_PATTERN},
+                    "subject": {"minLength": 1},
+                },
+                "required": ["release_sha256", "subject"],
+            },
+        },
+    )
 
     kind: ProvenanceKind
     source: str = Field(..., min_length=1)
