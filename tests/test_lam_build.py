@@ -742,6 +742,42 @@ async def test_a_picture_that_is_not_one_is_a_failure(rig: Rig) -> None:
     assert found.outputs == []
 
 
+async def test_a_docker_client_that_times_out_is_reaped(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a wait timeout the docker client is killed and waited for, so it is not left as a zombie."""
+    sleeper = tmp_path / "bin" / "docker-sleep"
+    sleeper.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    sleeper.chmod(0o755)
+    procs: list[asyncio.subprocess.Process] = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*argv: object, **kwargs: object) -> asyncio.subprocess.Process:
+        proc = await real(*argv, **kwargs)
+        procs.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    await rig.builds(docker=str(sleeper))._docker("kill", "x", timeout=0.1)
+    assert procs and procs[0].returncode is not None
+
+
+async def test_likeness_picture_checks_close_their_files(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[object] = []
+    real = Path.open
+
+    def spy(self: Path, *args: object, **kwargs: object):  # noqa: ANN202
+        handle = real(self, *args, **kwargs)
+        if self.name in {"portrait.png", "render.png"} and "likeness" in self.parts:
+            opened.append(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", spy)
+    rig.candidate()
+    await build(rig)
+    assert opened and all(getattr(handle, "closed", False) for handle in opened)
+
+
 # ── Whether a build can run here ──────────────────────────────────────────────────────────────────────────────
 
 

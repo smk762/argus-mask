@@ -60,6 +60,15 @@ def test_compose_does_not_override_the_image_user() -> None:
     assert "8120" in services["mask"]["group_add"], "mask must stay in the argus group to read the suite file"
 
 
+def test_the_lam_base_does_not_keep_the_fbx_sdk_wheel() -> None:
+    """The FBX SDK is not redistributable: the wheel is installed and deleted in the same RUN, so it is not in a layer."""
+    base = (ROOT / "lam" / "Dockerfile.base").read_text()
+    install = next(line for line in base.splitlines() if "fbx-2020.3.4" in line and "pip install" in line)
+    assert "rm -f /tmp/fbx-" in install or "rm -f /tmp/fbx-2020.3.4" in base
+    run = base[base.index("pip install /tmp/fbx-") :]
+    assert "rm -f /tmp/fbx-" in run.split("WORKDIR", 1)[0]
+
+
 def test_the_lam_base_starts_from_an_image_pinned_by_digest() -> None:
     """A tag can be pushed again: what the build runs on as root is the image the digest names."""
     base = (ROOT / "lam" / "Dockerfile.base").read_text()

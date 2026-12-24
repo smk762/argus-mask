@@ -135,7 +135,11 @@ async function setAlias(name, face) {
     await load();
     status(`${name} now points at ${face}.`);
     return true;
-  } catch (err) { status(err.message, true); await load(); return false; }
+  } catch (err) {
+    status(err.message, true);
+    try { await load(); } catch (reload) { status(reload.message, true); }
+    return false;
+  }
 }
 $('alias-new').addEventListener('submit', async (e) => {
   e.preventDefault();

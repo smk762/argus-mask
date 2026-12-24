@@ -508,11 +508,39 @@ def test_a_still_of_a_face_with_no_model_says_so() -> None:
     """An ok reply that is not a manifest (no ``model``) rejects with the reason, not a TypeError."""
     out = _node(f"""
 {THUMBS}
+globalThis.fetch = async (url) => ({{ ok: !url.startsWith('/thumb/'), json: async () => ({{}}) }});
+const why = await still('f1').then(() => 'loaded', (err) => `${{err.constructor.name}}: ${{err.message}}`);
+console.log(JSON.stringify(why));
+""")
+    assert out == "Error: f1 has no model"
+
+
+def test_a_still_whose_manifest_is_not_json_says_the_face_has_no_model() -> None:
+    """A body that is not JSON is read as {}: the same 'has no model' refusal, not a SyntaxError."""
+    out = _node(f"""
+{THUMBS}
 globalThis.fetch = async (url) => ({{ ok: !url.startsWith('/thumb/'), json: async () => {{ throw new SyntaxError('not JSON'); }} }});
 const why = await still('f1').then(() => 'loaded', (err) => `${{err.constructor.name}}: ${{err.message}}`);
 console.log(JSON.stringify(why));
 """)
     assert out == "Error: f1 has no model"
+
+
+def test_a_failed_alias_reload_is_reported_not_unhandled() -> None:
+    """setAlias's catch reloads the list: if that reload fails too, the error is shown and setAlias returns false."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _node(f"""
+{EL}
+const said = [];
+const status = (text, bad) => said.push([text, Boolean(bad)]);
+const enc = encodeURIComponent;
+const json = async () => {{ throw new Error('alias refused'); }};
+const load = async () => {{ throw new Error('saved unreachable'); }};
+{_function(source, "async function setAlias(")}
+const ok = await setAlias('holly', 'f1');
+console.log(JSON.stringify({{ ok, said }}));
+""")
+    assert out == {"ok": False, "said": [["alias refused", True], ["saved unreachable", True]]}
 
 
 def test_a_pack_page_that_is_not_a_web_page_is_not_a_link() -> None:

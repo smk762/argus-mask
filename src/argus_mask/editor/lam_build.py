@@ -491,6 +491,8 @@ class LamBuilds:
                 await asyncio.wait_for(proc.wait(), timeout)
             except TimeoutError:
                 proc.kill()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), ASK_TIMEOUT_S)
                 raise
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
@@ -570,7 +572,8 @@ class LamBuilds:
         for name, file in PICTURES:
             path = pictures / file
             try:
-                sound = path.stat().st_size <= PICTURE_MAX_BYTES and path.open("rb").read(len(PNG)) == PNG
+                with path.open("rb") as picture:
+                    sound = path.stat().st_size <= PICTURE_MAX_BYTES and picture.read(len(PNG)) == PNG
             except OSError:
                 sound = False
             if not sound:

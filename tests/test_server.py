@@ -523,6 +523,18 @@ def test_a_viewer_saying_anything_else_is_ignored(client, message) -> None:
         assert client.get("/health").json()["live"] == []
 
 
+def test_a_viewer_status_over_1kb_is_ignored(client) -> None:
+    """A status frame over 1 KB is dropped: the viewer is still not a screen until a status that fits."""
+    huge = json.dumps({"type": "status", "audio": True, "x": "y" * 2000})
+    assert len(huge.encode()) > 1024
+    with client.websocket_connect("/session/test-head/view") as viewer:
+        viewer.send_text(huge)
+        assert _screens(client, want=[]) == []
+        viewer.send_text(json.dumps({"type": "status", "audio": True}))
+        want = [{"display": "flat", "audio_ready": True, "kiosk": False, "sound": "local"}]
+        assert _screens(client, want=want) == want
+
+
 async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_answer() -> None:
     class Slow:
         calls = 0

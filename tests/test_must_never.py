@@ -254,7 +254,10 @@ def _unwrap_at_rules(css: str) -> str:
             out.append(_unwrap_at_rules(css[stop + 1 : close]))
             i = close + 1
             continue
-        depth += {"{": 1, "}": -1}.get(c, 0)
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
         out.append(c)
         i += 1
     return "".join(out)
@@ -361,6 +364,14 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]
+
+
+def test_a_stray_closing_brace_does_not_hide_a_later_at_rule() -> None:
+    """An unmatched '}' must not drive depth below 0: a later @media is still unwrapped, so its selector is read."""
+    css = "} @media print { .disclosure { display: none } }"
+    unwrapped = _unwrap_at_rules(css)
+    assert "@media" not in unwrapped
+    assert ".disclosure" in unwrapped
 
 
 def test_a_semicolon_in_a_quoted_selector_does_not_split_it() -> None:

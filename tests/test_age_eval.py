@@ -248,5 +248,28 @@ def test_curator_age_handles_dict_bbox_without_keyerror() -> None:
         def read(self) -> bytes:
             return payload
 
-    reading = CuratorClient("http://curator.test", opener=lambda req, timeout: Reply()).age(b"\x89PNG")
+    reading = CuratorClient("http://curator.test", opener=lambda req, timeout: Reply()).age(b"\x89PNG\r\n\x1a\n")
     assert reading.years == 31.0 and reading.faces == 2
+
+
+def test_age_labels_a_jpeg_as_jpeg() -> None:
+    seen: list[str] = []
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def read(self) -> bytes:
+            return json.dumps(
+                {"source": "mivolo", "faces": [{"age_estimate_years": 30, "bbox": [0, 0, 10, 10]}]}
+            ).encode()
+
+    def opener(req, timeout):  # noqa: ANN001, ANN202
+        seen.append(req.get_header("Content-type"))
+        return Reply()
+
+    CuratorClient("http://curator.test", opener=opener).age(b"\xff\xd8\xff\xe0jpeg")
+    assert seen == ["image/jpeg"]

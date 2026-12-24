@@ -107,8 +107,16 @@ def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: 
 
 
 def test_compose_says_what_guards_the_a2f_port() -> None:
-    compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    assert "takes a stream only with A2F_TOKEN" in compose and "never 0.0.0.0" in compose
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    a2f = compose["services"]["a2f"]
+    ports = a2f["ports"]
+    assert ports, "a2f publishes no port"
+    for published in ports:
+        host = str(published).rsplit(":", 1)[0]
+        assert "0.0.0.0" not in host, published
+        assert "127.0.0.1" in host, published
+    env = a2f["environment"]
+    assert "A2F_TOKEN" in env, env
 
 
 def _workflows() -> list[Path]:

@@ -26,6 +26,8 @@ import wave
 import websockets
 
 RATE = 16000
+MAX_REPLY_BYTES = 1 << 20  # /health is a small JSON object; more than this is not that reply
+DEADLINE_S = 5.0  # timeout= on open is per socket operation; this bounds the whole GET
 
 
 def load(path: str) -> bytes:
@@ -56,8 +58,14 @@ def get(url: str) -> tuple[int, dict]:
     ):
         opener.add_handler(handler())
     try:
-        with opener.open(url, timeout=5) as reply:
-            status, raw = reply.status, reply.read()
+        deadline = time.monotonic() + DEADLINE_S
+        with opener.open(url, timeout=DEADLINE_S) as reply:
+            status, raw = reply.status, _read_reply(reply, deadline, url)
+            if isinstance(raw, dict):
+                return 0, raw
+            length = reply.headers.get("Content-Length")
+            if length is not None and length.isdigit() and len(raw) < int(length):
+                raise http.client.IncompleteRead(raw, int(length) - len(raw))
     except urllib.error.HTTPError as exc:
         return exc.code, {}
     except OSError as exc:  # URLError, refused, timed out
@@ -72,6 +80,22 @@ def get(url: str) -> tuple[int, dict]:
     except ValueError:
         return status, {}
     return status, body if isinstance(body, dict) else {}
+
+
+def _read_reply(reply: object, deadline: float, url: str) -> bytes | dict:
+    """The body, or an error dict when it is over the size cap or the deadline."""
+    chunks: list[bytes] = []
+    held = 0
+    while True:
+        if time.monotonic() > deadline:
+            return {"error": f"{url} did not finish answering in {DEADLINE_S:g} s"}
+        chunk = reply.read(min(65536, MAX_REPLY_BYTES + 1 - held))  # type: ignore[attr-defined]
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        held += len(chunk)
+        if held > MAX_REPLY_BYTES:
+            return {"error": f"{url} answered with more than {MAX_REPLY_BYTES} bytes"}
 
 
 def connect(ws_url: str, **options):  # noqa: ANN003, ANN201
