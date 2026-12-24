@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test build clean head schema demo docs
+.PHONY: help install lint format test check build clean head schema demo docs
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -17,8 +17,12 @@ format:  ## Ruff autoformat + autofix
 	$(UV)x ruff@0.15.16 format src/ tests/ demo/
 	$(UV)x ruff@0.15.16 check --fix src/ tests/ demo/
 
+check: lint test  ## Run before pushing: the lint and tests CI runs
+
+# pytest processes; TEST_WORKERS=0 runs one, for a debugger
+TEST_WORKERS ?= 4
 test:  ## Run the test suite
-	$(UV) run --no-sync pytest --tb=short -q
+	$(UV) run --no-sync pytest --tb=short -q -n $(TEST_WORKERS)
 
 head:  ## Download the stock head into assets/ (checked against its lock file)
 	python3 scripts/fetch_stock_head.py
