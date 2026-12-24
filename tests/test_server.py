@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import struct
 
@@ -592,7 +591,10 @@ def test_a_driver_that_blows_up_as_the_stream_ends_still_ends_it_for_viewers(ass
         TestClient(create_app(Settings(assets_dir=assets), driver=Driver())) as client,
         client.websocket_connect("/session/test-head/view") as viewer,
     ):
-        with contextlib.suppress(RuntimeError), client.websocket_connect("/session/test-head/source") as source:
+        with (
+            pytest.raises(RuntimeError, match="the driver fell over"),
+            client.websocket_connect("/session/test-head/source") as source,
+        ):
             source.send_text(HELLO)
             source.receive_json()
             source.send_bytes(pcm(0.2))

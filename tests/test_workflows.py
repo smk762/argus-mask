@@ -112,9 +112,15 @@ def test_compose_says_what_guards_the_a2f_port() -> None:
     ports = a2f["ports"]
     assert ports, "a2f publishes no port"
     for published in ports:
-        host = str(published).rsplit(":", 1)[0]
-        assert "0.0.0.0" not in host, published
-        assert "127.0.0.1" in host, published
+        if isinstance(published, dict):
+            host = str(published.get("host_ip") or "0.0.0.0")
+        else:
+            raw = str(published)
+            if raw.startswith("${") and ":-" in raw:
+                raw = raw.split(":-", 1)[1].split("}", 1)[0]
+            host = raw.rsplit(":", 1)[0]
+        assert host != "0.0.0.0", published
+        assert host == "127.0.0.1", published
     env = a2f["environment"]
     assert "A2F_TOKEN" in env, env
 
@@ -191,7 +197,8 @@ def test_every_workflow_sets_its_token_s_permissions() -> None:
         assert release["jobs"][job]["permissions"]["id-token"] == "write"
     for job, body in release["jobs"].items():
         if job not in {"publish-testpypi", "publish-pypi"}:
-            assert "id-token" not in (body.get("permissions") or {})
+            perms = body.get("permissions")
+            assert perms is None or (isinstance(perms, dict) and "id-token" not in perms), (job, perms)
 
 
 def _requires_python() -> SpecifierSet:

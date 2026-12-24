@@ -106,10 +106,11 @@ def _answers_a_file(route: APIRoute) -> bool:
     except (NameError, TypeError):
         ret = route.endpoint.__annotations__.get("return")
     declared = getattr(route.response_class, "value", route.response_class)  # FastAPI wraps its default
+    ret_name = str(ret) if ret is not None else ""
     return any(
         inspect.isclass(kind) and issubclass(kind, Response) and not issubclass(kind, JSONResponse)
         for kind in (ret, declared)
-    ) or str(ret).endswith("Response")
+    ) or (ret_name.endswith("Response") and not ret_name.endswith("JSONResponse"))
 
 
 @pytest.mark.parametrize("response_class", [FileResponse, Response])

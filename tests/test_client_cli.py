@@ -242,9 +242,9 @@ def test_say_duration_assertions_are_anchored() -> None:
     marker = "\ndef test_say_sends_one_sentence_at_a_time_with_pauses_between"
     body = src.split(marker, 1)[1]
     body = body.split("\ndef ", 1)[0]
-    assert '"4.35s" in result.output' not in body
-    assert '"1.45s" in whole.output' not in body
-    assert '"2.75s" in streamed.output' not in body
+    assert not re.search(r"""["']4\.35s["']\s+in\s+result\.output""", body)
+    assert not re.search(r"""["']1\.45s["']\s+in\s+whole\.output""", body)
+    assert not re.search(r"""["']2\.75s["']\s+in\s+streamed\.output""", body)
     assert r"(?<![\d.])4\.35s" in body
 
 

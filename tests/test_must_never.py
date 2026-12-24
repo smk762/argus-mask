@@ -346,12 +346,14 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
         # a nested rule follows its parent's declarations: not its selector (a ";" in a quoted selector is text)
         head = head[_last_outside_strings(head, 0, len(head), ";") + 1 :]
         selector, body = head.strip(), css[brace + 1 : close]
-        if outer:  # "&" stands for the parent; a selector without it is the parent's descendant
+        is_at_rule = selector.startswith("@")
+        if not is_at_rule and outer:  # "&" stands for the parent; a selector without it is the parent's descendant
             selector = selector.replace("&", outer) if "&" in selector else f"{outer} {selector}"
         if _next_outside_strings(body, 0, "{") >= 0:
-            found.extend(_rules(body, selector))
+            found.extend(_rules(body, outer if is_at_rule else selector))
             body = _own_declarations(body)
-        found.append((selector, body))
+        if not is_at_rule:
+            found.append((selector, body))
         i = close + 1
     return found
 
@@ -372,6 +374,14 @@ def test_a_stray_closing_brace_does_not_hide_a_later_at_rule() -> None:
     unwrapped = _unwrap_at_rules(css)
     assert "@media" not in unwrapped
     assert ".disclosure" in unwrapped
+
+
+def test_rules_inside_at_rule_do_not_inherit_at_rule_as_selector() -> None:
+    """An @media head is context, not a parent CSS selector."""
+    css = "@media screen { .a { color: red; } }"
+    rules = dict(_rules(css))
+    assert set(rules) == {".a"}
+    assert "color: red" in rules[".a"]
 
 
 def test_a_semicolon_in_a_quoted_selector_does_not_split_it() -> None:
