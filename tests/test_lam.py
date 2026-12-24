@@ -1108,6 +1108,13 @@ def test_refine_records_the_steps_it_runs(lam) -> None:
     assert text.count("stage_steps(") == 3  # the one rule: defined, run and recorded
 
 
+def test_refine_puts_the_background_on_the_attributes_device(lam) -> None:
+    """A hard-coded cuda:0 background fails when the Gaussians live on another device."""
+    text = (LAM / "refine_gaussians.py").read_text(encoding="utf-8")
+    assert "bg=torch.tensor(bg, dtype=torch.float32, device=means3D.device)" in text
+    assert 'bg=torch.tensor(bg, dtype=torch.float32, device="cuda")' not in text
+
+
 def test_refine_keeps_the_parameters_a_loss_is_of(lam) -> None:
     """The snapshot is taken before the optimiser moves them (the refine itself needs a GPU)."""
     text = (LAM / "refine_gaussians.py").read_text(encoding="utf-8")

@@ -122,9 +122,15 @@ def request(**over) -> PlateRequest:
 
 
 def make(url: str, directory: Path, **over) -> PlateManifest:
-    return make_plate(
-        Darkroom(url, sleep=lambda _s: None), directory, over.pop("req", request()), title="A garden", **over
-    )
+    title = over.pop("title", "A garden")
+    return make_plate(Darkroom(url, sleep=lambda _s: None), directory, over.pop("req", request()), title=title, **over)
+
+
+def test_make_accepts_a_title_override(tmp_path: Path) -> None:
+    """The helper used to hard-code title=, so a caller passing title= raised TypeError."""
+    with fake_darkroom() as (url, _calls):
+        manifest = make(url, tmp_path / "garden", title="A quiet garden")
+    assert manifest.title == "A quiet garden"
 
 
 def test_a_plate_is_made_from_a_darkroom_record(tmp_path: Path) -> None:

@@ -605,7 +605,10 @@ class GuidedStore:
             self._recover(build_id)
             record = self._read(build_id)
             out = how(record, self.clock())
-            self._write(self.directory(build_id), record)
+            try:
+                self._write(self.directory(build_id), record)
+            except FileNotFoundError as exc:
+                raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
             return out
 
     def put(self, build_id: str, result: StepResult, files: dict[str, bytes] | None = None) -> StepResult:

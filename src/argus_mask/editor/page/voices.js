@@ -211,7 +211,9 @@ async function generate() {
       $('gen-note').replaceChildren(el('span', { className: 'spin' }), ` Generating… ${Math.round(job.seconds)}s`);
     }
     if (job.state !== 'done') throw new Error(job.error || 'it failed');
-    const n = clips.filter((c) => c.generated).length + 1;
+    const taken = new Set(clips.filter((c) => c.generated).map((c) => c.name));
+    let n = 1;
+    while (taken.has(`candidate-${n}.wav`)) n += 1;
     const generator = desc ? `described voice "${desc}", temperature ${temperature}` : `speaker ${speaker || '0'}, temperature ${temperature}`;
     const clip = { key: job.id, name: `candidate-${n}.wav`, sha: job.result.sha, transcript: job.result.transcript, generated: true,
       generator: `${state.tts_url} ${generator}`, use: clips.every((c) => !c.use), report: job.result.report };

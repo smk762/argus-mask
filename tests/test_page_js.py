@@ -1794,3 +1794,55 @@ console.log(JSON.stringify({ net, badUrl, policy, abort }));
     assert "does not answer" not in out["badUrl"]["message"]
     assert out["policy"]["same"] is True and "does not answer" not in out["policy"]["message"]
     assert out["abort"]["same"] is True and out["abort"]["name"] == "AbortError"
+
+
+def test_a_partial_lookalike_check_is_not_saved_silently() -> None:
+    """Filling some look-alike fields used to drop the check on save with no message."""
+    harness = _guided().replace("const status = () => {};", "let last = ''; const status = (msg) => { last = msg; };")
+    out = _node(f"""
+{harness}
+const resultOf = () => null;
+const checksList = () => el('div');
+const scoresLine = () => el('div');
+const stepShell = (_n, _s, body) => body;
+record = {{ name: 'G', face: {{ save: {{ status: 'ready', blockers: [] }} }} }};
+const posted = [];
+const json = async (_url, opts) => {{ posted.push(JSON.parse(opts.body)); return {{}}; }};
+const reload = async () => {{}};
+{_function(GUIDED, "function savePanel(")}
+const form = savePanel().at(-1);
+form.all((n) => n.id === 'la-who')[0].value = 'the maintainer';
+await form.onsubmit({{ preventDefault() {{}} }});
+console.log(JSON.stringify({{ last, posted }}));
+""")
+    assert out["posted"] == []
+    assert "incomplete" in out["last"] and "at" in out["last"]
+
+
+def test_a_generated_candidate_does_not_reuse_a_name_still_in_the_set() -> None:
+    """Removing candidate-1 used to make the next generate candidate-2 again, colliding with the one still listed."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const clips = [
+  {{ generated: true, name: 'candidate-1.wav', use: true }},
+  {{ generated: true, name: 'candidate-2.wav', use: true }},
+];
+clips.splice(0, 1);
+let state = {{ tts_url: 'http://tts' }};
+$('gen-script').value = 'Hello there.';
+$('gen-speaker').value = '1';
+$('gen-desc').value = '';
+$('gen-temp').value = '0.7';
+const post = async () => ({{ state: 'done', id: 'j', seconds: 1, result: {{ sha: 's', transcript: 'Hello there.', report: {{}} }} }});
+const json = async () => ({{}});
+globalThis.fetch = async () => ({{ blob: async () => ({{}}) }});
+const samplesOf = async () => [];
+const paintClips = () => {{}};
+const assessSet = async () => {{}};
+{_function(source, "async function generate(")}
+await generate();
+console.log(JSON.stringify(clips.map((c) => c.name)));
+""")
+    assert out == ["candidate-2.wav", "candidate-1.wav"]

@@ -578,21 +578,11 @@ class Server:
         task.add_done_callback(self._watchers.discard)
 
     async def worker_for(self, fps: int) -> Worker:
-        """The loaded worker, reloaded first if the stream wants another frame rate."""
+        """The loaded worker. A stream asking for another frame rate is refused: a reload is about a second."""
         assert self.model_json is not None and self.worker is not None  # noqa: S101
-        if self.worker.fps == fps:
-            return self.worker
-        old, self.worker = self.worker, None
-        self.phase = f"loading the model at {fps} fps"
-        log(f"reloading the worker for {fps} fps (was {old.fps})")
-        await old.stop()
-        try:
-            worker = await Worker.start(self.config, self.model_json, fps)
-        except Exception as exc:  # noqa: BLE001 - any start-up failure recovers; CancelledError still propagates
-            self._recover(f"could not load the model at {fps} fps: {exc}")
-            raise WorkerDied(f"could not load the model at {fps} fps: {exc}") from exc
-        self._adopt(worker)
-        return worker
+        if self.worker.fps != fps:
+            raise WorkerDied(f"fps must be {self.worker.fps}: this server is warmed for that rate")
+        return self.worker
 
     def _recover(self, why: str) -> None:
         """Bring a fresh worker up in the background; ``/health`` is not ready until it is."""
@@ -659,6 +649,9 @@ class Server:
         fps = hello.get("fps") if isinstance(hello, dict) else None
         if not isinstance(fps, int) or isinstance(fps, bool) or not 1 <= fps <= MAX_FPS:
             await self._refuse(ws, f"fps must be a whole number from 1 to {MAX_FPS}")
+            return
+        if fps != self.config.fps:
+            await self._refuse(ws, f"fps must be {self.config.fps}: this server is warmed for that rate")
             return
         if hello.get("sample_rate") != SAMPLE_RATE:
             await self._refuse(ws, f"sample_rate must be {SAMPLE_RATE}: resample before sending")

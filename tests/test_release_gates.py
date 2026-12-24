@@ -28,7 +28,19 @@ def test_the_image_is_checked_before_any_tag_is_pushed() -> None:
     build = steps[builds[0]]["with"]
     assert build.get("load") is True and not build.get("push"), "the build pushes before the check"
     check = next(i for i, s in enumerate(steps) if "/health" in str(s.get("run", "")))
-    pushes = [i for i, s in enumerate(steps) if "docker push" in str(s.get("run", ""))]
+    pushes = [
+        i
+        for i, s in enumerate(steps)
+        if "docker push" in str(s.get("run", ""))
+        or "--push" in str(s.get("run", ""))
+        or "buildx" in str(s.get("run", ""))
+        or (str(s.get("uses", "")).startswith("docker/build-push-action@") and s.get("with", {}).get("push"))
+    ]
+    detector = (
+        Path(__file__).read_text(encoding="utf-8").split("def test_the_image_is_checked_before_any_tag_is_pushed", 1)[1]
+    )
+    detector = detector.split("\ndef ", 1)[0]
+    assert "build-push-action@" in detector and "--push" in detector and "buildx" in detector
     assert pushes and all(builds[0] < check < i for i in pushes)
     assert all("if" not in steps[i] for i in pushes)  # a failed check stops the job: no always() past it
     # ...and the check can fail it: it is not skipped or forgiven, and a wrong version or an error reply fails it.

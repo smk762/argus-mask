@@ -280,7 +280,7 @@ def render_gaussians(
         image_width=size,
         tanfovx=cam["tanfovx"],
         tanfovy=cam["tanfovy"],
-        bg=torch.tensor(bg, dtype=torch.float32, device="cuda"),
+        bg=torch.tensor(bg, dtype=torch.float32, device=means3D.device),
         scale_modifier=1.0,
         viewmatrix=cam["view"],
         projmatrix=cam["full"],

@@ -81,7 +81,7 @@ def test_the_lam_image_imports_what_it_installs_without_deps() -> None:
     fails the build instead of the first head build. MediaPipe's own environment is imported too."""
     image = (ROOT / "lam" / "Dockerfile").read_text()
     step = next(s for s in image.split("\nRUN ") if s.startswith("pip install --no-deps"))
-    imported = re.search(r'python -c "import ([^"]+)"\s*$', step.strip())
+    imported = re.search(r'python -c "import (einops[^"]+)"', step)
     assert imported, "the --no-deps step imports nothing"
     assert {m.strip() for m in imported[1].split(",")} >= {"einops", "kornia.filters", "timm.layers", "transformers"}
     # The RUN that installs MediaPipe imports it, as one of its own commands: not a comment, nor another step.
@@ -94,9 +94,12 @@ def test_the_lam_image_imports_what_it_installs_without_deps() -> None:
 def test_the_lam_image_and_the_editor_install_the_same_mediapipe() -> None:
     """A head is fitted to one MediaPipe's landmarks and its rest and speech are scored by them: one exact version."""
     image = (ROOT / "lam" / "Dockerfile").read_text()
-    pinned = re.findall(r'pip install [^\n]*"(mediapipe[^"]*)"', image)
+    lock = (ROOT / "lam" / "mediapipe-requirements.txt").read_text()
+    pinned = re.findall(r"(?m)^mediapipe==([0-9.]+)", lock)
     assert re.fullmatch(r"mediapipe==[0-9.]+", MEDIAPIPE)
-    assert pinned == [MEDIAPIPE]
+    assert pinned == [MEDIAPIPE.split("==", 1)[1]]
+    assert "--require-hashes" in image and "mediapipe-requirements.txt" in image
+    assert "--hash=sha256:" in lock
 
 
 def test_the_lam_image_keeps_models_and_mediapipe_read_only_for_runtime_user() -> None:

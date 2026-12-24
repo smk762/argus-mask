@@ -623,14 +623,19 @@ function savePanel() {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const bodyJson = { name: name.value.trim(), notes: notes.value.trim() };
-    if (who.value.trim() && at.value && how.value.trim() && found.value.trim()) {
-      bodyJson.lookalike = {
-        who: who.value.trim(),
-        at: at.value,
-        how: how.value.trim(),
-        found: found.value.trim(),
-      };
+    const lookalike = {
+      who: who.value.trim(),
+      at: at.value,
+      how: how.value.trim(),
+      found: found.value.trim(),
+    };
+    const filled = Object.values(lookalike).filter(Boolean);
+    if (filled.length && filled.length < 4) {
+      const missing = Object.entries(lookalike).filter(([, value]) => !value).map(([key]) => key);
+      status(`The look-alike check is incomplete: fill ${missing.join(', ')}, or clear every look-alike field.`, true);
+      return;
     }
+    if (filled.length === 4) bodyJson.lookalike = lookalike;
     try {
       await json(`/guided/${enc(buildId)}/save`, {
         method: 'POST',
