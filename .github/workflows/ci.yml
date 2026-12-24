@@ -44,7 +44,8 @@ jobs:
   bombadil:
     # The hosted demo's properties (demo/bombadil/spec.ts, #291): a browser walks round the built site at random. Not
     # argus-ci's bombadil.yml: the player needs Chrome's software WebGL and no file instrumentation (run.sh says why),
-    # and that workflow passes neither.
+    # and that workflow passes neither. One minute here, too short to be sure of seeing every state reached.mjs asks
+    # for, so a missed one is a warning; bombadil-nightly.yml walks for 45 minutes and requires them all.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -61,6 +62,9 @@ jobs:
         working-directory: demo/bombadil
       - run: ./run.sh
         working-directory: demo/bombadil
+        env:
+          TIME_LIMIT: 1m
+          REACH: optional
       - if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

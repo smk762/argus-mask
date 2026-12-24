@@ -3,6 +3,7 @@
 #
 #   npm ci && ./run.sh            # 4 minutes
 #   TIME_LIMIT=20m ./run.sh       # a longer hunt
+#   REACH=optional ./run.sh       # a short walk: a state it never saw is a warning, not a failure
 #   CHROME=/path/to/chrome ./run.sh
 #
 # Needs node, python3, and Chrome or Chromium (on PATH, or CHROME). The trace is the file out:
@@ -46,5 +47,8 @@ CHROME="$work/chrome" npx bombadil browser test --headless --no-sandbox --instru
   --exit-on-violation --time-limit "${TIME_LIMIT:-4m}" --output-path out --output-path-overwrite \
   "http://127.0.0.1:$port/" spec.ts || status=$?
 # The trace is binary since Bombadil 0.8: reached.mjs reads it as one JSON object per state.
-{ npx bombadil trace --json out > "$work/trace.jsonl" && node reached.mjs "$work/trace.jsonl"; } || [ "$status" -ne 0 ] || status=1
+{ npx bombadil trace --json out > "$work/trace.jsonl" && node reached.mjs "$work/trace.jsonl"; } || [ "$status" -ne 0 ] || {
+  if [ "${REACH:-required}" = optional ]; then echo "::warning title=Bombadil reach::the reach check failed (see the log); the nightly run requires it"
+  else status=1; fi
+}
 exit "$status"
