@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joined, and leave the baseline (51 hits to 38).
 ### Fixed
 
+- **Speech in a cloned voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo speaks in an
+  owned clone only for its owner, and would tell `say`, `POST /speak` and the editor that their own voice does not
+  exist. Set the token where the server and `say` run too, or in the suite file. It is still never sent
+  over plain http to a host you have not listed: the speech is asked for without it, and a refusal says why.
 - **The rest fit, the speech check and the LAM image install again.** All three pinned MediaPipe 0.10.14, which PyPI no
   longer offers. They now pin 0.10.21, and a test keeps the image and the editor on one version. An image already built
   keeps working.
