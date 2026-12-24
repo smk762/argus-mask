@@ -44,5 +44,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bombadil-output
-          path: demo/bombadil/out
+          # Bombadil's own trace, for replay, and what ai-code-auditor reads to turn a failure into findings (run.sh).
+          path: |
+            demo/bombadil/out
+            demo/bombadil/trace.jsonl
+            demo/bombadil/reach.txt
           retention-days: 14
