@@ -34,7 +34,7 @@ class Recorder:
 
 def _everything(client: CuratorClient) -> None:
     client.face_source({"c1": b"png"}, folder="mask-guided")
-    client.age(b"png")
+    client.age(b"\x89PNG\r\n\x1a\n")
 
 
 @pytest.mark.parametrize("base", ["https://curator.example", "http://127.0.0.1:8101", "http://localhost:8101"])
@@ -87,14 +87,14 @@ def test_a_401_names_the_variable_and_what_to_do_never_the_token(
     else:
         monkeypatch.setenv(curator.TOKEN_VAR, token)
     with pytest.raises(CuratorError, match=f"401.*{curator.TOKEN_VAR} {says}") as caught:
-        CuratorClient(base, opener=Recorder(base, status=401)).age(b"png")
+        CuratorClient(base, opener=Recorder(base, status=401)).age(b"\x89PNG\r\n\x1a\n")
     assert TOKEN not in str(caught.value)
 
 
 def test_a_503_from_a_curator_with_no_token_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(curator.TOKEN_VAR, raising=False)
     with pytest.raises(CuratorError, match=f"503.*no {curator.TOKEN_VAR} of its own"):
-        CuratorClient("https://c.example", opener=Recorder("https://c.example", status=503)).age(b"png")
+        CuratorClient("https://c.example", opener=Recorder("https://c.example", status=503)).age(b"\x89PNG\r\n\x1a\n")
 
 
 @pytest.mark.parametrize(

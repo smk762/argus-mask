@@ -532,7 +532,7 @@ def test_a_reply_that_is_no_object_is_curators_error(reply: object) -> None:
         with pytest.raises(CuratorError, match="not an object"):
             _ask(Opener(**{where: reply}), "c1")
     with pytest.raises(CuratorError, match="not an object"):
-        CuratorClient("http://c", opener=Opener(faces=reply)).age(b"png")
+        CuratorClient("http://c", opener=Opener(faces=reply)).age(b"\x89PNG\r\n\x1a\n")
 
 
 def test_the_uploaded_portraits_are_taken_off_curator_again() -> None:
@@ -600,7 +600,7 @@ def test_a_reply_cut_short_is_curators_error_and_the_clean_up_still_runs() -> No
     assert _ask(deleting, "c1")[0].keep_reason == "face-source:yaw"  # the scan's DELETE broke: the check stands
     assert ("DELETE", "/scan/s1") in [(m, p) for m, p, _ in deleting.asked]
     with pytest.raises(CuratorError, match="IncompleteRead"):
-        CuratorClient("http://c", opener=CutShort("POST")).age(b"png")
+        CuratorClient("http://c", opener=CutShort("POST")).age(b"\x89PNG\r\n\x1a\n")
 
 
 @pytest.mark.parametrize("fails", ["upload", "folder"], ids=["upload", "scan"])

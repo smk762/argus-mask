@@ -148,7 +148,7 @@ SITES: dict[str, Callable[[str], object]] = {
     "tts health": lambda base: client.tts_health(f"{base}/synthesise"),
     "tts voices": lambda base: client._http_voices(f"{base}/synthesise"),
     "editor server_get": lambda base: editor_app.server_get(base, "/health"),
-    "curator": lambda base: CuratorClient(base, timeout=5).age(b"png"),
+    "curator": lambda base: CuratorClient(base, timeout=5).age(b"\x89PNG\r\n\x1a\n"),
 }
 
 

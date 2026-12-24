@@ -29,12 +29,19 @@ def _lone_timeouts(source: str) -> list[int]:
     TimeoutError as TE``) or looked up by string (``getattr(asyncio, "TimeoutError")``), each of which is only one
     of the two classes on 3.10."""
     tree = ast.parse(source)
+    aliases = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.name == "TimeoutError"
+    }
     return sorted(
         {
             node.lineno
             for node in ast.walk(tree)
             if (
-                (isinstance(node, ast.Name) and node.id == "TimeoutError")
+                (isinstance(node, ast.Name) and node.id in aliases | {"TimeoutError"})
                 or (isinstance(node, ast.Attribute) and node.attr == "TimeoutError")
                 or (isinstance(node, ast.ImportFrom) and any(a.name == "TimeoutError" for a in node.names))
                 or (isinstance(node, ast.Constant) and node.value == "TimeoutError")
@@ -52,7 +59,7 @@ def _lone_timeouts(source: str) -> list[int]:
         ("try:\n    pass\nexcept TimeoutError:\n    pass\n", [3]),
         ("import asyncio\ntry:\n    pass\nexcept asyncio.TimeoutError:\n    pass\n", [4]),
         ("import builtins\ntry:\n    pass\nexcept (builtins.TimeoutError, OSError):\n    pass\n", [4]),
-        ("from asyncio import TimeoutError as TE\ntry:\n    pass\nexcept TE:\n    pass\n", [1]),
+        ("from asyncio import TimeoutError as TE\ntry:\n    pass\nexcept TE:\n    pass\n", [1, 4]),
         ("from asyncio import TimeoutError\n", [1]),
         ("import asyncio\nTE = getattr(asyncio, 'TimeoutError')\n", [2]),
     ],

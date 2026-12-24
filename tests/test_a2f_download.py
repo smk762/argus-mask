@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import re
 import urllib.request
 from pathlib import Path
 
@@ -103,7 +104,16 @@ def test_every_model_file_has_a_pinned_digest() -> None:
         assert set(server.MODEL_DIGESTS[model]) == set(server.MODEL_FILES), model
         for size, sha256 in server.MODEL_DIGESTS[model].values():
             assert size > 0
-            assert len(sha256) == 64 and int(sha256, 16) >= 0
+            assert re.fullmatch(r"[0-9a-f]{64}", sha256)
+
+
+@pytest.mark.parametrize(
+    "sha256",
+    ["0x" + "a" * 62, "+" + "a" * 63, "aa_" + "a" * 61, "A" * 64, "g" * 64, "a" * 63, " a" + "a" * 63],
+)
+def test_a_digest_that_is_not_lowercase_hex_is_not_a_pinned_digest(sha256: str) -> None:
+    """int(x, 16) accepts a 0x prefix, a sign, underscores and surrounding space: none of those is a SHA-256 hex."""
+    assert re.fullmatch(r"[0-9a-f]{64}", sha256) is None
 
 
 def test_a_model_json_write_cut_short_leaves_the_one_the_worker_loads(tmp_path: Path, monkeypatch) -> None:

@@ -68,6 +68,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The 0.5.0 changelog entries for `ARGUS_GPU_COORDINATOR` now agree: it left `.env.example`.
 - The LAM image installs MediaPipe from a hashed lock (`lam/mediapipe-requirements.txt`), so a rebuild cannot silently
   change the tracker's transitive packages.
+- Curator's age call labels a JPEG or WEBP as that type, not always `image/png`.
+- `a2f/check.py` reads a health reply up to a size and a deadline, where a slow drip could hang the check.
+- The LAM base image deletes the FBX SDK wheel in the same step that installs it.
+- A LAM docker client that misses its wait is reaped after it is killed, and a likeness picture is closed after
+  its header is read.
+- A failed alias reload on Saved faces is reported, not left as an unhandled rejection.
 
 ### Changed
 
@@ -703,9 +709,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`--scene none` to leave it out). `GET /face/{id}/scene` (`FaceScene`).
 - **`?scene=lake`**: an alpine lake at dusk, the third scene, a plate made with `argus-mask plate generate`
   through darkroom in one step (FLUX.1 schnell, Apache-2.0, with darkroom's depth map).
-
-### Fixed
-
 - **A recorded frame could be the one before** (#108). `pose()` resolved inside the draw, before the browser had
   presented it, so a screenshot taken at once could show the previous frame (an idle half-blink, the last pose).
   It now resolves two frames later, for meshes and splats. A new test records a real stock head twice (head and

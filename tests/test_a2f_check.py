@@ -61,6 +61,14 @@ def test_get_reads_a_json_body() -> None:
         assert check.get(base + "/health") == (200, {"ready": True})
 
 
+def test_get_refuses_a_reply_over_the_size_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "MAX_REPLY_BYTES", 32)
+    with http(200, b'{"ready": true, "pad": "' + b"x" * 64 + b'"}') as base:
+        status, body = check.get(base + "/health")
+    assert status == 0
+    assert "more than" in body["error"]
+
+
 @contextmanager
 def raw(reply: bytes) -> Iterator[str]:
     """A TCP server that answers every connection with *reply*, then closes it."""

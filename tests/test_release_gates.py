@@ -44,18 +44,51 @@ def test_the_image_is_checked_before_any_tag_is_pushed() -> None:
     assert pushes and all(builds[0] < check < i for i in pushes)
     assert all("if" not in steps[i] for i in pushes)  # a failed check stops the job: no always() past it
     # ...and the check can fail it: it is not skipped or forgiven, and a wrong version or an error reply fails it.
-    job = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))["jobs"]["publish-image"]
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["publish-image"]
     assert "continue-on-error" not in job and not ({"if", "continue-on-error"} & set(steps[check])), steps[check]
     run = steps[check]["run"]
     assert "curl -f" in run, "an HTTP error from /health must not read as a reply"
     last = run.strip().splitlines()
     assert "exit(V(os.environ['GOT']) != V(os.environ['WANT']))" in last[-1], "the version comparison is not last"
-    assert steps[check].get("shell", "bash") == "bash"  # the runner's bash -e: a failed command fails the step
+    assert (
+        _effective_shell(workflow, job, steps[check]) == "bash"
+    )  # the runner's bash -e: a failed command fails the step
+
+
+def _effective_shell(workflow: dict, job: dict, step: dict) -> str:
+    """The shell GitHub Actions runs *step* with: the step, else the job, else the workflow, else bash."""
+    return (
+        step.get("shell")
+        or job.get("defaults", {}).get("run", {}).get("shell")
+        or workflow.get("defaults", {}).get("run", {}).get("shell")
+        or "bash"
+    )
+
+
+def test_a_job_default_shell_without_errexit_is_not_bash() -> None:
+    workflow = {"defaults": {"run": {"shell": "sh"}}}
+    job = {"defaults": {"run": {"shell": "python"}}}
+    assert _effective_shell(workflow, {}, {}) == "sh"
+    assert _effective_shell({}, job, {}) == "python"
+    assert _effective_shell({}, {}, {"shell": "bash"}) == "bash"
+
+
+_FROM = re.compile(r"(?im)^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
 
 
 def _stages(dockerfile: str) -> list[str]:
     """Each stage, from its FROM (instructions are case-insensitive, may be indented or tab-separated) to the next."""
     return re.split(r"(?im)^[ \t]*FROM[ \t]+", dockerfile)[1:]
+
+
+def _from_images(dockerfile: str) -> list[str]:
+    """The image (or stage) each FROM names, skipping ``--platform`` and other flags."""
+    return [m.group(1) for m in _FROM.finditer(dockerfile)]
+
+
+def _from_stages(dockerfile: str) -> set[str]:
+    return {m.group(2) for m in _FROM.finditer(dockerfile) if m.group(2)}
 
 
 def _bind_mounts(stage: str) -> list[dict[str, str]]:
@@ -169,10 +202,23 @@ def test_every_image_the_release_builds_from_is_pinned_by_digest() -> None:
     """A tag moves: the base and the uv binary copied into the published image are what the digest says, and change
     only by a commit (dependabot proposes one)."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    stages = set(re.findall(r"(?im)^\s*FROM\s+\S+\s+AS\s+(\S+)", dockerfile))
-    images = re.findall(r"(?im)^\s*FROM\s+(\S+)", dockerfile) + re.findall(r"(?i)--from=(\S+)", dockerfile)
+    stages = _from_stages(dockerfile)
+    images = _from_images(dockerfile) + re.findall(r"(?i)--from=(\S+)", dockerfile)
     outside = [i for i in images if i not in stages]
     assert outside and all(re.search(r":[^/@]+@sha256:[0-9a-f]{64}$", i) for i in outside), outside
+
+
+def test_from_platform_is_not_taken_as_the_image() -> None:
+    digest = "a" * 64
+    dockerfile = (
+        f"FROM --platform=linux/amd64 python:3.13-slim@sha256:{digest} AS build\n"
+        f"FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:{digest}\n"
+    )
+    assert _from_stages(dockerfile) == {"build"}
+    assert _from_images(dockerfile) == [
+        f"python:3.13-slim@sha256:{digest}",
+        f"python:3.13-slim@sha256:{digest}",
+    ]
     ecosystems = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
     assert any(u["package-ecosystem"] == "docker" and u["directory"] == "/" for u in ecosystems)
 

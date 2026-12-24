@@ -243,6 +243,18 @@ def test_an_npy_whose_header_disagrees_with_its_size_is_refused_before_allocatin
         preflight._load_embedding(path)
 
 
+def test_an_npy_with_trailing_bytes_is_refused(lam, tmp_path) -> None:
+    """Stricter than np.load, which ignores bytes after the header's count: trailing data is not the embedding."""
+    import preflight  # noqa: PLC0415
+
+    path = tmp_path / "embedding.npy"
+    np.save(path, np.arange(4, dtype=np.float64))
+    path.write_bytes(path.read_bytes() + b"extra")
+    with pytest.raises(ValueError, match="its header says"):
+        preflight._load_embedding(path)
+    assert "Trailing bytes" in (preflight._load_embedding.__doc__ or "")
+
+
 def test_an_unknown_npy_version_is_refused(lam, tmp_path) -> None:
     import preflight  # noqa: PLC0415
 
@@ -672,6 +684,13 @@ def test_a_rest_fit_is_scored_after_aligning_the_face_and_reads_the_lids_and_lip
     result = fit_rest.misfit(ref, hooded)
     assert result["aperture"] == pytest.approx(0.25)
     assert result["total"] > 0.25 * fit_rest.RATIO_WEIGHT
+    # Lips thinned: the lip ratio reads it, as the lids' aperture does.
+    thin = {"points": points.copy(), "scores": dict(scores)}
+    thin["points"][13, 1] -= 3
+    thin["points"][14, 1] += 3
+    lips = fit_rest.misfit(ref, thin)
+    assert lips["lip_ratio"] > 0
+    assert lips["total"] > 0
 
 
 def test_a_reference_with_its_eyes_shut_still_ranks_the_candidates(lam) -> None:

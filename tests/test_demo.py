@@ -464,5 +464,26 @@ def test_demo_build_faces_for_passes_a_subprocess_timeout(tmp_path: Path, monkey
 
 def test_bombadil_scrubber_range_allows_zero_length_state() -> None:
     """An unloaded or zero-length scrubber (min === max) must not fail Bombadil's range invariant."""
+    import shutil
+    import subprocess
+
     spec = (DEMO / "bombadil" / "spec.ts").read_text(encoding="utf-8")
-    assert "s.max >= s.min && s.value >= s.min && s.value <= s.max" in spec
+    found = re.search(
+        r"export const scrubberStaysInRange = always\(\(\) => \{\n"
+        r"  const s = page\.current\.scrub;\n"
+        r"  return (.+);\n"
+        r"\}\);",
+        spec,
+    )
+    assert found, "scrubberStaysInRange is not a registered always() invariant"
+    predicate = found.group(1)
+    if shutil.which("node") is None:
+        pytest.skip("needs node")
+    script = (
+        "const check = (s) => "
+        + predicate
+        + ";\n"
+        + "const zeros = { min: 0, max: 0, value: 0 };\n"
+        + "if (!check(null) || !check(zeros) || check({ min: 0, max: 1, value: 2 })) process.exit(1);\n"
+    )
+    subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True)
