@@ -77,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI calls argus-ci v1.5.0 and runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
   and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
   configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.

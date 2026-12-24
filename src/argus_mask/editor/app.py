@@ -2011,6 +2011,7 @@ def create_editor_app(
         if not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX):  # before the name is joined to anything
             raise HTTPException(404, "no such recording")
         path = ed.recordings_dir / name
+        # nosemgrep: request-path-to-fs - is_safe_name refused anything but a plain recording name above
         if not path.is_file() or path.resolve().parent != ed.recordings_dir.resolve():
             raise HTTPException(404, "no such recording")
         return FileResponse(path, filename=name)
