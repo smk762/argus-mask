@@ -201,6 +201,7 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
     """GET *path* on the argus-mask server: (status, JSON, why not), never raising."""
     if urllib.parse.urlsplit(base).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         return None, None, f"{base!r} is not an http(s) address: point the editor at the server with --server-url"
+    base = base.rstrip("/")  # a trailing slash plus path's leading slash would be a double slash, often a 404
     try:
         with open_http(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:
             status, body = reply.status, reply.read()
@@ -700,7 +701,7 @@ def create_editor_app(
         except (BuildError, OSError) as exc:
             log.warning("export_failed", face=face_id, reason=str(exc))
             raise HTTPException(500, f"export failed: {exc}") from exc
-        return {"manifest": manifest.model_dump(mode="json"), "path": f"{cfg.assets_dir / face_id}"}
+        return {"manifest": manifest.model_dump(mode="json"), "path": face_id}
 
     def from_cache(key: str) -> tuple[FaceManifest, Path]:
         found = builder.cached_face(key)

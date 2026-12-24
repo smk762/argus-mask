@@ -510,6 +510,22 @@ def test_a_build_removed_before_a_staged_write_is_refused_in_the_store_s_words(t
     assert not (tmp_path / GUIDED_DIR / "guide").exists()
 
 
+def test_a_build_removed_before_change_writes_is_refused_in_the_store_s_words(tmp_path: Path) -> None:
+    """change() reads the record, then writes it: a build gone in between is NoSuchBuild, not FileNotFoundError."""
+    import shutil  # noqa: PLC0415
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+
+    def gone(record, _now):  # noqa: ANN001
+        shutil.rmtree(tmp_path / GUIDED_DIR / "guide")
+        return record
+
+    with pytest.raises(NoSuchBuild, match="removed while a file was written"):
+        store.change("guide", gone)
+    assert not (tmp_path / GUIDED_DIR / "guide").exists()
+
+
 def test_a_put_that_records_a_file_while_it_is_kept_is_not_overwritten(tmp_path: Path, monkeypatch) -> None:
     """keep() reads the record under the lock it writes under: a put recording the file after keep() began wins,
     and the record never names a sha256 the file does not have."""

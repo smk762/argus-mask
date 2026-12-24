@@ -176,6 +176,14 @@ def test_every_workflow_sets_its_token_s_permissions() -> None:
         flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         assert flow["permissions"] == {"contents": "read"}, name
         assert all("permissions" not in j for j in flow["jobs"].values()), f"a job in {name} widens the token"
+    release = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    assert release["permissions"] == {"contents": "read"}
+    assert "id-token" not in release["permissions"]
+    for job in ("publish-testpypi", "publish-pypi"):
+        assert release["jobs"][job]["permissions"]["id-token"] == "write"
+    for job, body in release["jobs"].items():
+        if job not in {"publish-testpypi", "publish-pypi"}:
+            assert "id-token" not in (body.get("permissions") or {})
 
 
 def _requires_python() -> SpecifierSet:

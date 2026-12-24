@@ -352,6 +352,8 @@ def video_refusal(base: str, face_id: str) -> str | None:
             return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
         finally:
             exc.close()
+    except http.client.RemoteDisconnected:
+        return None  # closed before any status line: unreachable, as a reset on the same path is
     except http.client.HTTPException as exc:  # something answered, but not in HTTP: not "unreachable"
         return f"{face_id} may not be recorded: the server's consent answer was not HTTP ({exc!r}): check the address"
     except (urllib.error.URLError, OSError) as exc:

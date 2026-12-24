@@ -50,6 +50,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for ever.
 - A stream the Audio2Face server ends with an error reports that error, where it sometimes said only that a2f closed
   the stream (when the server had closed before the next audio was sent).
+- The Audio2Face server refuses a stream whose `fps` is not the warmed `A2F_FPS`, where another rate reloaded the
+  model (about a second) and a client could stall the one-stream slot by alternating rates.
+- A consent check whose server closes before any status line is treated as unreachable, as a connection reset on
+  the same path already was, not as a reply that broke HTTP.
+- The editor's `server_get` strips a trailing slash from the server URL, so `--server-url http://host:8000/` no
+  longer requests `//health`.
+- Export answers with the face id, not the host's absolute assets path.
+- A guided save with some but not all look-alike fields filled is refused on the page, naming the missing fields.
+- Generated voice candidates take the lowest unused `candidate-N.wav` name, so a removal cannot reuse a name still
+  in the set.
+- `GuidedStore.change` reports a build removed before the write as `NoSuchBuild`, as `keep` and `_stage` already did.
+- The 0.5.0 changelog entries for `ARGUS_GPU_COORDINATOR` now agree: it left `.env.example`.
+- The LAM image installs MediaPipe from a hashed lock (`lam/mediapipe-requirements.txt`), so a rebuild cannot silently
+  change the tracker's transitive packages.
 
 ### Changed
 
@@ -246,9 +260,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable. It used to surface when the step ran.
 - `argus-mask plate --darkroom` no longer reads its default through the option's `envvar`; unset, it resolves as
   above (mask's variable, the suite's, then `http://localhost:8106`).
-- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK`: with a broker, the URL and token are enough. It keeps
-  `ARGUS_GPU_COORDINATOR`, empty, now described as the setting for a host with no broker (`lease`: the host lock
-  file). `compose.yaml` still passes both through for a host that sets them.
+- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK` and `ARGUS_GPU_COORDINATOR`: with a broker, the URL and token
+  are enough. Cortex still reads `ARGUS_GPU_COORDINATOR` from the environment as an override.
 
 ### Fixed
 

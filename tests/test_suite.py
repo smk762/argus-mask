@@ -338,3 +338,13 @@ def test_no_test_skips_for_want_of_yaml() -> None:
         str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if _skips_yaml(p.read_text(encoding="utf-8"))
     ]
     assert skipping == [], f"import yaml instead in {skipping}"
+
+
+def test_the_050_changelog_agrees_gpu_coordinator_left_env_example() -> None:
+    """0.5.0 used to say both that ARGUS_GPU_COORDINATOR left .env.example and that the file kept it."""
+    text = REPO.joinpath("CHANGELOG.md").read_text(encoding="utf-8")
+    start = text.index("## [0.5.0]")
+    end = text.index("## [0.4.0]")
+    section = text[start:end]
+    assert "It keeps" not in section
+    assert "drops `ARGUS_GPU_BROKER_FALLBACK` and `ARGUS_GPU_COORDINATOR`" in section

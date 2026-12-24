@@ -213,6 +213,30 @@ async def test_a_client_that_stops_reading_is_dropped_not_taken_for_the_model(mo
     assert marks == [] and stalled.sent == 1  # the worker was drained; the stalled client was tried once
 
 
+def test_a_stream_asking_for_another_fps_is_refused_without_reloading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A client-chosen rate used to reload the model (about a second) and could stall the one-stream slot."""
+    monkeypatch.setenv("A2F_MODEL", server.DEFAULT_MODEL)
+    srv = server.Server(server.Config())
+    srv.worker = _GarbledWorker()
+    srv.worker.fps = srv.config.fps
+    reloaded: list[int] = []
+
+    async def worker_for(fps: int) -> _GarbledWorker:
+        reloaded.append(fps)
+        return srv.worker
+
+    monkeypatch.setattr(srv, "worker_for", worker_for)
+
+    class OtherRate(_Socket):
+        async def recv(self) -> str:
+            return '{"fps": 60, "sample_rate": 16000}'
+
+    sock = OtherRate()
+    asyncio.run(srv._stream(sock))
+    assert reloaded == []
+    assert sock.sent and "fps must be" in sock.sent[0]
+
+
 def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
     """urllib also opens file:: a model URL that is not https is refused before anything is read or written."""
     import pytest  # noqa: PLC0415

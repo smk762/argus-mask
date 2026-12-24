@@ -93,9 +93,12 @@ def redirect_to_ftp(asked: list[str]) -> Iterator[tuple[str, list[int]]]:
 
 
 @pytest.mark.parametrize("url", ["file:///etc/hostname", "ftp://127.0.0.1/x", "data:,secret", "127.0.0.1:8109"])
-def test_open_http_refuses_any_scheme_but_http_before_opening(web, url: str) -> None:
+def test_open_http_refuses_any_scheme_but_http_before_opening(web, url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[object] = []
+    monkeypatch.setattr(web.OPENER, "open", lambda *a, **k: opened.append((a, k)))
     with pytest.raises(web.NotHttp, match="not an http"):
         web.open_http(url, timeout=1)
+    assert opened == []
 
 
 @pytest.mark.parametrize("url", ["file:///etc/hostname", "data:,secret", "ftp://127.0.0.1:9/x"])

@@ -367,13 +367,21 @@ def test_the_viewer_is_asked_for_the_framing(server, tmp_path: Path, monkeypatch
 REAL_HEAD = Path(__file__).resolve().parent.parent / "assets" / "stock-01"
 
 
+def test_the_real_head_record_comment_matches_the_two_level_pixel_bound() -> None:
+    """The comment used to say GPU noise was one level while the assertion allowed two."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    assert "up to two" in src and "levels apart between runs" in src
+    assert "diff.max() <= 2" in src
+    assert "one level" not in src.split("def test_a_real_head_records_the_same_twice", 1)[1].split("assets =", 1)[0]
+
+
 @pytest.mark.skipif(not _can_render(), reason="needs playwright with a browser, and ffmpeg")
 @pytest.mark.skipif(not (REAL_HEAD / "manifest.json").is_file(), reason="needs a real head: make head (stock-01)")
 @pytest.mark.parametrize("framing", ["head", "waist", "full"])
 def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> None:
     # The one-triangle fixture cannot show what a real head does: textures, alpha-tested and blended parts, a rig,
-    # a body (#108). The GPU still blends a few pixels of the blended layers (hair fringe, lashes, brows) one level
-    # apart between runs; anything more is a bug (a stale frame was hundreds of pixels, by up to 90).
+    # a body (#108). The GPU still blends a few pixels of the blended layers (hair fringe, lashes, brows) up to two
+    # levels apart between runs; anything more is a bug (a stale frame was hundreds of pixels, by up to 90).
     assets = tmp_path / "assets"
     shutil.copytree(REAL_HEAD, assets / "stock-01")
     manifest = json.loads((assets / "stock-01" / "manifest.json").read_text())
@@ -442,6 +450,8 @@ def test_a_timed_out_video_check_refuses(monkeypatch) -> None:
         assert "timed out" in record.video_refusal("http://127.0.0.1:9", "someone")
     monkeypatch.setattr(record, "open_http", raising(urllib.error.URLError(ConnectionRefusedError())))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None  # down: left for the capture
+    monkeypatch.setattr(record, "open_http", raising(http.client.RemoteDisconnected("closed")))
+    assert record.video_refusal("http://127.0.0.1:9", "someone") is None  # closed before any status line
 
 
 def test_ffmpeg_reads_no_stdin_and_cannot_hang(monkeypatch, tmp_path: Path) -> None:

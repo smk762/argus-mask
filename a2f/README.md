@@ -41,7 +41,7 @@ The container needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datac
 | `A2F_GPU_SOLVER` | `0` | `1` runs the blendshape solve on the GPU. See [Measured](#measured). |
 | `A2F_PORT` | `8112` | The port inside the container. |
 | `A2F_HOST` | `0.0.0.0` | The address inside the container. Which host address it is published on is the `-p` flag's choice. |
-| `A2F_FPS` | `30` | The frame rate the model is warmed for. A stream asking for another rate reloads it (about a second). |
+| `A2F_FPS` | `30` | The frame rate the model is warmed for. A stream asking for another rate is refused: a reload takes about a second and would let a client stall the one-stream slot. |
 | `A2F_DATA` | `/data` | Where models and engines are cached. |
 | `A2F_TOKEN` | none: required | The shared secret `WS /drive` asks for, as `Authorization: Bearer <token>`; mask sends it from `ARGUS_MASK_A2F_TOKEN`. Unset, every stream is refused (503) and `/health` says so. |
 
@@ -86,7 +86,7 @@ The image has no argus-cortex, so `server.py` builds the body by hand (`health_b
 
 - A failure at any point is `{"error": "..."}` and the socket closes.
 - **One stream at a time.** A second gets `{"error": "busy: ..."}` and a close.
-- The sample rate must be 16000; the client resamples. `fps` is 1 to 240.
+- The sample rate must be 16000; the client resamples. `fps` must be the warmed `A2F_FPS` (1 to 240).
 - A stream of N samples gives `ceil(N * fps / 16000)` frames. Frame `i` is the face at `i / fps` seconds.
 - A client that disconnects without `{"end": true}` ends its stream; the next one starts clean.
 

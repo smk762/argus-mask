@@ -402,6 +402,8 @@ def test_a_build_is_a_preview_and_export_makes_it_a_face(client, rig) -> None:
 
     reply = client.post("/export/my-face")
     assert reply.status_code == 200, reply.text
+    assert reply.json()["path"] == "my-face"
+    assert str(rig["assets"]) not in reply.text
     assert reply.json()["manifest"]["model"]["sha256"] == manifest["model"]["sha256"]
     assert sorted(p.name for p in (rig["assets"] / "my-face").iterdir()) == files
     assert served(rig["assets"]) == ["my-face"]

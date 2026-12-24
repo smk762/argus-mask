@@ -188,11 +188,12 @@ async def main(base: str, wav: str) -> int:
     except websockets.InvalidStatus as exc:
         check(exc.response.status_code == 403, "a browser's socket (Origin header) is refused with 403")
 
-    sixty = await stream(ws_url, pcm, fps=60)
-    want = -(-len(pcm) // 4 * 60 // RATE)
-    check(len(sixty.get("frames", [])) == want, f"60 fps: {len(sixty.get('frames', []))} frames (expected {want})")
+    warmed = get(base.rstrip("/") + "/health")[1].get("fps", 30)
+    other = 60 if warmed != 60 else 30
+    refused = await stream(ws_url, pcm[:6400], fps=other)
+    check("fps" in str(refused.get("error", "")), f"fps {other} is refused: {refused.get('error')}")
     back = await stream(ws_url, pcm)
-    check(back.get("frames") == frames, "back at 30 fps the frames are the same again")
+    check(back.get("frames") == frames, "a refused rate leaves the warmed frames unchanged")
 
     live = await stream(ws_url, pcm, realtime=True)
     lag = sorted(live["lag"])
