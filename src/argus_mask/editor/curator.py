@@ -20,14 +20,15 @@ from typing import Any
 from urllib import error, parse, request
 
 import structlog
-from argus_cortex.peers import PLAIN_HTTP_KEY_HOSTS_VAR, peer_auth_headers, peer_token, peer_token_env
+from argus_cortex.peers import PLAIN_HTTP_KEY_HOSTS_VAR, peer_auth_headers, peer_token
 
+from argus_mask.declared import CURATOR_API_TOKEN
 from argus_mask.web import http_opener
 
 log = structlog.get_logger(__name__)
 
 DELETE_BATCH = 200  # curator's own cap on one delete
-TOKEN_VAR = peer_token_env("curator")  # ARGUS_CURATOR_API_TOKEN: curator's server checks it, mask sends it
+TOKEN_VAR = CURATOR_API_TOKEN.name  # ARGUS_CURATOR_API_TOKEN: curator's server checks it, mask sends it
 _PNG = b"\x89PNG\r\n\x1a\n"
 _JPEG = b"\xff\xd8\xff"
 

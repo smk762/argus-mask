@@ -15,6 +15,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Every variable is declared in one place** (`argus_mask.declared`, argus-cortex ADR-0010), and `.env.example` is
+  generated from it and checked in CI. No variable the server or the editor reads has a new name.
+  - **Compose's `.env` takes mask's own names** (`ARGUS_MASK_DRIVER`, `ARGUS_MASK_CORS_ORIGINS`, ...). The short names
+    it used before (`DRIVER`, `A2F_URL`, `FPS`, `CORS_ORIGINS`, `TRUSTED_HOSTS`, `READ_ONLY`, `TTS_URL`, `TTS_VOICE`)
+    still work; when both are set, mask's own name wins. Compose also reads the shell, so an `ARGUS_MASK_*` exported
+    for a local editor now reaches the container too.
+  - Compose now also passes `ARGUS_MASK_TTS_SERVICES`, `ARGUS_MASK_TTS_CLONE_TOKEN` and
+    `ARGUS_MASK_A2F_INSECURE_TOKEN` on, and no longer sets `ARGUS_MASK_READ_ONLY=0` when nothing asks for it.
+  - Every variable but `ARGUS_MASK_A2F_INSECURE_TOKEN` can be set in the suite file, not only the broker's, the peers'
+    and the TTS ones. The environment still wins.
+  - A blank variable means its default. A blank `ARGUS_MASK_FPS` or other number used to stop startup, and a blank
+    `ARGUS_MASK_ASSETS_DIR` meant the working directory.
 - **MediaPipe 0.10.35** (was 0.10.21) in the LAM image, the rest fit and the speech check. It no longer brings protobuf,
   whose 4.x has a known vulnerability (GHSA-7gcm-g887-7qv7), or jax. Heads need no new fit: the landmarks are the same.
   **On Linux, the machine that runs the rest fit and the speech check now needs `libGLESv2`** (`apt install libgles2`).

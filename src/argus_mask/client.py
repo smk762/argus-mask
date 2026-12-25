@@ -29,7 +29,9 @@ import urllib.request
 from collections.abc import AsyncIterator, Callable
 
 import numpy as np
+from argus_cortex.settings import Setting
 
+from argus_mask.declared import ECHO_API_TOKEN, PLAIN_HTTP_KEY_HOSTS, TTS_CLONE_TOKEN
 from argus_mask.models import AudioFormat, SourceHello
 from argus_mask.performance import blocks
 from argus_mask.speech import Edges, join_short, speakable, tidy_audio
@@ -573,9 +575,9 @@ def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout
     return parsed if isinstance(parsed, dict) else {}
 
 
-CLONE_TOKEN_VAR = "ARGUS_MASK_TTS_CLONE_TOKEN"
-API_TOKEN_VAR = "ECHO_API_TOKEN"  # argus-echo's caller token, under echo's own name so the suite file sets it once
-PLAIN_HTTP_KEY_HOSTS_VAR = "ARGUS_PLAIN_HTTP_KEY_HOSTS"  # argus-cortex's, suite-wide
+CLONE_TOKEN_VAR = TTS_CLONE_TOKEN.name
+API_TOKEN_VAR = ECHO_API_TOKEN.name
+PLAIN_HTTP_KEY_HOSTS_VAR = PLAIN_HTTP_KEY_HOSTS.name
 
 
 def _clone_auth(base: str) -> dict[str, str]:
@@ -584,22 +586,21 @@ def _clone_auth(base: str) -> dict[str, str]:
 
     argus-echo closes ``/clone-voice`` and ``DELETE /clones/<id>`` to anything but a named consumer's token (its
     ``ECHO_CLONE_TOKENS``, ``argus-mask:<token>``)."""
-    return _bearer(CLONE_TOKEN_VAR, base)
+    return _bearer(TTS_CLONE_TOKEN, base)
 
 
-def _bearer(var: str, base: str) -> dict[str, str]:
-    """The bearer header holding the token *var* names, or nothing when it is unset. A token never goes over plain
-    http to a host nobody allowed: that is a :class:`ClientError` before anything is sent."""
-    from argus_cortex import settings  # noqa: PLC0415
+def _bearer(setting: Setting, base: str) -> dict[str, str]:
+    """The bearer header holding the token *setting* names, or nothing when it is unset. A token never goes over
+    plain http to a host nobody allowed: that is a :class:`ClientError` before anything is sent."""
     from argus_cortex.net import plaintext_credential_host  # noqa: PLC0415
 
-    token = (settings.get(var) or "").strip()
+    token = setting.get()
     if not token:
         return {}
     refused = plaintext_credential_host(base)
     if refused is not None:
         raise ClientError(
-            f"{var} is not sent to {refused} over plain http: give the TTS service an https:// address, "
+            f"{setting.name} is not sent to {refused} over plain http: give the TTS service an https:// address, "
             f"or list the host in {PLAIN_HTTP_KEY_HOSTS_VAR}"
         )
     return {"Authorization": f"Bearer {token}"}
@@ -625,19 +626,17 @@ def _speech_auth(tts_url: str, body: dict) -> tuple[dict[str, str], str]:
     because the editor's page may name any other. A service that is not echo's contract (agent-composer's
     ``/synthesise/pcm`` reads a bearer as its own user's key) gets no token. Where a token may not go, the request is
     made without it, and the service refuses it itself if it needs one."""
-    from argus_cortex import settings  # noqa: PLC0415
-
     base = http_base(tts_url)
     if base is None or urllib.parse.urlsplit(tts_url).path.rstrip("/").endswith("/pcm"):
         return {}, ""
     try:
         if body.get("voice_clone_id") and (auth := _clone_auth(base)):
             return auth, ""
-        if not (settings.get(API_TOKEN_VAR) or "").strip():
+        if not ECHO_API_TOKEN.get():
             return {}, ""
         if not _configured_service(base):
             return {}, f"{API_TOKEN_VAR} is sent only to a TTS service in argus-mask's own settings"
-        return _bearer(API_TOKEN_VAR, base), ""
+        return _bearer(ECHO_API_TOKEN, base), ""
     except ClientError as exc:
         return {}, str(exc)
 

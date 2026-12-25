@@ -8,6 +8,8 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | Never | Enforced by |
 |---|---|
 | The committed wire schema drifts from `models.py` | CI `argus-mask schema --check` (`ci.yml`; run `make schema`, commit the result) |
+| `.env.example` drifts from `declared.py` (cortex ADR-0010), or the package names an `ARGUS_MASK_*` variable that is not declared there | CI `python -m argus_cortex.settings --env-example argus_mask.declared:SETTINGS --check` (`ci.yml`; run `make env-example`, commit the result); `test_declared::test_every_mask_variable_the_package_names_is_declared` |
+| A guard set in compose's `.env` under its old short name (`READ_ONLY`, `CORS_ORIGINS`, `TRUSTED_HOSTS`, `A2F_TOKEN`) stops reaching the server | `test_declared::test_compose_still_takes_the_old_names_from_env` |
 | The editor's published API (`schema/editor-api.openapi.json`) drifts from its routes, or a page calls a route it does not name | The same `schema --check`; `test_editor_api::test_the_committed_editor_api_is_current`, `::test_every_route_a_page_calls_is_in_the_api` |
 | The same audio, driver and seed give a different take | `test_engine::test_a_clip_gives_the_same_take_every_time`; `must_never::test_the_engine_reads_no_clock_and_no_unseeded_random` (no clock, `uuid` or unseeded RNG in `ENGINE`'s modules) |
 | Mask falls back from `a2f` to `energy` | `test_push::test_a_down_driver_refuses_with_its_reason_and_never_falls_back`, `test_server::test_a2f_down_refuses_the_source_and_sends_no_energy_frames` |

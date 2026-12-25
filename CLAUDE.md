@@ -41,7 +41,7 @@ builds every fixture in code.
 
 ## Commands
 
-`make install`, `make test`, `make lint` (pinned ruff), `make format`, `make schema`, `make docs` (after a CLI change), `make demo`. One test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
+`make install`, `make test`, `make lint` (pinned ruff), `make format`, `make schema`, `make env-example` (after changing `declared.py`), `make docs` (after a CLI change), `make demo`. One test: `uv run --no-sync pytest tests/test_x.py::test_name -q`.
 
 ## Conventions & gotchas
 
