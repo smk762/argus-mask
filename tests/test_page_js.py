@@ -603,6 +603,33 @@ console.log(JSON.stringify(pick.options.filter((o) => o.selected).map((o) => [o.
     assert out == [["gone", True]]
 
 
+def test_refused_new_alias_keeps_chosen_face_in_picker() -> None:
+    """When setAlias is refused and reloads, renderAliases keeps the face the user picked in #alias-face."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _node(f"""
+{EL}
+let rows = [{{ id: 'a', export: {{}} }}, {{ id: 'b', export: {{}} }}];
+let aliases = {{}};
+const openScreen = () => {{}}; const render = () => {{}}; const watchScreens = () => {{}};
+const status = () => {{}}; const enc = encodeURIComponent; const window = {{ confirm: () => true }};
+const json = async (url, opts) => {{
+  if (opts?.method === 'PUT') throw new Error('bad alias name');
+  if (url === '/saved') return rows;
+  if (url === '/aliases') return {{ aliases }};
+  return {{}};
+}};
+{_function(source, "function renderAliases(")}
+{_function(source, "async function setAlias(")}
+{_function(source, "async function load(")}
+renderAliases();
+$('alias-face').value = 'b';
+const ok = await setAlias('bad name', 'b');
+const selected = $('alias-face').options.filter((o) => o.selected).map((o) => o.value);
+console.log(JSON.stringify({{ ok, selected }}));
+""")
+    assert out == {"ok": False, "selected": ["b"]}
+
+
 def test_closing_a_review_still_loading_keeps_it_closed() -> None:
     """The manifest arriving after the modal was closed does not open it again, nor load the stage."""
     source = (PAGE / "faces.js").read_text(encoding="utf-8")
