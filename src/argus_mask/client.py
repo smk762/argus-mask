@@ -617,21 +617,36 @@ def _configured_service(base: str) -> bool:
         return False
 
 
+def _consumer_token_only(base: str) -> bool:
+    """Whether *base* is the suite's Grok engine (``ARGUS_GROK_URL``): each character is billed, so echo speaks there
+    only for a named consumer, in a built-in voice too, and refuses ``ECHO_API_TOKEN``."""
+    from argus_mask.config import TTS_EXTRA_PEERS, TTS_STREAM_PATH, ConfigError, _peer  # noqa: PLC0415
+
+    try:
+        return base in {http_base(f"{url}{TTS_STREAM_PATH}") for p in TTS_EXTRA_PEERS if (url := _peer(p, None))}
+    except ConfigError:
+        return False
+
+
 def _speech_auth(tts_url: str, body: dict) -> tuple[dict[str, str], str]:
     """The bearer header for speech, and why a token was held back ("" if none was).
 
     argus-echo speaks in an owned clone's voice only for its owner (to anyone else the clone is missing), so a stored
     clone carries the clone token, which echo takes as a caller's too. Other speech, and a clone when that token is
     unset, carries ``ECHO_API_TOKEN``, which echo requires off loopback: only to a service this install configures,
-    because the editor's page may name any other. A service that is not echo's contract (agent-composer's
+    because the editor's page may name any other. The suite's Grok engine takes only the clone token, whatever the
+    voice. A service that is not echo's contract (agent-composer's
     ``/synthesise/pcm`` reads a bearer as its own user's key) gets no token. Where a token may not go, the request is
     made without it, and the service refuses it itself if it needs one."""
     base = http_base(tts_url)
     if base is None or urllib.parse.urlsplit(tts_url).path.rstrip("/").endswith("/pcm"):
         return {}, ""
     try:
-        if body.get("voice_clone_id") and (auth := _clone_auth(base)):
+        consumer_only = _consumer_token_only(base)
+        if (consumer_only or body.get("voice_clone_id")) and (auth := _clone_auth(base)):
             return auth, ""
+        if consumer_only:
+            return {}, f"Grok speaks only for a named consumer: set {CLONE_TOKEN_VAR}"
         if not ECHO_API_TOKEN.get():
             return {}, ""
         if not _configured_service(base):
