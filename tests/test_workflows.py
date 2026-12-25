@@ -240,3 +240,16 @@ def test_ci_and_release_test_the_minimum_python() -> None:
     for name in ("ci.yml", "release.yml"):
         versions = _python_versions(yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8")))
         assert minimum in versions, f"{name} does not test Python {minimum}: {versions}"
+
+
+def test_bombadil_nightly_uploads_trace_artifact_always() -> None:
+    """The nightly walk's trace is its artifact on passing runs as well as failing ones."""
+    flow = yaml.safe_load((WORKFLOWS / "bombadil-nightly.yml").read_text(encoding="utf-8"))
+    uploads = [
+        step
+        for step in flow["jobs"]["bombadil"]["steps"]
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    assert uploads[0].get("if") == "${{ always() }}"
+    assert uploads[0]["with"]["retention-days"] == 14
