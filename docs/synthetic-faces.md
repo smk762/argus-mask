@@ -156,6 +156,8 @@ LAM brings a photograph out about ten years older; character art holds its age (
 
 ### Score the mouth in speech
 
+This and the rest fit below need `libgles2`, a headless Chromium and MediaPipe's landmarker on the machine that runs them: see [what to install](https://github.com/smk762/argus-mask/blob/main/README.md#what-the-rest-fit-and-the-speech-check-need).
+
 A head can look right at rest and stutter in speech. Lip-parting shapes held under speech fought every closure (#161: lips closed 42% → 62% of frames, direction reversals 52 → 38 once those shapes drop out under speech, in line with `splat-01`). The guided speech step (#171) plays one fixed, cleared take (`talk.json`, no TTS) on the candidate and on `splat-01`, reads the lip gap per frame with MediaPipe, and writes closed-share / reversals / opening p95 into the record (stutter and oversized mouth are advisories):
 
 ```bash
