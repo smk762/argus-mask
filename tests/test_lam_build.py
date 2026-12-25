@@ -1055,9 +1055,9 @@ async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig
         "GIT_COMMITTER_NAME": "t",
         "GIT_COMMITTER_EMAIL": "t@t",
     }
-    subprocess.run(["git", "-C", str(lam_dir), "init", "-q"], check=True, env=env)  # noqa: S603, S607
-    subprocess.run(["git", "-C", str(lam_dir), "add", "."], check=True, env=env)  # noqa: S603, S607
-    subprocess.run(["git", "-C", str(lam_dir), "commit", "-qm", "init"], check=True, env=env)  # noqa: S603, S607
+    for args in (["init", "-q"], ["add", "."], ["commit", "-qm", "init"]):
+        proc = await asyncio.create_subprocess_exec("git", "-C", str(lam_dir), *args, env=env)
+        assert await proc.wait() == 0
     job_clean1, _ = await build(rig, "c1")
     assert not job_clean1.cached
     job_clean2, _ = await build(rig, "c1")
@@ -1069,3 +1069,49 @@ async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig
     assert not job_dirty1.cached
     job_dirty2, _ = await build(rig, "c1")
     assert not job_dirty2.cached
+
+
+async def test_uninterruptible_propagates_cancellation_and_timeout_after_cleanup() -> None:
+    """_uninterruptible lets bounded cleanup finish, then propagates cancellation or asyncio.timeout()."""
+    finished_cleanup = False
+
+    async def cleanup() -> str:
+        nonlocal finished_cleanup
+        await asyncio.sleep(0.05)
+        finished_cleanup = True
+        return "cleaned"
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.01):
+            await lam_build._uninterruptible(cleanup())
+    assert finished_cleanup
+
+    finished_cleanup = False
+    task = asyncio.create_task(lam_build._uninterruptible(cleanup()))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert finished_cleanup
+
+
+async def test_uninterruptible_does_not_leave_cancelling_count_elevated() -> None:
+    """Swallowing repeated cancels during cleanup must uncancel extras so cancelling() is not left elevated."""
+
+    async def cleanup() -> None:
+        await asyncio.sleep(0.05)
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.01):
+            await lam_build._uninterruptible(cleanup())
+    current = asyncio.current_task()
+    assert current is not None and current.cancelling() == 0
+
+    task = asyncio.create_task(lam_build._uninterruptible(cleanup()))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert task.cancelling() == 1
