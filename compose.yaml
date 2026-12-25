@@ -36,13 +36,15 @@ services:
       ARGUS_MASK_READ_ONLY: ${READ_ONLY:-0}
       ARGUS_MASK_TTS_URL: ${TTS_URL:-}
       ARGUS_MASK_TTS_VOICE: ${TTS_VOICE:-}
+      # argus-echo's caller token (echo's own ECHO_API_TOKEN). Blank falls through to the suite file.
+      ECHO_API_TOKEN: ${ECHO_API_TOKEN:-}
       # argus-iris, the suite's GPU broker (see .env.example): the URL and token are all it takes, and mask
       # registers /app/gpu-tenant.yaml at startup. A token set in the host's .env is copied into this container's
       # environment (docker inspect shows it); left blank, it falls through to the suite file mounted below, which
       # keeps it out of the environment.
       ARGUS_GPU_BROKER_URL: ${ARGUS_GPU_BROKER_URL:-}
       ARGUS_GPU_BROKER_TOKEN: ${ARGUS_GPU_BROKER_TOKEN:-}
-      # Hosts that may be sent a token over plain http (argus-cortex): the broker's, if it has no https address.
+      # Hosts that may be sent a token over plain http (argus-cortex): the broker's or the TTS service's, without https.
       ARGUS_PLAIN_HTTP_KEY_HOSTS: ${ARGUS_PLAIN_HTTP_KEY_HOSTS:-}
     volumes:
       - ${ASSETS_DIR:-./assets}:/assets:ro

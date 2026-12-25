@@ -574,6 +574,7 @@ def _http_call(method: str, url: str, body: bytes | None, headers: dict, timeout
 
 
 CLONE_TOKEN_VAR = "ARGUS_MASK_TTS_CLONE_TOKEN"
+API_TOKEN_VAR = "ECHO_API_TOKEN"  # argus-echo's caller token, under echo's own name so the suite file sets it once
 PLAIN_HTTP_KEY_HOSTS_VAR = "ARGUS_PLAIN_HTTP_KEY_HOSTS"  # argus-cortex's, suite-wide
 
 
@@ -582,39 +583,61 @@ def _clone_auth(base: str) -> dict[str, str]:
     suite file), or nothing when it is unset.
 
     argus-echo closes ``/clone-voice`` and ``DELETE /clones/<id>`` to anything but a named consumer's token (its
-    ``ECHO_CLONE_TOKENS``, ``argus-mask:<token>``). The token never goes over plain http to a host nobody allowed:
-    that is a :class:`ClientError` before anything is sent."""
+    ``ECHO_CLONE_TOKENS``, ``argus-mask:<token>``)."""
+    return _bearer(CLONE_TOKEN_VAR, base)
+
+
+def _bearer(var: str, base: str) -> dict[str, str]:
+    """The bearer header holding the token *var* names, or nothing when it is unset. A token never goes over plain
+    http to a host nobody allowed: that is a :class:`ClientError` before anything is sent."""
     from argus_cortex import settings  # noqa: PLC0415
     from argus_cortex.net import plaintext_credential_host  # noqa: PLC0415
 
-    token = (settings.get(CLONE_TOKEN_VAR) or "").strip()
+    token = (settings.get(var) or "").strip()
     if not token:
         return {}
     refused = plaintext_credential_host(base)
     if refused is not None:
         raise ClientError(
-            f"{CLONE_TOKEN_VAR} is not sent to {refused} over plain http: give the TTS service an https:// address, "
+            f"{var} is not sent to {refused} over plain http: give the TTS service an https:// address, "
             f"or list the host in {PLAIN_HTTP_KEY_HOSTS_VAR}"
         )
     return {"Authorization": f"Bearer {token}"}
 
 
-def _speech_auth(tts_url: str, body: dict) -> tuple[dict[str, str], str]:
-    """The bearer header for speech in a stored clone's voice, and why it was held back ("" if it was not).
+def _configured_service(base: str) -> bool:
+    """Whether *base* is one of this install's own TTS services (``ARGUS_MASK_TTS_URL``, ``ARGUS_MASK_TTS_SERVICES``
+    and the suite's engines), not one a page or a command line named."""
+    from argus_mask.config import ConfigError, _tts_services, _tts_url  # noqa: PLC0415
 
-    argus-echo speaks in an owned clone's voice only for its owner; to anyone else the clone is missing. No clone, or
-    a service that is not echo's contract (agent-composer's ``/synthesise/pcm`` reads a bearer as its own user's
-    key), gets no token. Where the token may not go, the request is made without it: a clone nobody owns still
-    speaks, and the service refuses an owned one itself."""
+    try:
+        return base in {http_base(url) for url in (_tts_url(), *_tts_services())}
+    except ConfigError:
+        return False
+
+
+def _speech_auth(tts_url: str, body: dict) -> tuple[dict[str, str], str]:
+    """The bearer header for speech, and why a token was held back ("" if none was).
+
+    argus-echo speaks in an owned clone's voice only for its owner (to anyone else the clone is missing), so a stored
+    clone carries the clone token, which echo takes as a caller's too. Other speech, and a clone when that token is
+    unset, carries ``ECHO_API_TOKEN``, which echo requires off loopback: only to a service this install configures,
+    because the editor's page may name any other. A service that is not echo's contract (agent-composer's
+    ``/synthesise/pcm`` reads a bearer as its own user's key) gets no token. Where a token may not go, the request is
+    made without it, and the service refuses it itself if it needs one."""
+    from argus_cortex import settings  # noqa: PLC0415
+
     base = http_base(tts_url)
-    if (
-        base is None
-        or not body.get("voice_clone_id")
-        or urllib.parse.urlsplit(tts_url).path.rstrip("/").endswith("/pcm")
-    ):
+    if base is None or urllib.parse.urlsplit(tts_url).path.rstrip("/").endswith("/pcm"):
         return {}, ""
     try:
-        return _clone_auth(base), ""
+        if body.get("voice_clone_id") and (auth := _clone_auth(base)):
+            return auth, ""
+        if not (settings.get(API_TOKEN_VAR) or "").strip():
+            return {}, ""
+        if not _configured_service(base):
+            return {}, f"{API_TOKEN_VAR} is sent only to a TTS service in argus-mask's own settings"
+        return _bearer(API_TOKEN_VAR, base), ""
     except ClientError as exc:
         return {}, str(exc)
 

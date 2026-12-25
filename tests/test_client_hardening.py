@@ -607,6 +607,58 @@ def test_speech_goes_without_the_token_where_it_may_not_go_and_a_refusal_says_so
     assert all("Authorization" not in headers for _, headers in seen)
 
 
+API_TOKEN = "a" * 32
+
+
+def test_speech_carries_the_api_token_to_a_configured_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    """argus-echo off loopback refuses all speech without a token; a clone's own token wins where there is one."""
+    monkeypatch.setenv(client.API_TOKEN_VAR, f" {API_TOKEN} ")
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    with http_server(_speech) as (url, seen):
+        monkeypatch.setenv("ARGUS_MASK_TTS_URL", f"{url}/synthesise/stream")
+        for body in ({"speaker": "0"}, {}, {"voice_clone_id": "owned"}):
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", **body}).close()
+        monkeypatch.delenv(client.CLONE_TOKEN_VAR)
+        client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "open"}).close()
+        client.open_tts(f"{url}/synthesise/pcm", {"text": "hello"}).close()  # rag-chat: its own user's key goes there
+    api = f"Bearer {API_TOKEN}"
+    assert [headers.get("Authorization") for _, headers in seen] == [api, api, f"Bearer {CLONE_TOKEN}", api, None]
+
+
+def test_the_api_token_goes_to_the_other_configured_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)
+    with http_server(_speech) as (url, seen):
+        monkeypatch.setenv("ARGUS_MASK_TTS_URL", "off")
+        monkeypatch.setenv("ARGUS_MASK_TTS_SERVICES", f"{url}/synthesise/stream")
+        client.open_tts(f"{url}/synthesise/stream", {"text": "hello"}).close()
+    assert [headers.get("Authorization") for _, headers in seen] == [f"Bearer {API_TOKEN}"]
+
+
+def test_the_api_token_never_goes_to_a_service_nobody_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The editor's page may name any TTS service: that one is asked without the token, and a refusal says why."""
+    monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)
+    monkeypatch.delenv(client.CLONE_TOKEN_VAR, raising=False)
+    monkeypatch.setenv("ARGUS_MASK_TTS_URL", "https://tts.example/synthesise/stream")
+    with http_server(_speech) as (url, seen):
+        client.open_tts(f"{url}/synthesise/stream", {"text": "hello"}).close()
+        with pytest.raises(client.ServiceRefused, match="own settings") as refused:
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "owned"})
+    assert API_TOKEN not in str(refused.value)
+    assert all("Authorization" not in headers for _, headers in seen)
+
+
+def test_the_api_token_never_goes_to_a_plain_http_host_nobody_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)
+    monkeypatch.delenv(client.PLAIN_HTTP_KEY_HOSTS_VAR, raising=False)
+    tts = "http://morpheus:8141/synthesise/stream"
+    monkeypatch.setenv("ARGUS_MASK_TTS_URL", tts)
+    auth, why = client._speech_auth(tts, {"text": "hello"})
+    assert auth == {}
+    assert "morpheus:8141 over plain http" in why and API_TOKEN not in why
+    monkeypatch.setenv(client.PLAIN_HTTP_KEY_HOSTS_VAR, "morpheus:8141")
+    assert client._speech_auth(tts, {"text": "hello"}) == ({"Authorization": f"Bearer {API_TOKEN}"}, "")
+
+
 def test_a_refused_clone_token_says_whose_token_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
 
