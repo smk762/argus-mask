@@ -111,17 +111,17 @@ def test_every_model_file_has_a_pinned_digest() -> None:
     "sha256",
     ["0x" + "a" * 62, "+" + "a" * 63, "aa_" + "a" * 61, "A" * 64, "g" * 64, "a" * 63, " a" + "a" * 63],
 )
-def test_a_digest_that_is_not_lowercase_hex_is_not_a_pinned_digest(
+def test_a_digest_that_is_not_lowercase_hex_is_refused_as_a_pin(
     sha256: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """int(x, 16) accepts a 0x prefix, a sign, underscores and surrounding space: none of those is a SHA-256 hex."""
+    """int(x, 16) accepts a 0x prefix, a sign, underscores and surrounding space: none of those is a SHA-256 hex,
+    so a pin written that way cannot match the file and the download is refused."""
     body = b"abc"
     monkeypatch.setattr(server._MODEL_OPENER, "open", lambda *a, **k: io.BytesIO(body))
     dest = tmp_path / "model.onnx"
     with pytest.raises(OSError, match="expected 3 bytes with sha256"):
         server._download(MODEL, dest, lambda *_: None, (len(body), sha256))
     assert not dest.exists()
-    assert re.fullmatch(r"[0-9a-f]{64}", sha256) is None
 
 
 def test_a_model_json_write_cut_short_leaves_the_one_the_worker_loads(tmp_path: Path, monkeypatch) -> None:

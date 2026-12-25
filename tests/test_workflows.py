@@ -106,23 +106,42 @@ def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: 
     assert ("stale=true" in output.read_text(encoding="utf-8").splitlines()) is stale
 
 
+def _compose_host_ip(published: object) -> str:
+    """The host IP a compose ``ports`` entry binds. Short form ``host_ip:host_port:container_port`` keeps the IP
+    in front of the last two segments; ``host_port:container_port`` and a bare port bind every interface."""
+    if isinstance(published, dict):
+        return str(published.get("host_ip") or "0.0.0.0")
+    raw = str(published)
+    if raw.startswith("${") and ":-" in raw:
+        raw = raw.split(":-", 1)[1].split("}", 1)[0]
+        # ``${VAR:-127.0.0.1:8112}:8112`` leaves ``host_ip:host_port`` after the default is taken.
+        parts = raw.split(":")
+        return parts[0] if len(parts) >= 2 else "0.0.0.0"
+    parts = raw.split(":")
+    if len(parts) >= 3:
+        return ":".join(parts[:-2])
+    return "0.0.0.0"
+
+
 def test_compose_says_what_guards_the_a2f_port() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
     a2f = compose["services"]["a2f"]
     ports = a2f["ports"]
     assert ports, "a2f publishes no port"
     for published in ports:
-        if isinstance(published, dict):
-            host = str(published.get("host_ip") or "0.0.0.0")
-        else:
-            raw = str(published)
-            if raw.startswith("${") and ":-" in raw:
-                raw = raw.split(":-", 1)[1].split("}", 1)[0]
-            host = raw.rsplit(":", 1)[0]
+        host = _compose_host_ip(published)
         assert host != "0.0.0.0", published
         assert host == "127.0.0.1", published
     env = a2f["environment"]
     assert "A2F_TOKEN" in env, env
+
+
+def test_short_form_compose_ports_keep_the_host_ip() -> None:
+    assert _compose_host_ip("127.0.0.1:8011:8011") == "127.0.0.1"
+    assert _compose_host_ip("8011:8011") == "0.0.0.0"
+    assert _compose_host_ip("8011") == "0.0.0.0"
+    assert _compose_host_ip({"host_ip": "127.0.0.1", "published": 8011, "target": 8011}) == "127.0.0.1"
+    assert _compose_host_ip("${A2F_PUBLISH:-127.0.0.1:8112}:8112") == "127.0.0.1"
 
 
 def _workflows() -> list[Path]:

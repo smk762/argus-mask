@@ -550,9 +550,11 @@ def schema(
                 "again, or give -o a path to handle the wire schema alone"
             ) from exc
         results.append(sync_schema(editor_schema, editor_api, check=check, command="argus-mask schema"))
-        # cortex calls whatever it writes the wire schema.
+        # cortex calls whatever it writes the wire schema. A failed write keeps cortex's message: "Wrote ..."
+        # is only true when the file is actually on disk.
         written = f"Wrote the editor's OpenAPI -> {editor_api}"
-        typer.echo(results[1].message if check else written, err=not results[1].ok)
+        ok = results[1].ok
+        typer.echo(results[1].message if check or not ok else written, err=not ok)
     if not all(result.ok for result in results):
         raise typer.Exit(1)
 

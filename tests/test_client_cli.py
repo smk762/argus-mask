@@ -49,6 +49,24 @@ def test_schema_is_committed_and_current() -> None:
     assert result.exit_code == 0, result.output
 
 
+def test_schema_does_not_claim_the_editor_api_was_written_when_the_write_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argus_cortex.wire import SchemaSync, sync_schema
+
+    def fail_editor(rendered: str, path: Path, *, check: bool = False, command: str):
+        if path.name == "editor-api.openapi.json":
+            return SchemaSync(False, f"could not write {path}")
+        return sync_schema(rendered, path, check=check, command=command)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("argus_cortex.wire.sync_schema", fail_editor)
+    result = runner.invoke(app, ["schema"])
+    assert result.exit_code == 1, result.output
+    assert "Wrote the editor's OpenAPI" not in result.output
+    assert "could not write" in result.output
+
+
 def test_drive_writes_the_same_take_twice(tmp_path) -> None:
     wav = write_wav(tmp_path / "hello.wav", tone(1.5))
     digests = []

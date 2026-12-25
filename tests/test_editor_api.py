@@ -261,3 +261,30 @@ def test_the_contract_binds_a_consented_face_to_its_release() -> None:
     assert provenance["if"]["properties"]["kind"] == {"const": "consented"}
     assert set(provenance["then"]["required"]) == {"release_sha256", "subject"}
     assert provenance["then"]["properties"]["release_sha256"]["type"] == "string"
+
+
+def test_the_contract_does_not_require_derived_provenance_on_a_request() -> None:
+    provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
+    assert provenance["properties"]["cleared"]["readOnly"] is True
+    assert set(provenance["required"]).isdisjoint({"cleared", "disclosure", "demo_ready"})
+    assert "discarded" in provenance["description"]
+
+
+def test_the_contract_binds_a_consented_voice_to_its_release() -> None:
+    source = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["VoiceCreate"]["properties"][
+        "source"
+    ]
+    clauses = source.get("allOf") or []
+    consented = next(c for c in clauses if c.get("if", {}).get("properties", {}).get("kind") == {"const": "consented"})
+    assert set(consented["then"]["required"]) >= {"release_sha256", "speaker"}
+    assert consented["then"]["properties"]["release_sha256"]["pattern"] == "^[0-9a-f]{64}$"
+    wanted = ["generated", "own", "consented"]
+    confirmed = next(c for c in clauses if c.get("if", {}).get("properties", {}).get("kind", {}).get("enum") == wanted)
+    assert confirmed["then"]["properties"]["confirmed"] == {"const": True}
+
+
+def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
+    operation = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]["/voices"]["get"]
+    headers = {p["name"] for p in operation["parameters"] if p.get("in") == "header"}
+    assert {"Origin", "Sec-Fetch-Site", "X-Argus-Mask"} <= headers
+    assert "403" in operation["responses"]
