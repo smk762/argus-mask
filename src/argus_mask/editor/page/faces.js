@@ -112,7 +112,8 @@ let aliases = {};
 function renderAliases() {
   const served = rows.filter((r) => r.export && !r.refused).map((r) => r.id);
   const options = (chosen) => served.map((id) => el('option', { value: id, textContent: id, selected: id === chosen }));
-  $('alias-face').replaceChildren(...options(served[0]));
+  const prev = $('alias-face').value;
+  $('alias-face').replaceChildren(...options(served.includes(prev) ? prev : served[0]));
   $('alias-list').replaceChildren(...Object.entries(aliases).map(([name, face]) => {
     // A face that is not served (refused, preview only, deleted) has no option: show it anyway, so the row
     // tells the truth and choosing any served face is a change.
