@@ -321,3 +321,27 @@ console.log(JSON.stringify([
         {"distance": 0.6, "height": 1.65, "fov": 18},
         {"distance": 1.2, "height": 1.5, "fov": 20},
     ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_a_splat_head_that_arrives_in_one_section_counts_as_built() -> None:
+    """The renderer never clears its loading flag when its first build is also its last: about half of all loads from
+    a local server waited out their 60 s with the head already drawn."""
+    source = (VIEWER / "splat.js").read_text(encoding="utf-8")
+    script = f"""
+{_block(source, source.index("function splatBuilt("))}
+const viewer = (over = {{}}, mesh = {{}}) => ({{
+  isLoadingOrUnloading: () => true, splatRenderReady: true, runAfterNextSort: [],
+  splatMesh: {{ finalBuild: true, getSplatCount: () => 20018, ...mesh }}, ...over,
+}});
+console.log(JSON.stringify([
+  viewer(),                                    // built in one section, the flag stuck
+  viewer({{}}, {{ finalBuild: false }}),           // only the first of several sections
+  viewer({{ splatRenderReady: false }}),         // the last build is waiting for its sort
+  viewer({{ runAfterNextSort: [() => {{}}] }}),    // as above, drawn meanwhile
+  viewer({{}}, {{ getSplatCount: () => 0 }}),
+  viewer({{ splatMesh: null }}),
+].map(splatBuilt)));
+"""
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(run.stdout) == [True, False, False, False, False, False]
