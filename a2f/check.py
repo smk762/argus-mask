@@ -82,14 +82,40 @@ def get(url: str) -> tuple[int, dict]:
     return status, body if isinstance(body, dict) else {}
 
 
+def _reply_socket(reply: object) -> object | None:
+    """The open socket backing an HTTPResponse (or wrapper around one), if any."""
+    obj = reply
+    for _ in range(5):
+        if getattr(obj, "closed", False) or getattr(obj, "_closed", False):
+            return None
+        if hasattr(obj, "settimeout"):
+            return obj
+        for attr in ("fp", "raw", "_sock"):
+            nxt = getattr(obj, attr, None)
+            if nxt is not None:
+                obj = nxt
+                break
+        else:
+            return None
+    return None
+
+
 def _read_reply(reply: object, deadline: float, url: str) -> bytes | dict:
     """The body, or an error dict when it is over the size cap or the deadline."""
+    read = getattr(reply, "read1", None) or reply.read  # type: ignore[attr-defined]
     chunks: list[bytes] = []
     held = 0
     while True:
-        if time.monotonic() > deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return {"error": f"{url} did not finish answering in {DEADLINE_S:g} s"}
-        chunk = reply.read(min(65536, MAX_REPLY_BYTES + 1 - held))  # type: ignore[attr-defined]
+        sock = _reply_socket(reply)
+        if sock is not None:
+            sock.settimeout(remaining)  # type: ignore[attr-defined]
+        try:
+            chunk = read(min(65536, MAX_REPLY_BYTES + 1 - held))
+        except TimeoutError:
+            return {"error": f"{url} did not finish answering in {DEADLINE_S:g} s"}
         if not chunk:
             return b"".join(chunks)
         chunks.append(chunk)

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import socket
 import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
+from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -72,8 +75,6 @@ def test_get_refuses_a_reply_over_the_size_cap(monkeypatch: pytest.MonkeyPatch) 
 @contextmanager
 def raw(reply: bytes) -> Iterator[str]:
     """A TCP server that answers every connection with *reply*, then closes it."""
-    import socket  # noqa: PLC0415
-
     listener = socket.create_server(("127.0.0.1", 0))
 
     def serve_forever() -> None:
@@ -180,3 +181,108 @@ def test_a_malformed_address_is_a_status_zero_not_an_exception() -> None:
     url = "http://[::1"
     status, body = check.get(url)
     assert status == 0 and "give the server's address" in body["error"]
+
+
+@contextmanager
+def raw_handler(handle: Callable[[socket.socket, threading.Event], None]) -> Iterator[str]:
+    """A TCP server that passes each accepted connection and a stop event to *handle*."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    stop = threading.Event()
+
+    def serve_forever() -> None:
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=_run_conn, args=(conn, stop, handle), daemon=True).start()
+
+    threading.Thread(target=serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{listener.getsockname()[1]}"
+    finally:
+        stop.set()
+        listener.close()
+
+
+def _run_conn(
+    conn: socket.socket,
+    stop: threading.Event,
+    handle: Callable[[socket.socket, threading.Event], None],
+) -> None:
+    with conn, suppress(OSError):
+        conn.recv(65536)
+        handle(conn, stop)
+
+
+def test_get_times_out_when_peer_stalls_after_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "DEADLINE_S", 0.25)
+
+    def stall(conn: socket.socket, stop: threading.Event) -> None:
+        stop.wait(0.1)  # slow headers consume part of the deadline
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+        stop.wait(5)
+
+    with raw_handler(stall) as base:
+        status, body = check.get(base + "/health")
+    assert status == 0
+    assert "did not finish answering" in body["error"]
+
+
+def test_get_bounds_a_trickling_reply_to_the_whole_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "DEADLINE_S", 0.2)
+    payload = b'{"ready": true' + b" " * 25 + b"}"
+
+    def trickle(conn: socket.socket, stop: threading.Event) -> None:
+        conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n\r\n".encode())
+        for byte in payload:
+            if stop.wait(0.04):
+                return
+            conn.sendall(bytes([byte]))
+
+    with raw_handler(trickle) as base:
+        start = time.monotonic()
+        status, body = check.get(base + "/health")
+        elapsed = time.monotonic() - start
+    assert status == 0
+    assert "did not finish answering" in body["error"]
+    assert elapsed < 0.8
+
+
+def test_read_reply_applies_remaining_deadline_to_an_untimed_socket(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "DEADLINE_S", 0.2)
+    server_sock, client_sock = socket.socketpair()
+    done = threading.Event()
+    server_sock.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+
+    def close_later() -> None:
+        done.wait(0.8)
+        server_sock.close()
+
+    thread = threading.Thread(target=close_later, daemon=True)
+    thread.start()
+    try:
+        client_sock.settimeout(None)
+        reply = HTTPResponse(client_sock)
+        reply.begin()
+        start = time.monotonic()
+        result = check._read_reply(reply, start + 0.2, "http://127.0.0.1/health")
+        elapsed = time.monotonic() - start
+        reply.close()
+    finally:
+        done.set()
+        client_sock.close()
+        thread.join(5)
+    assert isinstance(result, dict) and "did not finish answering" in result["error"]
+    assert elapsed < 0.6
+
+
+def test_read_reply_fails_immediately_when_no_time_remains(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check.time, "monotonic", lambda: 100.0)
+
+    class UnreadReply:
+        def read(self, _: int) -> bytes:
+            raise AssertionError("read must not be called when the deadline has passed")
+
+    result = check._read_reply(UnreadReply(), 100.0, "http://127.0.0.1/health")
+    assert isinstance(result, dict) and "did not finish answering" in result["error"]
