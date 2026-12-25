@@ -139,7 +139,7 @@ TTS_VOICE = _mask(
 TTS_CLONE_TOKEN = _mask(
     "TTS_CLONE_TOKEN",
     "argus-mask's token for argus-echo's clone routes: the one echo lists as argus-mask:<token> in its\n"
-    "ECHO_CLONE_TOKENS. Making or deleting a voice, or speaking in one mask made, needs it.",
+    "ECHO_CLONE_TOKENS. Making or deleting a voice, speaking in one mask made, or any Grok speech needs it.",
     _TTS,
     secret=True,
 )

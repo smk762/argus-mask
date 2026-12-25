@@ -634,6 +634,30 @@ def test_the_api_token_goes_to_the_other_configured_services(monkeypatch: pytest
     assert [headers.get("Authorization") for _, headers in seen] == [f"Bearer {API_TOKEN}"]
 
 
+def test_every_grok_voice_carries_the_clone_token_and_never_the_api_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Grok bills per character: echo speaks there only for a named consumer, in a built-in voice too."""
+    monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+
+    def grok(req) -> None:  # noqa: ANN001
+        if req.headers.get("Authorization") == f"Bearer {CLONE_TOKEN}":
+            return _speech(req)
+        req.rfile.read(int(req.headers["Content-Length"]))
+        req.send_response(401)
+        req.send_header("Content-Length", "0")
+        req.end_headers()
+        return None
+
+    with http_server(grok) as (url, seen):
+        monkeypatch.setenv("ARGUS_GROK_URL", url)
+        for body in ({"speaker": "ara"}, {}, {"voice_clone_id": "k3x9q2ab"}):
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", **body}).close()
+        monkeypatch.delenv(client.CLONE_TOKEN_VAR)
+        with pytest.raises(client.ServiceRefused, match=f"named consumer: set {client.CLONE_TOKEN_VAR}"):
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "speaker": "ara"})
+    assert [h.get("Authorization") for _, h in seen] == [f"Bearer {CLONE_TOKEN}"] * 3 + [None]
+
+
 def test_the_api_token_never_goes_to_a_service_nobody_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     """The editor's page may name any TTS service: that one is asked without the token, and a refusal says why."""
     monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)

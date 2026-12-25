@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Speech in any Grok voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo's Grok engine speaks only
+  for a named consumer, so its built-in voices stopped. This applies to the service `ARGUS_GROK_URL` names.
 - **Speech carries argus-echo's `ECHO_API_TOKEN`.** After 0.4.0, argus-echo refuses all speech without a token when its
   port is not on loopback, so a built-in voice stopped too. Set the same value as echo's, in the environment or the suite
   file, **before updating echo**. It goes only to the TTS services in argus-mask's own settings.
