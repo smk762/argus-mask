@@ -313,12 +313,11 @@ The **Rest** and **Speech** steps run `lam/fit_rest.py` and `lam/measure_speech.
 ```bash
 sudo apt install libgles2   # Debian and Ubuntu: MediaPipe 0.10.35 loads libGLESv2.so.2
 uv run --extra record playwright install chromium-headless-shell
-mkdir -p ~/.cache/argus-mask && curl -fL -o ~/.cache/argus-mask/face_landmarker.task \
-  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+curl -fLO https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+export ARGUS_MASK_LANDMARKER="$PWD/face_landmarker.task"   # for the editor
 ```
 
 - **`uv`** must be on the editor's `PATH`, or named in `ARGUS_MASK_UV`.
-- **The landmarker** can live elsewhere: set `ARGUS_MASK_LANDMARKER`.
 - **`libGLESv2.so.2: cannot open shared object file`** in a failed step means `libgles2` is missing.
 - **The Portrait step's** expression, lighting and temple checks use the same landmarker and library, and MediaPipe in the editor's own environment. Without them those checks are skipped.
 
