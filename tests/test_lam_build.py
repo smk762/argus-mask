@@ -949,3 +949,123 @@ async def test_a_stop_while_the_head_is_written_reports_what_was_stored(rig: Rig
     release.set()
     await asyncio.wait_for(asyncio.gather(*stops), 20)
     assert rig.built() is not None and (job.state, job.status) == ("done", "passed")
+
+
+async def test_a_second_stop_during_halt_still_kills_the_container_and_process_group(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Calling stop() again while _halt is awaiting docker kill must not abort container and process cleanup."""
+    monkeypatch.setenv("HANG_S", "2")
+    slow_docker = tmp_path / "bin" / "docker-slow-kill"
+    slow_docker.write_text(
+        r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE/docker"
+case "$1" in
+  image) echo "sha256:$(cat "$FAKE/image")";;
+  kill)
+    touch "$FAKE/killing"
+    sleep 0.25
+    touch "$FAKE/killed-$2"
+    ;;
+esac
+"""
+    )
+    slow_docker.chmod(0o755)
+    rig.script(HANGS)
+    rig.candidate()
+    builds = rig.builds(docker=str(slow_docker))
+    job = builds.start("guide", "c1")
+    await loading(job)
+    first_stop = asyncio.create_task(builds.stop(job.id))
+    for _ in range(500):
+        if (rig.fake / "killing").exists():
+            break
+        await asyncio.sleep(0.01)
+    assert (rig.fake / "killing").exists(), "first stop never reached docker kill"
+    second_stop = asyncio.create_task(builds.stop(job.id))
+    await asyncio.wait_for(asyncio.gather(first_stop, second_stop), 10)
+    assert (rig.fake / f"killed-argus-mask-lam-{job.id}").exists(), "second stop aborted docker kill"
+    assert not job.live and not (rig.fake / "leased").exists()
+    assert not (rig.store.root / ".work" / job.id).exists()
+
+
+async def test_a_timed_out_docker_kill_is_retried_even_when_the_script_exited(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the first docker kill times out and the script exits before HALT_WAIT_S, _halt must still retry kill."""
+    monkeypatch.setattr(lam_build, "ASK_TIMEOUT_S", 0.15)
+    flaky_docker = tmp_path / "bin" / "docker-flaky-kill"
+    flaky_docker.write_text(
+        r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE/docker"
+case "$1" in
+  image) echo "sha256:$(cat "$FAKE/image")";;
+  kill)
+    if [ ! -e "$FAKE/kill-tried" ]; then
+      touch "$FAKE/kill-tried"
+      sleep 5
+    fi
+    touch "$FAKE/killed-$2"
+    ;;
+esac
+"""
+    )
+    flaky_docker.chmod(0o755)
+    # Exits quickly once the watchdog triggers, so late=False when _halt checks proc.wait().
+    rig.script(
+        r"""
+echo "loading LAM" > "$WORK/$name.log"
+while [ ! -e "$FAKE/kill-tried" ]; do sleep 0.02; done
+exit 1
+"""
+    )
+    rig.candidate()
+    job = rig.builds(docker=str(flaky_docker)).start("guide", "c1")
+    await loading(job)
+    rig.free = 1.4
+    await finished(job)
+    assert rig.said("docker").count(f"kill argus-mask-lam-{job.id}") == 2
+    assert (rig.fake / f"killed-argus-mask-lam-{job.id}").exists()
+
+
+async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig) -> None:
+    """Changing LAM sources or model_zoo weights invalidates the cache key, and a dirty git tree skips caching."""
+    lam_dir = rig.settings.lam_dir
+    assert lam_dir is not None
+    (lam_dir / "model_zoo" / "weights.bin").write_bytes(b"v1")
+    (lam_dir / "infer.py").write_text("v = 1\n")
+    rig.candidate("c1")
+    _, first = await build(rig, "c1")
+
+    # Changing model_zoo weights must miss cache and produce a new key.
+    (lam_dir / "model_zoo" / "weights.bin").write_bytes(b"v2")
+    job_w, after_w = await build(rig, "c1")
+    assert not job_w.cached and after_w.data["key"] != first.data["key"]
+
+    # Changing LAM source files must miss cache and produce a new key.
+    (lam_dir / "infer.py").write_text("v = 2\n")
+    job_s, after_s = await build(rig, "c1")
+    assert not job_s.cached and after_s.data["key"] != after_w.data["key"]
+
+    # Clean git repo caches; dirtying it must bypass both cache read and cache write.
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@t",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@t",
+    }
+    subprocess.run(["git", "-C", str(lam_dir), "init", "-q"], check=True, env=env)  # noqa: S603, S607
+    subprocess.run(["git", "-C", str(lam_dir), "add", "."], check=True, env=env)  # noqa: S603, S607
+    subprocess.run(["git", "-C", str(lam_dir), "commit", "-qm", "init"], check=True, env=env)  # noqa: S603, S607
+    job_clean1, _ = await build(rig, "c1")
+    assert not job_clean1.cached
+    job_clean2, _ = await build(rig, "c1")
+    assert job_clean2.cached
+
+    # Dirty checkout: never served from cache even on the same commit.
+    (lam_dir / "infer.py").write_text("v = 3\n")
+    job_dirty1, _ = await build(rig, "c1")
+    assert not job_dirty1.cached
+    job_dirty2, _ = await build(rig, "c1")
+    assert not job_dirty2.cached

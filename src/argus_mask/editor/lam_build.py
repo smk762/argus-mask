@@ -37,7 +37,7 @@ import signal
 import subprocess
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -119,6 +119,17 @@ def _sha256(value: object) -> str:
     return sha256_hex(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
 
+async def _uninterruptible[T](coro: Coroutine[Any, Any, T]) -> T:
+    """See *coro* through even if the caller's task is cancelled again while it runs."""
+    task = asyncio.ensure_future(coro)
+    while not task.done():
+        try:
+            await asyncio.wait([task])
+        except asyncio.CancelledError:
+            continue
+    return task.result()
+
+
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -166,6 +177,7 @@ class LamJob:
 class Pipeline:
     key: str
     tools: list[Tool]
+    cacheable: bool = True
 
 
 @dataclass(frozen=True)
@@ -196,6 +208,7 @@ class LamBuilds:
         self.jobs: dict[str, LamJob] = {}
         self._one = asyncio.Lock()  # one head at a time: each takes the GPU and several GB of the host's memory
         self._flame: tuple[tuple[str, int, int], str] | None = None
+        self._file_hashes: dict[Path, tuple[int, int, str]] = {}
 
     # ---- whether a build can run ------------------------------------------------------------------
 
@@ -349,7 +362,7 @@ class LamBuilds:
                 **found,
             )
 
-        hit = await asyncio.to_thread(self._from_cache, key, job)
+        hit = await asyncio.to_thread(self._from_cache, key, job) if pipeline.cacheable else None
         if hit is not None:
             job.cached = True
             found = result(hit["checks"], {"cached": True}, outputs=hit["outputs"], scores=hit["scores"])
@@ -359,9 +372,9 @@ class LamBuilds:
         try:
             ran = await self._script(job, path, work)
             job.stage = "checking the head"
-            found = await asyncio.to_thread(self._collect, job, ran, work, memory, key)
+            found = await asyncio.to_thread(self._collect, job, ran, work, memory, key, pipeline.cacheable)
         finally:
-            await self._clear(work)
+            await _uninterruptible(self._clear(work))
         found["run"]["free_gb"] = round(free, 1)
         files = found.pop("files")
         return result(found.pop("checks"), found.pop("run"), **found), files
@@ -373,6 +386,28 @@ class LamBuilds:
         except (OSError, subprocess.TimeoutExpired):
             return None
         return done.stdout.strip() if done.returncode == 0 else None
+
+    def _file_sha256(self, path: Path) -> str:
+        stat = path.stat()
+        cached = self._file_hashes.get(path)
+        if cached is not None and cached[0] == stat.st_size and cached[1] == stat.st_mtime_ns:
+            return cached[2]
+        digest = sha256_file(path)
+        self._file_hashes[path] = (stat.st_size, stat.st_mtime_ns, digest)
+        return digest
+
+    def _lam_tree_hashes(self, lam_dir: Path) -> tuple[str, str]:
+        """Digests of the LAM checkout's own files and its model_zoo weights, cached per file by size and mtime."""
+        code, weights = hashlib.sha256(), hashlib.sha256()
+        for path in sorted(lam_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(lam_dir)
+            if ".git" in rel.parts or "__pycache__" in rel.parts:
+                continue
+            target = weights if rel.parts and rel.parts[0] == "model_zoo" else code
+            target.update(rel.as_posix().encode() + b"\0" + self._file_sha256(path).encode() + b"\0")
+        return code.hexdigest(), weights.hexdigest()
 
     def _pipeline(self) -> Pipeline:
         """What pins the pipeline, as the head's tools and as one key. Refused where there is no image."""
@@ -388,20 +423,32 @@ class LamBuilds:
         if self._flame is None or self._flame[0] != seen:
             self._flame = (seen, sha256_file(s.flame_open))
         flame = self._flame[1]
-        commit = self._ask("git", "-C", str(s.lam_dir), "rev-parse", "HEAD") or ""
+        commit = self._ask("git", "-C", str(s.lam_dir), "rev-parse", "HEAD")
+        dirty = self._ask("git", "-C", str(s.lam_dir), "status", "--porcelain")
+        in_git = commit is not None or (s.lam_dir / ".git").exists()
+        cacheable = not in_git or (bool(commit) and dirty == "")
+        lam_tree, model_zoo = self._lam_tree_hashes(s.lam_dir)
         blender = (self._ask(shutil.which(s.blender) or s.blender, "--version") or "").splitlines()[:1]
         scripts = _tree_sha256(s.script.parent)
-        pinned = {"image": image, "flame": flame, "lam": commit, "blender": "".join(blender), "scripts": scripts}
+        pinned = {
+            "image": image,
+            "flame": flame,
+            "lam": commit or "",
+            "lam_tree": lam_tree,
+            "model_zoo": model_zoo,
+            "blender": "".join(blender),
+            "scripts": scripts,
+        }
         tools = [
             Tool(name="argus-mask lam/ pipeline", sha256=scripts, license="MIT"),
             Tool(name=f"image {s.image}", version=image),
-            Tool(name="LAM code (aigc3d/LAM)", version=commit, license="Apache-2.0"),
+            Tool(name="LAM code (aigc3d/LAM)", version=commit or "", license="Apache-2.0"),
             # make_head.py refuses any other FLAME: this is the file it was handed, by its hash.
             Tool(name="FLAME 2023 Open", sha256=flame, license="CC BY 4.0"),
             *PARTS,
             Tool(name="Blender", version="".join(blender)[:200], license="GPL-3.0-or-later"),
         ]
-        return Pipeline(key=_sha256(pinned), tools=tools)
+        return Pipeline(key=_sha256(pinned), tools=tools, cacheable=cacheable)
 
     async def _script(self, job: LamJob, portrait: Path, work: Path) -> Ran:
         """Run the pipeline on one portrait, under the lease, watched. *work* is its scratch."""
@@ -454,8 +501,12 @@ class LamBuilds:
                     else:
                         said, _ = await reading
                 except BaseException:  # a stop, or anything else that ends the watch: never leave LAM running
-                    await self._halt(container, proc)
-                    reading.cancel()
+                    try:
+                        await _uninterruptible(self._halt(container, proc))
+                    finally:
+                        reading.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, TimeoutError):
+                            await _uninterruptible(asyncio.wait_for(reading, HALT_WAIT_S))
                     raise
         except (GpuLeaseRefused, GpuLeaseTimeout) as exc:
             raise LamError(f"no GPU for the head yet: {exc}") from exc
@@ -478,8 +529,8 @@ class LamBuilds:
                 last = _lines((work / f"{HEAD}.log").read_text(errors="replace")[-4000:], 1)
                 job.stage = f"building the head: {last[0][:120]}" if last else job.stage
 
-    async def _docker(self, *argv: str, timeout: float) -> None:
-        with contextlib.suppress(OSError, TimeoutError):
+    async def _docker(self, *argv: str, timeout: float) -> bool:
+        try:
             proc = await asyncio.create_subprocess_exec(
                 self.settings.docker,
                 *argv,
@@ -493,7 +544,10 @@ class LamBuilds:
                 proc.kill()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(proc.wait(), ASK_TIMEOUT_S)
-                raise
+                return False
+        except OSError:
+            return False
+        return True
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
         """Kill LAM's container and the script's process group.
@@ -502,7 +556,7 @@ class LamBuilds:
         client, a background helper) can hold that pipe after the script itself has exited. Killing the
         group only when the script misses the wait leaves ``communicate()`` blocked on EOF, and the job
         holds the build lock and the GPU lease until something else stops it."""
-        await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
+        killed = await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
         try:
             await asyncio.wait_for(proc.wait(), HALT_WAIT_S)
         except TimeoutError:
@@ -513,9 +567,14 @@ class LamBuilds:
             os.killpg(proc.pid, signal.SIGKILL)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(proc.wait(), HALT_WAIT_S)
-        if late:
-            # The script may have started the container after the first kill: its client is gone, it is not.
-            await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
+        if (
+            (late or not killed)
+            and not await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
+            and not await self._docker("rm", "-f", container, timeout=ASK_TIMEOUT_S)
+        ):
+            # The script may have started the container after the first kill, or the first kill timed out:
+            # retry kill, then force-remove so a busy daemon never leaves the container holding the GPU.
+            log.warning("lam_container_kill_failed", container=container)
 
     async def _clear(self, work: Path) -> None:
         """Remove the scratch. What the host user cannot delete is removed by a container, as the script does."""
@@ -529,7 +588,7 @@ class LamBuilds:
         if work.exists():
             log.warning("lam_scratch_left", path=str(work))
 
-    def _collect(self, job: LamJob, ran: Ran, work: Path, memory: Check, key: str) -> dict:
+    def _collect(self, job: LamJob, ran: Ran, work: Path, memory: Check, key: str, cacheable: bool = True) -> dict:
         """What the run made, as the build step's checks, outputs, scores and files; and how it went."""
         try:
             text = (work / f"{HEAD}.log").read_text(encoding="utf-8", errors="replace")
@@ -599,7 +658,7 @@ class LamBuilds:
         for name, (path, file) in files.items():
             blobs[f"{kept}/{file}"] = data = path.read_bytes()
             outputs.append(self.store.artifact(name, f"{kept}/{file}", data))
-        if all(c.verdict == "passed" for c in checks):
+        if cacheable and all(c.verdict == "passed" for c in checks):
             self._to_cache(key, files, checks, scores)
         return {"checks": checks, "run": run, "files": blobs, "outputs": outputs, "scores": scores}
 
