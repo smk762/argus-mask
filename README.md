@@ -306,6 +306,22 @@ A step runs only when the steps it needs have settled (passed, or an advisory yo
 | **Scene** | Backdrop and splat shot (`close` / `wide`). | Bright floor behind the bust → advisory (e.g. garden's pale path). |
 | **Save** | Writes `<assets>/<id>/` with the zip, manifest (limits, framing, provenance), rest, scene, and `build.json`. | Refuses unsettled pick/scene. Optional look-alike check (`who` / `at` / `how` / `found`); a cleared face without one is not `demo_ready`. |
 
+#### What the rest fit and the speech check need
+
+The **Rest** and **Speech** steps run `lam/fit_rest.py` and `lam/measure_speech.py` on the editor's machine, not in the LAM image. `uv` fetches their Python packages (MediaPipe, Playwright, Pillow) for each run. Install the rest once:
+
+```bash
+sudo apt install libgles2   # Debian and Ubuntu: MediaPipe 0.10.35 loads libGLESv2.so.2
+uv run --extra record playwright install chromium-headless-shell
+mkdir -p ~/.cache/argus-mask && curl -fL -o ~/.cache/argus-mask/face_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+```
+
+- **`uv`** must be on the editor's `PATH`, or named in `ARGUS_MASK_UV`.
+- **The landmarker** can live elsewhere: set `ARGUS_MASK_LANDMARKER`.
+- **`libGLESv2.so.2: cannot open shared object file`** in a failed step means `libgles2` is missing.
+- **The Portrait step's** expression, lighting and temple checks use the same landmarker and library, and MediaPipe in the editor's own environment. Without them those checks are skipped.
+
 Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For a LAM head](https://github.com/smk762/argus-mask/blob/main/docs/synthetic-faces.md#for-a-lam-head). Gaussian refinement against the portrait (#173) is a measured spike only ([`lam/refine-spike.md`](lam/refine-spike.md)): not a guided step until turns and speech clear it. Procedural accessories on a head bone (#67) are a spike too ([`docs/accessories-spike.md`](docs/accessories-spike.md): `?accessory=earpiece`); no manifest field until a follow-up for the avatar epic.
 
 ## Configuration
@@ -351,7 +367,7 @@ Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For
 | `ARGUS_MASK_DINOV2` | unset | DINOv2-base checkpoint folder for a guided likeness identity score (#169). Unset, a cached copy is used if one is there; otherwise identity is skipped |
 | `ARGUS_MASK_LIKENESS_IMAGE` | `ARGUS_MASK_LAM_IMAGE` | Image that runs `lam/likeness.py` (MediaPipe + torch) |
 | `ARGUS_MASK_LIKENESS_TIMEOUT_S` | `300` | The editor stops a likeness job that takes longer |
-| `ARGUS_MASK_LANDMARKER` | unset | MediaPipe Face Landmarker task file for a guided rest fit. Unset, a cached copy is used if one is there. On Linux the rest fit and the speech check also need `libGLESv2` (`apt install libgles2`) |
+| `ARGUS_MASK_LANDMARKER` | unset | MediaPipe Face Landmarker task file for a guided rest fit. Unset, a cached copy is used if one is there. See [what the rest fit and the speech check need](#what-the-rest-fit-and-the-speech-check-need) |
 | `ARGUS_MASK_REST_TIMEOUT_S` | `600` | The editor stops a rest fit that takes longer |
 | `ARGUS_MASK_REST_GENERATIONS` | `20` | Evolution generations for `lam/fit_rest.py` |
 | `ARGUS_MASK_TURNS_SCRIPT` | the checkout's `lam/measure_turns.py` | Playwright script that draws turn poses and scores hairline gaps (#170). `lam/` is not part of the package |
