@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   joined, and leave the baseline (51 hits to 38).
 ### Fixed
 
+- The editor sends a recording's WAV as `audio/wav` and its take as `application/x-ndjson`, where the type was
+  guessed from the file name. `argus-mask schema` no longer ends in a traceback on a malformed setting.
 - **Speech in a cloned voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo speaks in an
   owned clone only for its owner, and would tell `say`, `POST /speak` and the editor that their own voice does not
   exist. Set the token where the server and `say` run too, or in the suite file. It is still never sent

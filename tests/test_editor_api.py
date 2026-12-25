@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
 import re
 import typing
 from pathlib import Path
@@ -22,11 +23,18 @@ PAGE = REPO / "src" / "argus_mask" / "editor" / "page"
 # Served by cortex's install_health, outside the app's OpenAPI: its shape is cortex's ServiceHealth.
 OUTSIDE = {"/health"}
 _START = re.compile(r"""(['"`])\.?(?=/[A-Za-z])""")
+# The viewer's scripts the editor serves for its pages: static files, not part of the API.
+VIEWER_SCRIPTS = ("/motion.js", "/splat.js", "/rig.js", "/look.js", "/backdrop.js")
+# A segment chosen at run time that spells a fixed segment of a route, not a parameter: a guided build's step.
+RUN_TIME = {"/guided/{}/candidates/{}/{}"}
+# What follows a path in a call that says its method: json/reach options, or voices.js's post() helper.
+_OPTIONS = re.compile(r"""\s*,\s*\{\s*method:\s*'([A-Z]+)'""")
+_POST = re.compile(r"""\bpost\(\s*$""")
 
 
-def _literal(source: str, start: int, quote: str) -> str | None:
+def _literal(source: str, start: int, quote: str) -> tuple[str, int] | None:
     """The string from *start* to its closing *quote*, each ``${...}`` (which may hold strings and templates of its
-    own) as ``${}``. None if it is not a path: a line or the file ends first."""
+    own) as ``${}``, and where it ends. None if it is not a path: a line or the file ends first."""
     out, depth, at = "", 0, start
     while at < len(source):
         char = source[at]
@@ -36,7 +44,7 @@ def _literal(source: str, start: int, quote: str) -> str | None:
         if depth:
             depth += {"{": 1, "}": -1}.get(char, 0)
         elif char == quote:
-            return out
+            return out, at + 1
         elif char.isspace():
             return None
         else:
@@ -48,23 +56,49 @@ def _literal(source: str, start: int, quote: str) -> str | None:
 def _called(source: str) -> set[str]:
     """Every path a page script names, query dropped: a quoted or template string starting with ``/`` or ``./``."""
     found = (_literal(source, m.end(), m.group(1)) for m in _START.finditer(source))
-    return {path.split("?")[0] for path in found if path}
+    return {literal[0].split("?")[0] for literal in found if literal}
+
+
+def _requests(source: str) -> set[tuple[str, str]]:
+    """The method and path of every call in *source* that says its method."""
+    out = set()
+    for m in _START.finditer(source):
+        literal = _literal(source, m.end(), m.group(1))
+        if literal is None:
+            continue
+        options = _OPTIONS.match(source, literal[1])
+        method = options.group(1) if options else "POST" if _POST.search(source, 0, m.start()) else None
+        if method:
+            out.add((method.lower(), literal[0].split("?")[0]))
+    return out
 
 
 def _served_as_files(called: str) -> bool:
     """Whether *called* is one of the page's own files, or vendored: static mounts, which OpenAPI does not list."""
-    return called.startswith("/vendor/") or (PAGE / called.lstrip("/")).is_file()
+    return called.startswith("/vendor/") or called in VIEWER_SCRIPTS or (PAGE / called.lstrip("/")).is_file()
 
 
 def _covered(called: str, paths: list[str]) -> bool:
-    """Whether a route exists for *called*. Each ``${...}`` stands for one or more characters of a segment, so it
-    may fill a route's parameter or (a step's name, chosen at run time) spell one of its fixed segments."""
+    """Whether a route exists for *called*. A ``${...}`` that is a whole segment is an id: it fills a route's
+    parameter, never one of its fixed segments (except where ``RUN_TIME`` says so)."""
     # Two in a row fill one segment between them (an id, then an optional query string held in a variable).
-    called = re.sub(r"(\$\{[^}]*\})+", "${}", called)
-    pattern = re.escape(called).replace(re.escape("/${}"), "/[^/]+")
+    called = re.sub(r"(\$\{[^}]*\})+", "{}", called)
     # One that follows text in its segment may be empty, or another segment (a model's file name).
-    pattern = re.compile(pattern.replace(re.escape("${}"), "(/?[^/]+)?"))
-    return any(pattern.fullmatch(re.sub(r"\{[^}]+\}", "X", path)) for path in paths)
+    tail = re.search(r"(?<=[^/}])\{\}", called)
+    forms = [called] if tail is None else [called[: tail.start()] + end + called[tail.end() :] for end in ("", "/{}")]
+    for path in paths:
+        template = re.sub(r"\{[^}]+\}", "{}", path)
+        # A parameter takes any one segment: a name written out, or a ``{}``.
+        route = re.compile(re.escape(template).replace(re.escape("{}"), "[^/]+"))
+        for form in forms:
+            if form in RUN_TIME:
+                if re.fullmatch(
+                    re.escape(form).replace(re.escape("{}"), "[^/]+"), path.replace("{", "").replace("}", "")
+                ):
+                    return True
+            elif route.fullmatch(form):
+                return True
+    return False
 
 
 def test_the_committed_editor_api_is_current() -> None:
@@ -74,7 +108,7 @@ def test_the_committed_editor_api_is_current() -> None:
 def test_the_api_carries_its_own_version() -> None:
     document = json.loads(SCHEMA.read_text(encoding="utf-8"))
     assert document["info"]["version"] == EDITOR_API_VERSION
-    assert int(EDITOR_API_VERSION.split(".")[0]) in SUPPORTED_EDITOR_API_MAJORS
+    assert EDITOR_API_VERSION.split(".")[0] in SUPPORTED_EDITOR_API_MAJORS
 
 
 def test_every_route_a_page_calls_is_in_the_api() -> None:
@@ -88,6 +122,23 @@ def test_every_route_a_page_calls_is_in_the_api() -> None:
     }
     assert not missing, f"not in schema/editor-api.openapi.json: {sorted(missing)}"
     assert sum(len(_called(s.read_text(encoding="utf-8"))) for s in PAGE.glob("*.js")) > 40  # the scan found them
+
+
+def test_every_call_that_names_a_method_has_it_in_the_api() -> None:
+    paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
+    calls = [
+        (script.name, method, called)
+        for script in sorted(PAGE.glob("*.js"))
+        for method, called in _requests(script.read_text(encoding="utf-8"))
+        if called not in OUTSIDE
+    ]
+    missing = [
+        f"{name}: {method.upper()} {called}"
+        for name, method, called in calls
+        if not _covered(called, [path for path, operations in paths.items() if method in operations])
+    ]
+    assert not missing, f"not in schema/editor-api.openapi.json: {sorted(missing)}"
+    assert len(calls) > 20 and {"post", "put", "delete"} <= {method for _, method, _ in calls}  # the scan found them
 
 
 def test_the_scan_reads_every_way_a_page_writes_a_path() -> None:
@@ -127,7 +178,7 @@ def test_a_file_answer_is_not_published_as_json() -> None:
     document = json.loads(SCHEMA.read_text(encoding="utf-8"))
     checked = 0
     for route in create_editor_app(Settings(), EditorSettings()).routes:
-        if isinstance(route, APIRoute):
+        if isinstance(route, APIRoute) and route.include_in_schema:
             if not _answers_a_file(route):
                 continue
             for method in route.methods:
@@ -157,6 +208,36 @@ def test_a_route_the_api_lacks_is_caught() -> None:
     assert _covered("/saved/${enc(id)}${only}", paths)
     assert not _covered("/saved/${enc(id)}/rename", paths)
     assert not _covered("/nowhere", paths)
+    # an id never spells a route's fixed segment
+    assert not _covered("/voice/${id}", ["/voice/state", "/voice/{job_id}/stop"])
+    assert _covered("/voice/${id}", ["/voice/{voice_id}"])
+    assert _covered("/face/${id}/model${framing}", ["/face/{face_id}/model"])
+
+
+def test_the_viewers_scripts_are_not_in_the_api() -> None:
+    paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
+    assert not [path for path in VIEWER_SCRIPTS if path in paths]
+    served = {route.path for route in create_editor_app(Settings(), EditorSettings()).routes}
+    assert set(VIEWER_SCRIPTS) <= served
+
+
+def test_a_refusal_may_be_a_sentence_in_the_contract() -> None:
+    schemas = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]
+    detail = schemas["HTTPValidationError"]["properties"]["detail"]
+    assert {alternative["type"] for alternative in detail["anyOf"]} == {"array", "string"}
+
+
+def test_a_recording_is_listed_with_every_type_it_is_sent_as() -> None:
+    operation = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]["/recordings/{name}"]["get"]
+    sent = {"video/mp4", "video/webm", "audio/wav", "application/x-ndjson"}
+    assert set(operation["responses"]["200"]["content"]) == sent
+
+
+@pytest.mark.parametrize("name", ["ARGUS_MASK_LAM_TIMEOUT_S", "ARGUS_GPU_COORDINATOR", "ARGUS_MASK_CURATOR_URL"])
+def test_a_malformed_setting_does_not_stop_the_render(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(name, "abc")
+    assert render_editor_api() == SCHEMA.read_text(encoding="utf-8")
+    assert os.environ[name] == "abc"  # put back
 
 
 def test_guided_lookalike_at_matches_lookalike_at() -> None:

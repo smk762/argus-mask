@@ -827,11 +827,18 @@
       "HTTPValidationError": {
         "properties": {
           "detail": {
-            "items": {
-              "$ref": "#/components/schemas/ValidationError"
-            },
-            "title": "Detail",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationError"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Detail"
           }
         },
         "title": "HTTPValidationError",
@@ -2368,6 +2375,40 @@
           "source": {
             "additionalProperties": true,
             "description": "kind (generated, own, consented, personal), and what made it, the release, or where from",
+            "properties": {
+              "confirmed": {
+                "description": "required true, except for a personal voice",
+                "type": "boolean"
+              },
+              "generator": {
+                "description": "generated: what made it",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "generated",
+                  "own",
+                  "consented",
+                  "personal"
+                ],
+                "type": "string"
+              },
+              "origin": {
+                "description": "personal: where the clips come from",
+                "type": "string"
+              },
+              "release_sha256": {
+                "description": "consented: the signed release's sha256",
+                "type": "string"
+              },
+              "speaker": {
+                "description": "consented: the speaker, as the release names them",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
             "title": "Source",
             "type": "object"
           },
@@ -2610,25 +2651,6 @@
         "summary": "Alias Set"
       }
     },
-    "/backdrop.js": {
-      "get": {
-        "operationId": "backdrop_backdrop_js_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/javascript": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file"
-          }
-        },
-        "summary": "Backdrop"
-      }
-    },
     "/broadcast/push": {
       "post": {
         "description": "An audio file (WAV) for a face, as `argus-mask push` plays one: the request's body is the file.",
@@ -2715,7 +2737,7 @@
           "content": {
             "audio/wav": {
               "schema": {
-                "format": "binary",
+                "contentMediaType": "application/octet-stream",
                 "type": "string"
               }
             }
@@ -2990,13 +3012,13 @@
             "content": {
               "application/zip": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               },
               "model/gltf-binary": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -3321,13 +3343,13 @@
             "content": {
               "application/zip": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               },
               "model/gltf-binary": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -3392,13 +3414,13 @@
             "content": {
               "application/zip": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               },
               "model/gltf-binary": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -3804,7 +3826,7 @@
             "content": {
               "application/zip": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -4306,13 +4328,13 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               },
               "image/png": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -4853,7 +4875,7 @@
             "content": {
               "image/png": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -4874,25 +4896,6 @@
         "summary": "Thumb"
       }
     },
-    "/look.js": {
-      "get": {
-        "operationId": "look_look_js_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/javascript": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file"
-          }
-        },
-        "summary": "Look"
-      }
-    },
     "/modifiers": {
       "get": {
         "operationId": "modifiers_modifiers_get",
@@ -4911,25 +4914,6 @@
           }
         },
         "summary": "Modifiers"
-      }
-    },
-    "/motion.js": {
-      "get": {
-        "operationId": "motion_motion_js_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/javascript": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file"
-          }
-        },
-        "summary": "Motion"
       }
     },
     "/packs": {
@@ -5099,15 +5083,27 @@
         "responses": {
           "200": {
             "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                }
+              },
               "video/mp4": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               },
               "video/webm": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -5126,25 +5122,6 @@
           }
         },
         "summary": "Recording"
-      }
-    },
-    "/rig.js": {
-      "get": {
-        "operationId": "rig_rig_js_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/javascript": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file"
-          }
-        },
-        "summary": "Rig"
       }
     },
     "/saved": {
@@ -5408,7 +5385,7 @@
             "content": {
               "image/png": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -5653,25 +5630,6 @@
         "summary": "Screens"
       }
     },
-    "/splat.js": {
-      "get": {
-        "operationId": "splat_splat_js_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/javascript": {
-                "schema": {
-                  "format": "binary",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file"
-          }
-        },
-        "summary": "Splat"
-      }
-    },
     "/thumb/{face_id}": {
       "get": {
         "operationId": "face_thumb_thumb__face_id__get",
@@ -5701,7 +5659,7 @@
             "content": {
               "image/jpeg": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -5757,7 +5715,7 @@
           "content": {
             "image/jpeg": {
               "schema": {
-                "format": "binary",
+                "contentMediaType": "application/octet-stream",
                 "type": "string"
               }
             }
@@ -5791,7 +5749,48 @@
             "application/json": {
               "schema": {
                 "items": {
-                  "additionalProperties": true,
+                  "properties": {
+                    "checks": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "metrics": {
+                      "properties": {
+                        "pitch_hz": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "speech_dbfs": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "speech_seconds": {
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "score": {
+                      "type": "integer"
+                    },
+                    "verdict": {
+                      "enum": [
+                        "good",
+                        "usable",
+                        "not suitable"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "metrics"
+                  ],
                   "type": "object"
                 },
                 "title": "Clips",
@@ -5860,7 +5859,7 @@
           "content": {
             "audio/wav": {
               "schema": {
-                "format": "binary",
+                "contentMediaType": "application/octet-stream",
                 "type": "string"
               }
             }
@@ -5913,7 +5912,7 @@
             "content": {
               "audio/wav": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
@@ -6095,7 +6094,7 @@
             "content": {
               "audio/wav": {
                 "schema": {
-                  "format": "binary",
+                  "contentMediaType": "application/octet-stream",
                   "type": "string"
                 }
               }
