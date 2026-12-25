@@ -83,14 +83,14 @@ import uuid
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal, NoReturn
+from typing import Annotated, Any, Literal, NoReturn
 
 import numpy as np
 import structlog
 from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
 from argus_cortex.service import DependencyCheck, install_health
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -269,6 +269,8 @@ RecordQuality = Literal["low", "medium", "high"]
 _RECORDING = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(mp4|webm|wav|ndjson)")
 # The pattern sets no length; 255 is the longest file name the filesystem holds, so the limit refuses nothing new.
 _RECORDING_MAX = 255
+# By suffix, not mimetypes: it has no .ndjson, and calls a WAV audio/x-wav.
+_RECORDING_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".wav": "audio/wav", ".ndjson": "application/x-ndjson"}
 
 
 class Record(BaseModel):
@@ -323,6 +325,39 @@ class VoiceClip(BaseModel):
     generator: str = Field("", max_length=300)
 
 
+# What voices.provenance() reads of a voice's source. Schema only: it does the refusing, with what to do.
+_SOURCE_SCHEMA: dict[str, Any] = {
+    "properties": {
+        "kind": {"type": "string", "enum": list(SOURCES)},
+        "confirmed": {"type": "boolean", "description": "required true, except for a personal voice"},
+        "generator": {"type": "string", "description": "generated: what made it"},
+        "release_sha256": {"type": "string", "description": "consented: the signed release's sha256"},
+        "speaker": {"type": "string", "description": "consented: the speaker, as the release names them"},
+        "origin": {"type": "string", "description": "personal: where the clips come from"},
+    },
+    "required": ["kind"],
+}
+
+# What voice.assess() reads of each report /voice/check gave. Schema only, as above.
+_REPORT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "score": {"type": "integer"},
+        "verdict": {"type": "string", "enum": ["good", "usable", "not suitable"]},
+        "metrics": {
+            "type": "object",
+            "properties": {
+                "speech_seconds": {"type": "number"},
+                "speech_dbfs": {"type": ["number", "null"]},
+                "pitch_hz": {"type": ["number", "null"]},
+            },
+        },
+        "checks": {"type": "array", "items": {"type": "object"}},
+    },
+    "required": ["metrics"],
+}
+
+
 class VoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(..., pattern=VOICE_ID)
@@ -330,7 +365,9 @@ class VoiceCreate(BaseModel):
     delivery: Literal[DELIVERIES] = "neutral"  # type: ignore[valid-type]
     clips: list[VoiceClip] = Field(..., min_length=1, max_length=5)
     source: dict = Field(
-        ..., description="kind (generated, own, consented, personal), and what made it, the release, or where from"
+        ...,
+        description="kind (generated, own, consented, personal), and what made it, the release, or where from",
+        json_schema_extra=_SOURCE_SCHEMA,
     )
     tts_url: str = Field("", max_length=500)
 
@@ -1596,7 +1633,7 @@ def create_editor_app(
             raise HTTPException(404, str(exc)) from exc
 
     @app.post("/voice/assess")
-    def voice_assess(clips: list[dict]) -> dict:
+    def voice_assess(clips: Annotated[list[dict], Body(json_schema_extra={"items": _REPORT_SCHEMA})]) -> dict:
         """The set of checked clips (their reports, as /voice/check gave them): enough speech, and one voice."""
         try:
             return assess(clips[:5]).public()
@@ -2005,7 +2042,7 @@ def create_editor_app(
         clips.sort(key=lambda c: c[1].st_mtime, reverse=True)
         return [{"name": name, "bytes": st.st_size, "modified": st.st_mtime} for name, st in clips]
 
-    @app.get("/recordings/{name}", **sends("video/mp4", "video/webm"))
+    @app.get("/recordings/{name}", **sends(*_RECORDING_TYPES.values()))
     def recording(name: str) -> FileResponse:
         """One recorded file: a plain name in the recordings directory, nothing else."""
         if not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX):  # before the name is joined to anything
@@ -2014,7 +2051,7 @@ def create_editor_app(
         # nosemgrep: request-path-to-fs - is_safe_name refused anything but a plain recording name above
         if not path.is_file() or path.resolve().parent != ed.recordings_dir.resolve():
             raise HTTPException(404, "no such recording")
-        return FileResponse(path, filename=name)
+        return FileResponse(path, filename=name, media_type=_RECORDING_TYPES[path.suffix])
 
     @app.get("/broadcast/{job_id}")
     def broadcast_job(job_id: str) -> dict:
@@ -2029,27 +2066,28 @@ def create_editor_app(
             raise HTTPException(404, "no such broadcast running")
         return {"stopping": job_id}
 
-    @app.get("/motion.js", **sends("text/javascript"))
+    # The viewer's scripts, for the pages: static files like theirs, not part of the API (editor/api.py).
+    @app.get("/motion.js", include_in_schema=False)
     def motion() -> FileResponse:
         # The lip budget, rest sets and idle life, shared with the viewer.
         return FileResponse(VIEWER_DIR / "motion.js", media_type="text/javascript")
 
-    @app.get("/splat.js", **sends("text/javascript"))
+    @app.get("/splat.js", include_in_schema=False)
     def splat() -> FileResponse:
         # LAM Gaussian-splat heads, driven as the viewer drives them: the previews of a splat face use it.
         return FileResponse(VIEWER_DIR / "splat.js", media_type="text/javascript")
 
-    @app.get("/rig.js", **sends("text/javascript"))
+    @app.get("/rig.js", include_in_schema=False)
     def rig() -> FileResponse:
         # A rigged head's turn at the neck, as the viewer does it.
         return FileResponse(VIEWER_DIR / "rig.js", media_type="text/javascript")
 
-    @app.get("/look.js", **sends("text/javascript"))
+    @app.get("/look.js", include_in_schema=False)
     def look() -> FileResponse:
         # The viewer's lighting and materials, so the editor's previews look as the face will on a screen.
         return FileResponse(VIEWER_DIR / "look.js", media_type="text/javascript")
 
-    @app.get("/backdrop.js", **sends("text/javascript"))
+    @app.get("/backdrop.js", include_in_schema=False)
     def backdrop() -> FileResponse:
         # The viewer's backdrops, so a face's preview shows the scene it will have on a screen.
         return FileResponse(VIEWER_DIR / "backdrop.js", media_type="text/javascript")
