@@ -17,4 +17,4 @@ permissions:
 
 jobs:
   branch-rules:
-    uses: smk762/argus-ci/.github/workflows/branch-rules.yml@41c2b0b53ceed69e4d24b586ae4e5ec2cd32af50 # v1.5.1
+    uses: smk762/argus-ci/.github/workflows/branch-rules.yml@dd40808a3533b9936005c0c75af4246aadee5c59 # v1.5.1
