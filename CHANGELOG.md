@@ -26,8 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **argus-cortex 0.23 and argus-ci v1.4.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.4.0,
+- **argus-cortex 0.23 and argus-ci v1.5.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.5.0,
   and `faces.sha256_file` is cortex's own. The suite rules' new findings are in the baseline.
+- CI runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
 - **The Audio2Face server's port is 8112** (#312), the port SUITE.md gives it. It was 8110, which SUITE.md gives to
   argus-realms. Recreate the a2f container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that
   names 8110.

@@ -332,6 +332,7 @@ def add_scene_routes(app: FastAPI, plates: PlateStore) -> None:
         images = {i.file: i for i in (manifest.plate, manifest.depth, manifest.sway_mask, manifest.light_mask) if i}
         if file not in images:
             raise HTTPException(status_code=404, detail=f"plate {name!r} has no file {file!r}")
+        # nosemgrep: request-path-to-fs - file is a key of images, the names in the plate's checked manifest
         return FileResponse(directory / file, media_type="image/png", headers={"ETag": f'"{images[file].sha256}"'})
 
 
