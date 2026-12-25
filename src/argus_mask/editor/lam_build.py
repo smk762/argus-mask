@@ -120,13 +120,24 @@ def _sha256(value: object) -> str:
 
 
 async def _uninterruptible[T](coro: Coroutine[Any, Any, T]) -> T:
-    """See *coro* through even if the caller's task is cancelled again while it runs."""
+    """See a bounded cleanup *coro* through, then propagate any cancellation that arrived while waiting."""
     task = asyncio.ensure_future(coro)
+    caller = asyncio.current_task()
+    before = caller.cancelling() if caller is not None else 0
+    cancelled: asyncio.CancelledError | None = None
     while not task.done():
         try:
             await asyncio.wait([task])
-        except asyncio.CancelledError:
-            continue
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    # Clear any extra swallowed cancellations; keep one pending when re-raising so asyncio.timeout/TaskGroup see it.
+    target = before + (1 if cancelled is not None else 0)
+    while caller is not None and caller.cancelling() > target:
+        caller.uncancel()
+    if cancelled is not None:
+        if not task.cancelled():
+            task.exception()
+        raise cancelled
     return task.result()
 
 
