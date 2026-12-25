@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A splat head no longer fails with "did not load in 60 s" when it had in fact loaded.** The renderer never clears its
+  loading flag when a head's file arrives in one piece, and the viewer waited for that flag. It hit about half of the
+  loads from a local server, and failed rest fits and speech checks.
 - `argus-mask schema` prints the write failure for the editor OpenAPI instead of a success line when that write did not succeed.
 - The editor API contract (`EDITOR_API_VERSION` 1.1) no longer requires derived provenance fields on a request, binds a consented voice to its release, and documents the origin check on `GET /voices?tts=`.
 

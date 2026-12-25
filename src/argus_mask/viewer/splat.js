@@ -159,6 +159,13 @@ const until = async (ready, what, ms = 20000) => {
 };
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
+// Whether the renderer (its Viewer, *v*) has built the whole head and sorted it. Not isLoadingOrUnloading(): in 1.4.0
+// that stays true for good when the file arrives in one section, since only a last build that is not also the first
+// clears it. runAfterNextSort is empty once the build's own sort has answered.
+export function splatBuilt(v) {
+  return Boolean(v.splatRenderReady && v.splatMesh?.finalBuild && v.runAfterNextSort.length === 0 && v.splatMesh.getSplatCount() > 0);
+}
+
 export class SplatHead {
   // host: an element with a size (the canvas fills it). url: the archive, ending .zip (the renderer insists).
   // framing: the manifest's. background: any CSS colour. skin: readSkin(url)'s result. instant: no fade-in (record).
@@ -214,10 +221,7 @@ export class SplatHead {
       // The build only advances in the renderer's frame loop, cancelled above, so draw a frame per animation frame
       // until it is done: waiting without drawing hangs whenever the load had not finished by create()'s return.
       // A minute: a phone or a software renderer builds slowly. A timeout only; no pose depends on it.
-      // Known: a second renderer created in the same page after one was disposed can still stall here, in headless
-      // Chromium, its build waiting on a sort that never answers. A page that shows a splat face more than once keeps
-      // its SplatHead (demo/player.js) rather than make another.
-      const loaded = () => !v.isLoadingOrUnloading() && v.splatRenderReady && v.splatMesh?.finalBuild && v.splatMesh.getSplatCount() > 0;
+      const loaded = () => splatBuilt(v);
       const start = performance.now();
       while (!loaded()) {
         if (performance.now() - start > 60000) throw new Error('The splat head did not load in 60 s.');
