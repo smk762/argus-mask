@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Speech carries argus-echo's `ECHO_API_TOKEN`.** After 0.4.0, argus-echo refuses all speech without a token when its
+  port is not on loopback, so a built-in voice stopped too. Set the same value as echo's, in the environment or the suite
+  file, **before updating echo**. It goes only to the TTS services in argus-mask's own settings.
+
 ### Fixed
 
 - `argus-mask schema` prints the write failure for the editor OpenAPI instead of a success line when that write did not succeed.
