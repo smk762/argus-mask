@@ -50,8 +50,20 @@ class Detector:
         h, w = rgb.shape[:2]
         return np.array([(p.x * w, p.y * h) for p in found.face_landmarks[0]])
 
+    def close(self) -> None:
+        """Left open, MediaPipe prints a traceback as Python exits, after the script's own last words."""
+        self.landmarker.close()
+
 
 async def run(url: str, face: str, take: Path, model: Path, out: Path, size: int, stride: int) -> None:
+    detect = Detector(str(model))
+    try:
+        await measure(detect, url, face, take, out, size, stride)
+    finally:
+        detect.close()
+
+
+async def measure(detect: Detector, url: str, face: str, take: Path, out: Path, size: int, stride: int) -> None:
     from PIL import Image  # noqa: PLC0415
     from playwright.async_api import async_playwright  # noqa: PLC0415
 
@@ -59,7 +71,6 @@ async def run(url: str, face: str, take: Path, model: Path, out: Path, size: int
     names = list(raw["names"])
     frames = list(raw["frames"])
     fps = int(raw.get("fps") or 30)
-    detect = Detector(str(model))
 
     gaps: list[float] = []
     async with async_playwright() as pw:

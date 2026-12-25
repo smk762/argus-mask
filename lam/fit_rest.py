@@ -137,12 +137,23 @@ class Detector:
         points = np.array([(p.x * w, p.y * h) for p in found.face_landmarks[0]])
         return {"points": points, "scores": {c.category_name: c.score for c in found.face_blendshapes[0]}}
 
+    def close(self) -> None:
+        """Left open, MediaPipe prints a traceback as Python exits, after the script's own last words."""
+        self.landmarker.close()
+
 
 async def fit(a: argparse.Namespace) -> dict:
+    detect = Detector(a.model)
+    try:
+        return await fit_with(detect, a)
+    finally:
+        detect.close()
+
+
+async def fit_with(detect: Detector, a: argparse.Namespace) -> dict:
     from PIL import Image  # noqa: PLC0415
     from playwright.async_api import async_playwright  # noqa: PLC0415
 
-    detect = Detector(a.model)
     ref = detect(np.asarray(Image.open(a.portrait).convert("RGB")))
     if ref is None:
         raise SystemExit("MediaPipe found no face in the portrait")

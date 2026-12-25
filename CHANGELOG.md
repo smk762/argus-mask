@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **MediaPipe 0.10.35** (was 0.10.21) in the LAM image, the rest fit and the speech check. It no longer brings protobuf,
+  whose 4.x has a known vulnerability (GHSA-7gcm-g887-7qv7), or jax. Heads need no new fit: the landmarks are the same.
+  **On Linux, the machine that runs the rest fit and the speech check now needs `libGLESv2`** (`apt install libgles2`).
+  The LAM image already has it.
 - **argus-ci v1.5.1.** The workflows are pinned to the released commit. They were pinned to an untagged commit from just
   before the release.
 

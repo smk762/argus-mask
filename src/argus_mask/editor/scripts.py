@@ -28,7 +28,7 @@ START_S = 15.0
 JOIN_S = 5.0
 # The MediaPipe that uv installs for a script's run. lam/Dockerfile pins the same one, so a head's rest and speech are
 # scored by the landmarks it was fitted to.
-MEDIAPIPE = "mediapipe==0.10.21"
+MEDIAPIPE = "mediapipe==0.10.35"
 # How those scripts run. MEDIAPIPE has no wheel for Python 3.13, which uv may give a checkout: so on 3.12, in an
 # environment of the run's own, and the checkout's .venv is neither used nor changed.
 MEDIAPIPE_RUN = ("run", "--isolated", "--python", "3.12", "--with", MEDIAPIPE)
