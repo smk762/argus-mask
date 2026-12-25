@@ -331,11 +331,31 @@ _SOURCE_SCHEMA: dict[str, Any] = {
         "kind": {"type": "string", "enum": list(SOURCES)},
         "confirmed": {"type": "boolean", "description": "required true, except for a personal voice"},
         "generator": {"type": "string", "description": "generated: what made it"},
-        "release_sha256": {"type": "string", "description": "consented: the signed release's sha256"},
+        "release_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "consented: the signed release's sha256",
+        },
         "speaker": {"type": "string", "description": "consented: the speaker, as the release names them"},
         "origin": {"type": "string", "description": "personal: where the clips come from"},
     },
     "required": ["kind"],
+    "allOf": [
+        {
+            "if": {"properties": {"kind": {"enum": ["generated", "own", "consented"]}}, "required": ["kind"]},
+            "then": {"required": ["confirmed"], "properties": {"confirmed": {"const": True}}},
+        },
+        {
+            "if": {"properties": {"kind": {"const": "consented"}}, "required": ["kind"]},
+            "then": {
+                "required": ["release_sha256", "speaker"],
+                "properties": {
+                    "release_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "speaker": {"type": "string", "minLength": 1},
+                },
+            },
+        },
+    ],
 }
 
 # What voice.assess() reads of each report /voice/check gave. Schema only, as above.

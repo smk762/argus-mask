@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-EDITOR_API_VERSION = "1.0"
+EDITOR_API_VERSION = "1.1"
 SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
@@ -33,6 +33,8 @@ def render_editor_api() -> str:
         document = create_editor_app(settings, editor).openapi()
     schemas = document["components"]["schemas"]
     _bind_consent(schemas["Provenance"])
+    _derived_provenance_is_output_only(schemas["Provenance"])
+    _document_voices_origin(document)
     _describe_refusals(schemas)
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
 
@@ -71,6 +73,53 @@ def _bind_consent(provenance: dict) -> None:
     provenance["then"] = {
         "properties": {"release_sha256": {"type": "string", "pattern": SHA256_PATTERN}, "subject": {"minLength": 1}},
         "required": ["release_sha256", "subject"],
+    }
+
+
+def _derived_provenance_is_output_only(provenance: dict) -> None:
+    """``cleared``, ``disclosure`` and ``demo_ready`` are computed on the way out. Listing them as required made a
+    client send values the server discards. They stay ``readOnly``; a request may omit them."""
+    derived = ("cleared", "disclosure", "demo_ready")
+    provenance["required"] = [name for name in provenance.get("required", []) if name not in derived]
+    note = " A request may omit ``cleared``, ``disclosure`` and ``demo_ready``; any supplied value is discarded."
+    description = provenance.get("description") or ""
+    if note.strip() not in description:
+        provenance["description"] = description + note
+
+
+def _document_voices_origin(document: dict) -> None:
+    """``GET /voices?tts=`` reaches a host the caller names, after the same origin check the writes have. FastAPI
+    does not list that check: name the headers it reads, and the 403 it answers with."""
+    operation = document["paths"]["/voices"]["get"]
+    parameters = operation.setdefault("parameters", [])
+    named = {item.get("name") for item in parameters}
+    headers = (
+        (
+            "Origin",
+            "A browser Origin. Another site is refused when ``tts`` names a host.",
+        ),
+        (
+            "Sec-Fetch-Site",
+            "``cross-site`` is refused when ``tts`` names a host. ``same-origin`` or ``none`` is a sign the GET is not another site.",
+        ),
+        (
+            "X-Argus-Mask",
+            "A GET that names ``tts`` and sends neither Origin nor Sec-Fetch-Site must send this header: another site cannot set it without a preflight.",
+        ),
+    )
+    for name, description in headers:
+        if name not in named:
+            parameters.append(
+                {
+                    "name": name,
+                    "in": "header",
+                    "required": False,
+                    "schema": {"type": "string"},
+                    "description": description,
+                }
+            )
+    operation.setdefault("responses", {})["403"] = {
+        "description": "Another site, or a GET that cannot show it is not another site, may not name a TTS host."
     }
 
 

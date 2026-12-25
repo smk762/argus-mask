@@ -1685,7 +1685,7 @@
       },
       "Provenance": {
         "additionalProperties": false,
-        "description": "Where a face came from. Required: a face without it is not served.\n\n- ``personal``: the user's own use, anything they may lawfully use privately. Needs only ``source``; not\n  cleared to show or share.\n- ``stock``: a published asset under its licence. ``synthetic``: generated, with no real person or\n  owned character going in.\n- ``consented``: a real person's likeness (or an owned character) under a signed release, bound by the\n  release's sha256 (never the document) and the subject as the release names them.\n- ``curated``: refused until 0.3 defines what a curated face must prove.\n\nA ``synthetic`` (or ``personal``) face may say how it was generated (``generator``). A ``consented`` face is\nserved only with a valid consent record for its release (:mod:`argus_mask.consent`), and carries the\ndisclosure label. A public look-alike check is ``lookalike`` (#176).\n\nUnknown fields are refused, so a misspelt field cannot be dropped in silence; ``licence`` is accepted for\n``license``, and the derived ``cleared``, ``disclosure`` and ``demo_ready`` a dumped record carries are\nrecomputed, never read.",
+        "description": "Where a face came from. Required: a face without it is not served.\n\n- ``personal``: the user's own use, anything they may lawfully use privately. Needs only ``source``; not\n  cleared to show or share.\n- ``stock``: a published asset under its licence. ``synthetic``: generated, with no real person or\n  owned character going in.\n- ``consented``: a real person's likeness (or an owned character) under a signed release, bound by the\n  release's sha256 (never the document) and the subject as the release names them.\n- ``curated``: refused until 0.3 defines what a curated face must prove.\n\nA ``synthetic`` (or ``personal``) face may say how it was generated (``generator``). A ``consented`` face is\nserved only with a valid consent record for its release (:mod:`argus_mask.consent`), and carries the\ndisclosure label. A public look-alike check is ``lookalike`` (#176).\n\nUnknown fields are refused, so a misspelt field cannot be dropped in silence; ``licence`` is accepted for\n``license``, and the derived ``cleared``, ``disclosure`` and ``demo_ready`` a dumped record carries are\nrecomputed, never read. A request may omit ``cleared``, ``disclosure`` and ``demo_ready``; any supplied value is discarded.",
         "if": {
           "properties": {
             "kind": {
@@ -1788,10 +1788,7 @@
         },
         "required": [
           "kind",
-          "source",
-          "cleared",
-          "disclosure",
-          "demo_ready"
+          "source"
         ],
         "then": {
           "properties": {
@@ -2374,6 +2371,62 @@
           },
           "source": {
             "additionalProperties": true,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "generated",
+                        "own",
+                        "consented"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "confirmed": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "confirmed"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "kind": {
+                      "const": "consented"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "release_sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "speaker": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "release_sha256",
+                    "speaker"
+                  ]
+                }
+              }
+            ],
             "description": "kind (generated, own, consented, personal), and what made it, the release, or where from",
             "properties": {
               "confirmed": {
@@ -2399,6 +2452,7 @@
               },
               "release_sha256": {
                 "description": "consented: the signed release's sha256",
+                "pattern": "^[0-9a-f]{64}$",
                 "type": "string"
               },
               "speaker": {
@@ -2536,7 +2590,7 @@
   },
   "info": {
     "title": "Argus Mask face editor",
-    "version": "1.0"
+    "version": "1.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6183,6 +6237,33 @@
               "title": "Tts",
               "type": "string"
             }
+          },
+          {
+            "description": "A browser Origin. Another site is refused when ``tts`` names a host.",
+            "in": "header",
+            "name": "Origin",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "``cross-site`` is refused when ``tts`` names a host. ``same-origin`` or ``none`` is a sign the GET is not another site.",
+            "in": "header",
+            "name": "Sec-Fetch-Site",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A GET that names ``tts`` and sends neither Origin nor Sec-Fetch-Site must send this header: another site cannot set it without a preflight.",
+            "in": "header",
+            "name": "X-Argus-Mask",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6197,6 +6278,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Another site, or a GET that cannot show it is not another site, may not name a TTS host."
           },
           "422": {
             "content": {

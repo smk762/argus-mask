@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **argus-ci v1.5.1.** The workflows are pinned to the released commit. They were pinned to an untagged commit from just
   before the release.
 
+### Fixed
+
+- `argus-mask schema` prints the write failure for the editor OpenAPI instead of a success line when that write did not succeed.
+- The editor API contract (`EDITOR_API_VERSION` 1.1) no longer requires derived provenance fields on a request, binds a consented voice to its release, and documents the origin check on `GET /voices?tts=`.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
