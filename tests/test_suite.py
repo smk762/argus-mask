@@ -261,6 +261,9 @@ def test_compose_mounts_the_suite_directory_where_cortex_reads_it() -> None:
     assert [str(g) for g in mask["group_add"]] == [str(settings.SUITE_GID)]
     legacy = {"ARGUS_GPU_COORDINATOR", "ARGUS_GPU_BROKER_FALLBACK", "ARGUS_GPU_TENANT_MANIFEST"}
     assert not legacy & _compose_names(mask["environment"])
+    from argus_mask.declared import SETTINGS
+
+    assert not legacy & {name for s in SETTINGS for name in (s.name, *s.aliases)}  # what .env.example lists
     assert not legacy & _env_file_names((REPO / ".env.example").read_text())
 
 

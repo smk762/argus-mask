@@ -22,7 +22,7 @@ jobs:
       test-workers: 4
       ruff-version: "0.15.16"
       test-extras: "dev,server,cli"
-      post-test: "uv run --no-sync argus-mask schema --check"
+      post-test: "uv run --no-sync argus-mask schema --check && uv run --no-sync python -m argus_cortex.settings --env-example argus_mask.declared:SETTINGS --check"
 
   lam:
     # lam/'s checked pipeline (#136): the preflight, our FLAME core against a synthetic FLAME, overrides.verify().

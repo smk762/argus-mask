@@ -1,11 +1,13 @@
-"""Settings, read from ``ARGUS_MASK_*``."""
+"""Settings, read from the variables ``argus_mask.declared`` lists."""
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from argus_cortex.settings import Setting
+
+from argus_mask import declared
 from argus_mask.drivers import DRIVERS
 
 DEFAULT_PORT = 8109
@@ -18,18 +20,19 @@ class ConfigError(ValueError):
     """A setting that cannot be used."""
 
 
-def _env(name: str, default: str = "") -> str:
-    return os.environ.get(f"ARGUS_MASK_{name}", default).strip()
+def _env(setting: Setting) -> str:
+    """The setting's value, its declared default when unset or blank, or "" when it has none."""
+    return setting.get() or ""
 
 
-def _peer(peer: str, name: str | None, default: str | None = None) -> str:
-    """Another service's base URL: ``ARGUS_MASK_<name>``, then the suite-wide ``ARGUS_<PEER>_URL``, then *default*
-    (cortex's ``peers``, which also reads the suite file). Empty when nothing names it, or ``off`` turns it off.
+def _peer(peer: str, own: Setting | None, default: str | None = None) -> str:
+    """Another service's base URL: *own*, then the suite-wide ``ARGUS_<PEER>_URL``, then *default* (cortex's
+    ``peers``, which also reads the suite file). Empty when nothing names it, or ``off`` turns it off.
     A value that is not an http(s) URL is a :class:`ConfigError` naming the variable, never read as unset."""
     from argus_cortex.peers import PeerRefused, peer_url  # noqa: PLC0415
 
     try:
-        return peer_url(peer, *([f"ARGUS_MASK_{name}"] if name else []), default=default) or ""
+        return peer_url(peer, *([own.name] if own else []), default=default) or ""
     except PeerRefused as exc:
         raise ConfigError(str(exc)) from None
 
@@ -46,11 +49,9 @@ def _tts_url() -> str:
     """The TTS stream endpoint. ``ARGUS_MASK_TTS_URL`` is used as written (a stream endpoint with its path, or
     ``wyoming://host:port``, so it is not a peer's base URL); ``off`` or ``none`` means no TTS. Unset, the suite's
     XTTS engine (``ARGUS_XTTS_URL``, a base URL) is used at its ``/synthesise/stream``."""
-    from argus_cortex import settings  # noqa: PLC0415
-
     # Not peer_url: this is a stream endpoint with its path, or wyoming://, which peer_url would refuse. The suite-wide
     # fallback is below, through _peer(TTS_PEER).
-    own = settings.get("ARGUS_MASK_TTS_URL") or ""  # nosemgrep: peer-url-fallback (not a base URL)
+    own = _env(declared.TTS_URL)
     if own:
         return "" if own.lower() in ("off", "none") else own
     base = _peer(TTS_PEER, None)
@@ -63,7 +64,7 @@ def _tts_services() -> tuple[str, ...]:
     when ``ARGUS_GROK_URL`` does. Each is a stream endpoint or ``wyoming://host:port``; anything else is a
     :class:`ConfigError`, never skipped."""
     services = []
-    for url in (u.strip() for u in _env("TTS_SERVICES").split(",")):
+    for url in (u.strip() for u in _env(declared.TTS_SERVICES).split(",")):
         if not url:
             continue
         if not url.startswith(("http://", "https://", "wyoming://")):
@@ -114,34 +115,34 @@ class Settings:
         try:
             from argus_cortex.server import env_flag  # noqa: PLC0415 - needs the [server] extra's starlette
 
-            read_only = env_flag("ARGUS_MASK_READ_ONLY")
+            read_only = env_flag(declared.READ_ONLY)
         except ImportError:
-            read_only = _env("READ_ONLY").lower() in ("1", "true", "yes", "on")
+            read_only = _env(declared.READ_ONLY).lower() in ("1", "true", "yes", "on")
         except ValueError as exc:  # set, but not a flag value: cortex refuses it rather than leaving writes open
             raise ConfigError(f"ARGUS_MASK_READ_ONLY must be 1 or 0: {exc}") from exc
-        raw_fps = _env("FPS", str(DEFAULT_FPS))
+        raw_fps = _env(declared.FPS)
         try:
             fps = int(raw_fps)
         except ValueError as exc:
             raise ConfigError(f"ARGUS_MASK_FPS {raw_fps!r} is not a number") from exc
         return cls(
-            assets_dir=Path(_env("ASSETS_DIR", "assets")),
-            driver=_env("DRIVER", "energy").lower() or "energy",
-            a2f_url=_env("A2F_URL"),
-            a2f_token=_env("A2F_TOKEN"),
+            assets_dir=Path(_env(declared.ASSETS_DIR)),
+            driver=_env(declared.DRIVER).lower(),
+            a2f_url=_env(declared.A2F_URL),
+            a2f_token=_env(declared.A2F_TOKEN),
             tts_url=_tts_url(),
-            tts_voice=_env("TTS_VOICE"),
+            tts_voice=_env(declared.TTS_VOICE),
             tts_services=_tts_services(),
             fps=fps,
-            cors_origins=tuple(o.strip().rstrip("/") for o in _env("CORS_ORIGINS").split(",") if o.strip()),
-            trusted_hosts=tuple(h.strip().lower() for h in _env("TRUSTED_HOSTS").split(",") if h.strip()),
+            cors_origins=tuple(o.strip().rstrip("/") for o in _env(declared.CORS_ORIGINS).split(",") if o.strip()),
+            trusted_hosts=tuple(h.strip().lower() for h in _env(declared.TRUSTED_HOSTS).split(",") if h.strip()),
             read_only=read_only,
-            voices_dir=Path(_env("VOICES_DIR") or "voices"),
+            voices_dir=Path(_env(declared.VOICES_DIR)),
         )
 
 
 def _cache_size() -> int:
-    raw = _env("BUILD_CACHE", "40")
+    raw = _env(declared.BUILD_CACHE)
     try:
         size = int(raw)
     except ValueError as exc:
@@ -151,14 +152,14 @@ def _cache_size() -> int:
     return size
 
 
-def _number(name: str, default: str, low: float, high: float) -> float:
-    raw = _env(name, default)
+def _number(setting: Setting, low: float, high: float) -> float:
+    raw = _env(setting)
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ConfigError(f"ARGUS_MASK_{name} {raw!r} is not a number") from exc
+        raise ConfigError(f"{setting.name} {raw!r} is not a number") from exc
     if not low <= value <= high:
-        raise ConfigError(f"ARGUS_MASK_{name} {value:g}: must be between {low:g} and {high:g}")
+        raise ConfigError(f"{setting.name} {value:g}: must be between {low:g} and {high:g}")
     return value
 
 
@@ -186,7 +187,7 @@ class LamSettings:
 
     @classmethod
     def from_env(cls) -> LamSettings:
-        script, lam_dir, flame = _env("LAM_SCRIPT"), _env("LAM_DIR"), _env("FLAME_OPEN")
+        script, lam_dir, flame = _env(declared.LAM_SCRIPT), _env(declared.LAM_DIR), _env(declared.FLAME_OPEN)
         if script:
             found: Path | None = Path(script).expanduser()
         else:
@@ -195,12 +196,12 @@ class LamSettings:
             script=found,
             lam_dir=Path(lam_dir).expanduser() if lam_dir else None,
             flame_open=Path(flame).expanduser() if flame else None,
-            image=_env("LAM_IMAGE") or "argus-mask-lam",
-            blender=_env("LAM_BLENDER") or _env("BLENDER", "blender") or "blender",
-            min_free_gb=_number("LAM_MIN_FREE_GB", "12", 1, 1024),
-            stop_free_gb=_number("LAM_STOP_FREE_GB", "2", 0, 1024),
-            timeout_s=_number("LAM_TIMEOUT_S", "1800", 60, 86400),
-            cache=int(_number("LAM_CACHE", "20", 0, 1000)),
+            image=_env(declared.LAM_IMAGE),
+            blender=_env(declared.LAM_BLENDER) or _env(declared.BLENDER),
+            min_free_gb=_number(declared.LAM_MIN_FREE_GB, 1, 1024),
+            stop_free_gb=_number(declared.LAM_STOP_FREE_GB, 0, 1024),
+            timeout_s=_number(declared.LAM_TIMEOUT_S, 60, 86400),
+            cache=int(_number(declared.LAM_CACHE, 0, 1000)),
         )
 
 
@@ -222,7 +223,7 @@ class LikenessSettings:
 
     @classmethod
     def from_env(cls) -> LikenessSettings:
-        script, dinov2 = _env("LIKENESS_SCRIPT"), _env("DINOV2")
+        script, dinov2 = _env(declared.LIKENESS_SCRIPT), _env(declared.DINOV2)
         if script:
             found: Path | None = Path(script).expanduser()
         else:
@@ -233,9 +234,9 @@ class LikenessSettings:
             weights = DINOV2_IN_CACHE if (DINOV2_IN_CACHE / "model.safetensors").is_file() else None
         return cls(
             script=found,
-            image=_env("LIKENESS_IMAGE") or _env("LAM_IMAGE") or "argus-mask-lam",
+            image=_env(declared.LIKENESS_IMAGE) or _env(declared.LAM_IMAGE),
             dinov2=weights,
-            timeout_s=_number("LIKENESS_TIMEOUT_S", "300", 30, 3600),
+            timeout_s=_number(declared.LIKENESS_TIMEOUT_S, 30, 3600),
         )
 
 
@@ -257,12 +258,12 @@ class SourceSettings:
     @classmethod
     def from_env(cls) -> SourceSettings:
         return cls(
-            darkroom_url=_peer("darkroom", "DARKROOM_URL", DEFAULT_DARKROOM_URL),
-            policy=_env("DARKROOM_POLICY") or "default",
-            width=int(_number("PORTRAIT_WIDTH", "1024", 256, 2048)),
-            height=int(_number("PORTRAIT_HEIGHT", "1280", 256, 2048)),
-            timeout_s=_number("DARKROOM_TIMEOUT_S", "900", 30, 7200),
-            restyle_denoise=_number("RESTYLE_DENOISE", "0.7", 0.05, 1.0),
+            darkroom_url=_peer("darkroom", declared.DARKROOM_URL, DEFAULT_DARKROOM_URL),
+            policy=_env(declared.DARKROOM_POLICY),
+            width=int(_number(declared.PORTRAIT_WIDTH, 256, 2048)),
+            height=int(_number(declared.PORTRAIT_HEIGHT, 256, 2048)),
+            timeout_s=_number(declared.DARKROOM_TIMEOUT_S, 30, 7200),
+            restyle_denoise=_number(declared.RESTYLE_DENOISE, 0.05, 1.0),
         )
 
 
@@ -283,20 +284,20 @@ class PortraitSettings:
 
     @classmethod
     def from_env(cls) -> PortraitSettings:
-        model = _env("LANDMARKER")
+        model = _env(declared.LANDMARKER)
         if model:
             landmarker: Path | None = Path(model).expanduser()
         else:
             landmarker = LANDMARKER_IN_CACHE if LANDMARKER_IN_CACHE.is_file() else None
         return cls(
-            curator_url=_peer("curator", "CURATOR_URL"),
-            ocr_url=_peer("ocr", "OCR_URL"),
+            curator_url=_peer("curator", declared.CURATOR_URL),
+            ocr_url=_peer("ocr", declared.OCR_URL),
             landmarker=landmarker,
-            min_side_px=int(_number("PORTRAIT_MIN_SIDE_PX", "512", 64, 4096)),
-            min_face_frac=_number("PORTRAIT_MIN_FACE_FRAC", "0.15", 0.01, 1.0),
-            photo_laplacian=_number("PORTRAIT_PHOTO_LAPLACIAN", "80", 1.0, 10_000.0),
-            ocr_min_score=_number("OCR_MIN_SCORE", "0.5", 0.0, 1.0),
-            timeout_s=_number("PORTRAIT_TIMEOUT_S", "120", 10, 3600),
+            min_side_px=int(_number(declared.PORTRAIT_MIN_SIDE_PX, 64, 4096)),
+            min_face_frac=_number(declared.PORTRAIT_MIN_FACE_FRAC, 0.01, 1.0),
+            photo_laplacian=_number(declared.PORTRAIT_PHOTO_LAPLACIAN, 1.0, 10_000.0),
+            ocr_min_score=_number(declared.OCR_MIN_SCORE, 0.0, 1.0),
+            timeout_s=_number(declared.PORTRAIT_TIMEOUT_S, 10, 3600),
         )
 
 
@@ -317,17 +318,17 @@ class TurnsSettings:
 
     @classmethod
     def from_env(cls) -> TurnsSettings:
-        script = _env("TURNS_SCRIPT")
+        script = _env(declared.TURNS_SCRIPT)
         if script:
             found: Path | None = Path(script).expanduser()
         else:
             found = TURNS_SCRIPT_IN_CHECKOUT if TURNS_SCRIPT_IN_CHECKOUT.is_file() else None
         return cls(
             script=found,
-            size=int(_number("TURNS_SIZE", "512", 128, 2048)),
-            threshold=_number("TURNS_GAP", "0.18", 0.01, 1.0),
-            timeout_s=_number("TURNS_TIMEOUT_S", "600", 30, 3600),
-            uv=_env("UV") or "uv",
+            size=int(_number(declared.TURNS_SIZE, 128, 2048)),
+            threshold=_number(declared.TURNS_GAP, 0.01, 1.0),
+            timeout_s=_number(declared.TURNS_TIMEOUT_S, 30, 3600),
+            uv=_env(declared.UV),
         )
 
 
@@ -342,9 +343,9 @@ class AgeSettings:
     @classmethod
     def from_env(cls) -> AgeSettings:
         return cls(
-            curator_url=_peer("curator", "CURATOR_URL"),
-            older_years=_number("AGE_OLDER_YEARS", "7", 1.0, 30.0),
-            timeout_s=_number("AGE_TIMEOUT_S", "120", 10, 3600),
+            curator_url=_peer("curator", declared.CURATOR_URL),
+            older_years=_number(declared.AGE_OLDER_YEARS, 1.0, 30.0),
+            timeout_s=_number(declared.AGE_TIMEOUT_S, 10, 3600),
         )
 
 
@@ -363,7 +364,7 @@ class SpeechSettings:
 
     @classmethod
     def from_env(cls) -> SpeechSettings:
-        script, take, model = _env("SPEECH_SCRIPT"), _env("SPEECH_TAKE"), _env("LANDMARKER")
+        script, take, model = _env(declared.SPEECH_SCRIPT), _env(declared.SPEECH_TAKE), _env(declared.LANDMARKER)
         if script:
             found: Path | None = Path(script).expanduser()
         else:
@@ -380,11 +381,11 @@ class SpeechSettings:
             script=found,
             take=take_path,
             landmarker=landmarker,
-            reference=_env("SPEECH_REFERENCE") or "splat-01",
-            size=int(_number("SPEECH_SIZE", "512", 128, 2048)),
-            stride=int(_number("SPEECH_STRIDE", "2", 1, 30)),
-            timeout_s=_number("SPEECH_TIMEOUT_S", "900", 60, 7200),
-            uv=_env("UV") or "uv",
+            reference=_env(declared.SPEECH_REFERENCE),
+            size=int(_number(declared.SPEECH_SIZE, 128, 2048)),
+            stride=int(_number(declared.SPEECH_STRIDE, 1, 30)),
+            timeout_s=_number(declared.SPEECH_TIMEOUT_S, 60, 7200),
+            uv=_env(declared.UV),
         )
 
 
@@ -401,7 +402,7 @@ class RestSettings:
 
     @classmethod
     def from_env(cls) -> RestSettings:
-        script, model = _env("REST_SCRIPT"), _env("LANDMARKER")
+        script, model = _env(declared.REST_SCRIPT), _env(declared.LANDMARKER)
         if script:
             found: Path | None = Path(script).expanduser()
         else:
@@ -413,9 +414,9 @@ class RestSettings:
         return cls(
             script=found,
             landmarker=landmarker,
-            timeout_s=_number("REST_TIMEOUT_S", "600", 60, 7200),
-            generations=int(_number("REST_GENERATIONS", "20", 1, 200)),
-            uv=_env("UV") or "uv",
+            timeout_s=_number(declared.REST_TIMEOUT_S, 60, 7200),
+            generations=int(_number(declared.REST_GENERATIONS, 1, 200)),
+            uv=_env(declared.UV),
         )
 
 
@@ -462,9 +463,9 @@ class EditorSettings:
 
     @classmethod
     def from_env(cls) -> EditorSettings:
-        user = _env("BLENDER_USER") or os.environ.get("BLENDER_USER_RESOURCES", "").strip()
-        data = _env("MPFB_DATA")
-        raw_timeout = _env("BUILD_TIMEOUT_S", "300")
+        user = _env(declared.BLENDER_USER) or _env(declared.BLENDER_USER_RESOURCES)
+        data = _env(declared.MPFB_DATA)
+        raw_timeout = _env(declared.BUILD_TIMEOUT_S)
         try:
             timeout = float(raw_timeout)
         except ValueError as exc:
@@ -472,13 +473,13 @@ class EditorSettings:
         if not 10 <= timeout <= 3600:
             raise ConfigError(f"ARGUS_MASK_BUILD_TIMEOUT_S {timeout}: must be between 10 and 3600")
         return cls(
-            blender=_env("BLENDER", "blender") or "blender",
+            blender=_env(declared.BLENDER),
             blender_user=Path(user) if user else None,
             mpfb_data=Path(data) if data else None,
             build_timeout_s=timeout,
             build_cache=_cache_size(),
-            server_url=(_env("SERVER_URL") or f"http://127.0.0.1:{DEFAULT_PORT}").rstrip("/"),
-            viewer_url=_env("VIEWER_URL").rstrip("/"),
-            recordings_dir=Path(_env("RECORDINGS_DIR") or "recordings"),
-            voices_dir=Path(_env("VOICES_DIR") or "voices"),
+            server_url=_env(declared.SERVER_URL).rstrip("/"),
+            viewer_url=_env(declared.VIEWER_URL).rstrip("/"),
+            recordings_dir=Path(_env(declared.RECORDINGS_DIR)),
+            voices_dir=Path(_env(declared.VOICES_DIR)),
         )

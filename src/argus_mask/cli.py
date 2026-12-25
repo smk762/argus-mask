@@ -799,12 +799,13 @@ DARKROOM = Option(
 
 def _darkroom_url(given: str) -> str:
     """--darkroom, else mask's variable, then the suite's (cortex's peers), then the local default."""
+    from argus_mask import declared
     from argus_mask.config import DEFAULT_DARKROOM_URL, _peer
 
     if given.strip():
         return given.strip()
     try:
-        return _peer("darkroom", "DARKROOM_URL", DEFAULT_DARKROOM_URL)
+        return _peer("darkroom", declared.DARKROOM_URL, DEFAULT_DARKROOM_URL)
     except ConfigError as exc:
         raise _fail(str(exc)) from exc
 

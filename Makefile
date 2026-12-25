@@ -1,6 +1,6 @@
 UV ?= uv
 
-.PHONY: help install lint format test check build clean head schema demo docs
+.PHONY: help install lint format test check build clean head schema env-example demo docs
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ docs:  ## Regenerate docs/cli.md from the Typer CLI (CI fails if it drifts)
 
 schema:  ## Regenerate the committed wire schema and the editor's API
 	$(UV) run --no-sync argus-mask schema
+
+env-example:  ## Regenerate .env.example from argus_mask.declared (CI fails if it drifts)
+	$(UV) run --no-sync python -m argus_cortex.settings --env-example argus_mask.declared:SETTINGS
 
 build:  ## Build sdist + wheel
 	$(UV) build
