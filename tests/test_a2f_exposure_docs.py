@@ -21,15 +21,19 @@ _CLAIM = re.compile(r"authenticat|access control|\bsecur|protect|only trusted|un
 _NEGATION = re.compile(r"\b(?:not|no|never|nor|without|cannot|isn't|doesn't|aren't|don't)\b", re.I)
 
 
+# Where one claim ends and another begins: punctuation and the words that join or turn a sentence.
+_CLAUSES = re.compile(r"[,;:]|\b(?:and|but|yet|while|though|although|whereas)\b", re.I)
+
+
 def _oversells(sentence: str) -> bool:
     """Whether *sentence* calls the a2f Origin check authentication, access control or protection. Each clause is
     judged on its own, so "it is not authentication; it protects the GPU" is still caught."""
     if not (_ABOUT_ORIGIN.search(sentence) and _ABOUT_A2F.search(sentence)):
         return False
-    for clause in re.split(r"[,;:]|\band\b|\bbut\b", sentence):
-        claim = _CLAIM.search(clause)
-        if claim and not _NEGATION.search(clause[: claim.start()]):
-            return True
+    for clause in _CLAUSES.split(sentence):
+        for claim in _CLAIM.finditer(clause):
+            if not _NEGATION.search(clause[: claim.start()]):
+                return True
     return False
 
 
@@ -40,6 +44,9 @@ def _oversells(sentence: str) -> bool:
         "The Origin check on /drive protects the GPU from other hosts.",
         "Checking the Origin header secures the a2f port.",
         "The Origin check is not a firewall; it protects the GPU all the same.",
+        "The Origin check on the a2f port is not authentication or access control, though it protects the GPU.",
+        "The Origin check on the a2f port is not access control, yet it protects the GPU.",
+        "The Origin check on /drive is not authentication But it Protects the GPU.",
     ],
 )
 def test_a_sentence_that_oversells_the_origin_check_is_caught(sentence: str) -> None:
@@ -63,11 +70,24 @@ def test_the_a2f_readme_does_not_pass_the_origin_check_off_as_access_control() -
     readme = (ROOT / "a2f" / "README.md").read_text(encoding="utf-8")
     assert "There is no authentication on `/health`" in readme and "while the server has none set it refuses" in readme
     assert "guards against browser hijacking only" in readme and "any other client simply sends no `Origin`" in readme
-    assert "`-p 8110:8110` puts the GPU on every network the host is on" in readme
+    assert "`-p 8112:8112` puts the GPU on every network the host is on" in readme
     # No sentence about the Origin check calls it authentication, access control or protection, anywhere in the docs.
     for doc in (ROOT / "a2f" / "README.md", ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md"))):
         for sentence in re.split(r"(?<=[.!?])\s+|\n\s*\n", doc.read_text(encoding="utf-8")):
             assert not _oversells(sentence), f"{doc.relative_to(ROOT)}: {sentence.strip()}"
+
+
+def test_the_docs_say_how_to_reach_a2f_from_another_machine_without_a_token_in_the_clear() -> None:
+    """The server has no TLS, and the driver refuses to send the token in the clear off this machine: the docs name
+    TLS in front as the way, and the switch by the name the driver reads."""
+    driver = (ROOT / "src" / "argus_mask" / "drivers" / "a2f.py").read_text(encoding="utf-8")
+    switch = "ARGUS_MASK_A2F_INSECURE_TOKEN"
+    assert f'os.environ.get("{switch}") == "1"' in driver
+    readme = (ROOT / "a2f" / "README.md").read_text(encoding="utf-8")
+    remote = readme.split("### From another machine", 1)[1].split("\n## ", 1)[0]
+    assert "it has no TLS of its own" in remote and "reverse proxy" in remote and "https://" in remote
+    assert f"`{switch}=1`" in remote and f"Do not set `{switch}` for a plain LAN or the internet" in remote
+    assert f"| `{switch}` |" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_the_origin_check_refuses_a_browser_and_nothing_else(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -93,7 +113,7 @@ def test_the_lease_adr_names_the_topologies_where_the_broker_reaches_a2f() -> No
     assert "**Broker on the a2f host**" in adr and "**Broker on another host**" in adr
     assert "`A2F_PUBLISH`" in adr and "never `0.0.0.0`" in adr
     compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    assert '"${A2F_PUBLISH:-127.0.0.1:8110}:8110"' in compose  # the knob the ADR names is the one compose has
+    assert '"${A2F_PUBLISH:-127.0.0.1:8112}:8112"' in compose  # the knob the ADR names is the one compose has
 
 
 def test_with_a2f_token_set_the_drive_socket_needs_it(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,7 +7,7 @@ on research-only data). `install()` replaces the tracker's constructor and `prep
 - the crop is VGGHeads' head box, expanded and resized exactly as LAM does it (MIT code; CC BY-NC weights);
 - the matte is BiRefNet-portrait (MIT), composited on white as LAM's was;
 - the landmarks are MediaPipe Face Mesh's (Apache-2.0), the 68 of `landmarks/ibug68.py`, which
-  `landmarks/embedding.json` places on FLAME. MediaPipe runs in its own environment (it needs numpy 2).
+  `landmarks/embedding.json` places on FLAME. MediaPipe runs in its own environment (it needs a newer numpy).
 
 What it writes is what LAM's fit reads: `images/`, `mask/`, `alpha_maps/` and `landmark2d/landmarks.npz` under
 `<output>/preprocess/<name>/`. The fit (`optimize`) and the export are LAM's, unchanged.
@@ -32,6 +32,7 @@ MEDIAPIPE_PYTHON = os.environ.get("ARGUS_MEDIAPIPE_PYTHON", "/opt/mediapipe/bin/
 CROP = 1024  # LAM's crop, square
 BBOX_SCALE = 1.65  # LAM's expansion of VGGHeads' head box
 FAILED_TO_DETECT = 1  # LAM's error code
+DETECT_TIMEOUT_S = 120  # detect.py on one picture takes seconds: past this it is stuck, not slow
 
 
 class Matte:
@@ -62,17 +63,24 @@ def landmarks(image_path: str) -> np.ndarray | None:
     """MediaPipe's 478 points on one image, normalised to [0, 1]; None if it found no face."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "points.npz"
-        subprocess.run(
-            [
-                MEDIAPIPE_PYTHON,
-                str(HERE / "landmarks" / "detect.py"),
-                str(MODELS / "face_landmarker.task"),
-                str(out),
-                image_path,
-            ],
-            check=True,
-            capture_output=True,
-        )
+        try:
+            subprocess.run(
+                [
+                    MEDIAPIPE_PYTHON,
+                    str(HERE / "landmarks" / "detect.py"),
+                    str(MODELS / "face_landmarker.task"),
+                    str(out),
+                    image_path,
+                ],
+                check=True,
+                capture_output=True,
+                timeout=DETECT_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"MediaPipe's detector gave no answer for {image_path} in {DETECT_TIMEOUT_S:g} s and was stopped: "
+                f"check {MEDIAPIPE_PYTHON} runs and the machine is not out of memory, then build the head again"
+            ) from None
         points = np.load(out)["points"][0]
     return None if np.isnan(points[0, 0]) else points
 

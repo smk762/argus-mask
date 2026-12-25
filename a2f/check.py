@@ -1,6 +1,6 @@
 """Check a running Audio2Face server against the /drive protocol, with real audio.
 
-    A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8110 speech-16k-mono.wav
+    A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8112 speech-16k-mono.wav
 
 Needs ``websockets`` (argus-mask's ``[a2f]`` extra has it) and a 16 kHz mono 16-bit WAV of
 speech. It is a live check, not a unit test: it needs the GPU and the model, so it is run by
@@ -26,6 +26,8 @@ import wave
 import websockets
 
 RATE = 16000
+MAX_REPLY_BYTES = 1 << 20  # /health is a small JSON object; more than this is not that reply
+DEADLINE_S = 5.0  # timeout= on open is per socket operation; this bounds the whole GET
 
 
 def load(path: str) -> bytes:
@@ -39,8 +41,12 @@ def load(path: str) -> bytes:
 
 def get(url: str) -> tuple[int, dict]:
     """The status and JSON body; status 0 when the server can't be reached, ``{}`` for a body that isn't an object."""
-    if urllib.parse.urlsplit(url).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
-        return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8110"}
+    try:
+        scheme = urllib.parse.urlsplit(url).scheme
+    except ValueError as exc:  # an unclosed IPv6 bracket, say
+        return 0, {"error": f"{url!r} is not a URL ({exc}): give the server's address, e.g. http://localhost:8112"}
+    if scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
+        return 0, {"error": f"{url!r} is not http(s): give the server's address, e.g. http://localhost:8112"}
     opener = urllib.request.OpenerDirector()  # http(s) only, so a redirect cannot switch scheme; no proxy
     for handler in (
         urllib.request.UnknownHandler,
@@ -52,8 +58,14 @@ def get(url: str) -> tuple[int, dict]:
     ):
         opener.add_handler(handler())
     try:
-        with opener.open(url, timeout=5) as reply:
-            status, raw = reply.status, reply.read()
+        deadline = time.monotonic() + DEADLINE_S
+        with opener.open(url, timeout=DEADLINE_S) as reply:
+            status, raw = reply.status, _read_reply(reply, deadline, url)
+            if isinstance(raw, dict):
+                return 0, raw
+            length = reply.headers.get("Content-Length")
+            if length is not None and length.isdigit() and len(raw) < int(length):
+                raise http.client.IncompleteRead(raw, int(length) - len(raw))
     except urllib.error.HTTPError as exc:
         return exc.code, {}
     except OSError as exc:  # URLError, refused, timed out
@@ -68,6 +80,22 @@ def get(url: str) -> tuple[int, dict]:
     except ValueError:
         return status, {}
     return status, body if isinstance(body, dict) else {}
+
+
+def _read_reply(reply: object, deadline: float, url: str) -> bytes | dict:
+    """The body, or an error dict when it is over the size cap or the deadline."""
+    chunks: list[bytes] = []
+    held = 0
+    while True:
+        if time.monotonic() > deadline:
+            return {"error": f"{url} did not finish answering in {DEADLINE_S:g} s"}
+        chunk = reply.read(min(65536, MAX_REPLY_BYTES + 1 - held))  # type: ignore[attr-defined]
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        held += len(chunk)
+        if held > MAX_REPLY_BYTES:
+            return {"error": f"{url} answered with more than {MAX_REPLY_BYTES} bytes"}
 
 
 def connect(ws_url: str, **options):  # noqa: ANN003, ANN201
@@ -184,11 +212,12 @@ async def main(base: str, wav: str) -> int:
     except websockets.InvalidStatus as exc:
         check(exc.response.status_code == 403, "a browser's socket (Origin header) is refused with 403")
 
-    sixty = await stream(ws_url, pcm, fps=60)
-    want = -(-len(pcm) // 4 * 60 // RATE)
-    check(len(sixty.get("frames", [])) == want, f"60 fps: {len(sixty.get('frames', []))} frames (expected {want})")
+    warmed = get(base.rstrip("/") + "/health")[1].get("fps", 30)
+    other = 60 if warmed != 60 else 30
+    refused = await stream(ws_url, pcm[:6400], fps=other)
+    check("fps" in str(refused.get("error", "")), f"fps {other} is refused: {refused.get('error')}")
     back = await stream(ws_url, pcm)
-    check(back.get("frames") == frames, "back at 30 fps the frames are the same again")
+    check(back.get("frames") == frames, "a refused rate leaves the warmed frames unchanged")
 
     live = await stream(ws_url, pcm, realtime=True)
     lag = sorted(live["lag"])

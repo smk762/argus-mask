@@ -243,6 +243,18 @@ def test_an_npy_whose_header_disagrees_with_its_size_is_refused_before_allocatin
         preflight._load_embedding(path)
 
 
+def test_an_npy_with_trailing_bytes_is_refused(lam, tmp_path) -> None:
+    """Stricter than np.load, which ignores bytes after the header's count: trailing data is not the embedding."""
+    import preflight  # noqa: PLC0415
+
+    path = tmp_path / "embedding.npy"
+    np.save(path, np.arange(4, dtype=np.float64))
+    path.write_bytes(path.read_bytes() + b"extra")
+    with pytest.raises(ValueError, match="its header says"):
+        preflight._load_embedding(path)
+    assert "Trailing bytes" in (preflight._load_embedding.__doc__ or "")
+
+
 def test_an_unknown_npy_version_is_refused(lam, tmp_path) -> None:
     import preflight  # noqa: PLC0415
 
@@ -672,6 +684,13 @@ def test_a_rest_fit_is_scored_after_aligning_the_face_and_reads_the_lids_and_lip
     result = fit_rest.misfit(ref, hooded)
     assert result["aperture"] == pytest.approx(0.25)
     assert result["total"] > 0.25 * fit_rest.RATIO_WEIGHT
+    # Lips thinned: the lip ratio reads it, as the lids' aperture does.
+    thin = {"points": points.copy(), "scores": dict(scores)}
+    thin["points"][13, 1] -= 3
+    thin["points"][14, 1] += 3
+    lips = fit_rest.misfit(ref, thin)
+    assert lips["lip_ratio"] > 0
+    assert lips["total"] > 0
 
 
 def test_a_reference_with_its_eyes_shut_still_ranks_the_candidates(lam) -> None:
@@ -684,11 +703,14 @@ def test_a_reference_with_its_eyes_shut_still_ranks_the_candidates(lam) -> None:
     shut = points.copy()
     shut[[159, 386], 1] = shut[[145, 374], 1]
     ref = {"points": shut, "scores": scores}
+    nearly = shut.copy()  # not the reference itself, which would score 0 whatever the ratio did
+    nearly[[159, 386], 1] += 0.1 * (points - shut)[[159, 386], 1]
     with np.errstate(divide="raise", invalid="raise"):
-        closing = fit_rest.misfit(ref, {"points": shut + (0, 0.0), "scores": dict(scores)})
+        closing = fit_rest.misfit(ref, {"points": nearly, "scores": dict(scores)})
         open_ = fit_rest.misfit(ref, {"points": points, "scores": dict(scores)})
     assert np.isfinite(closing["total"]) and np.isfinite(open_["total"])
-    assert closing["total"] < open_["total"]
+    assert 0 < closing["aperture"] < open_["aperture"]
+    assert 0 < closing["total"] < open_["total"]
 
 
 def test_a_picture_placed_where_it_is_comes_back_to_its_last_row_and_column(lam) -> None:
@@ -1105,9 +1127,170 @@ def test_refine_records_the_steps_it_runs(lam) -> None:
     assert text.count("stage_steps(") == 3  # the one rule: defined, run and recorded
 
 
+def test_refine_puts_the_background_on_the_attributes_device(lam) -> None:
+    """A hard-coded cuda:0 background fails when the Gaussians live on another device."""
+    text = (LAM / "refine_gaussians.py").read_text(encoding="utf-8")
+    assert "bg=torch.tensor(bg, dtype=torch.float32, device=means3D.device)" in text
+    assert 'bg=torch.tensor(bg, dtype=torch.float32, device="cuda")' not in text
+
+
 def test_refine_keeps_the_parameters_a_loss_is_of(lam) -> None:
     """The snapshot is taken before the optimiser moves them (the refine itself needs a GPU)."""
     text = (LAM / "refine_gaussians.py").read_text(encoding="utf-8")
     loop = text[text.index("for step in range(steps)") :]
     assert loop.index("best_snap = ") < loop.index("optim.step()")
     assert loop.count("best_snap = ") == 1
+
+
+def test_refine_reads_the_offset_ply_under_the_member_ceiling(lam, tmp_path, monkeypatch) -> None:
+    """The zip header's size is the archive's own claim: the unpacked bytes are counted, and a member past the
+    ceiling is refused."""
+    import zipfile  # noqa: PLC0415
+
+    import refine_gaussians as rg  # noqa: PLC0415
+
+    archive = tmp_path / "head.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("head/offset.ply", b"x" * 100)
+    assert rg.extract_offset_ply(archive)[1] == b"x" * 100
+    monkeypatch.setattr(rg, "MEMBER_MAX_BYTES", 50)
+    with pytest.raises(ValueError, match="unpacks to more than 50 bytes"):
+        rg.extract_offset_ply(archive)
+
+
+def test_last_event_keeps_final_event_when_deadline_expires_after_eof(lam, monkeypatch) -> None:
+    """A final event fully received before the deadline must not be dropped when flushing at EOF."""
+    import portraits  # noqa: PLC0415
+
+    clock = [0.0]
+
+    def lines():  # noqa: ANN202
+        yield b'data: {"record": {"id": "r1"}}\n'
+        clock[0] = 10.0  # expires right as EOF arrives
+
+    monkeypatch.setattr(portraits.time, "monotonic", lambda: clock[0])
+    assert portraits.last_event(lines(), deadline=5.0) == {"record": {"id": "r1"}}
+
+
+def test_run_refine_spike_records_run_config_and_isolates_summaries(tmp_path: Path) -> None:
+    """Distinct spike runs write separate summary files and record steps_scale, seed and image on each row."""
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    if shutil.which("bash") is None:
+        pytest.skip("needs bash")
+
+    script_dir = tmp_path / "lam"
+    script_dir.mkdir()
+    script = script_dir / "run_refine_spike.sh"
+    shutil.copy2(LAM / "run_refine_spike.sh", script)
+    for face in ("splat-01", "lam-s622", "lam-c1022"):
+        face_dir = tmp_path / "assets" / face
+        face_dir.mkdir(parents=True)
+        (face_dir / "head.zip").write_bytes(b"zip")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+out_host=""
+out_arg=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-v" && "$arg" == *:/out ]]; then out_host="${arg%%:/out}"; fi
+  if [[ "$prev" == "--out" ]]; then out_arg="$arg"; fi
+  prev="$arg"
+done
+face="${out_arg#/out/}"
+mkdir -p "$out_host/$face"
+cat > "$out_host/$face/refine.json" <<'JSON'
+{"history":[{"stage":"colour","step":1,"photo":0.4},{"stage":"colour","step":2,"photo":0.3}],"final_pull":0.1,"ply_sha256":"0123456789abcdef0123","gaussian_count":42}
+JSON
+""",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    subprocess.run(
+        ["bash", str(script), "--steps-scale", "0.5", "--seed", "7", "--image", "img:a"],
+        check=True,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    subprocess.run(
+        ["bash", str(script), "--steps-scale", "1", "--seed", "9", "--image", "img:b"],
+        check=True,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    summaries = sorted((tmp_path / "work" / "refine-spike").rglob("summary.json"))
+    assert len(summaries) == 2
+    by_seed = {}
+    for summary in summaries:
+        rows = json.loads(summary.read_text(encoding="utf-8"))
+        assert len(rows) == 3
+        by_seed[rows[0]["seed"]] = rows
+    assert all(r["steps_scale"] == 0.5 and r["seed"] == 7 and r["image"] == "img:a" for r in by_seed[7])
+    assert all(r["steps_scale"] == 1.0 and r["seed"] == 9 and r["image"] == "img:b" for r in by_seed[9])
+
+
+def test_run_refine_spike_reports_missing_colour_step_1_clearly(tmp_path: Path) -> None:
+    """When refine.json lacks colour step 1, the summary exits with a clear message instead of StopIteration."""
+    import os  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    if shutil.which("bash") is None:
+        pytest.skip("needs bash")
+
+    script_dir = tmp_path / "lam"
+    script_dir.mkdir()
+    script = script_dir / "run_refine_spike.sh"
+    shutil.copy2(LAM / "run_refine_spike.sh", script)
+    for face in ("splat-01", "lam-s622", "lam-c1022"):
+        face_dir = tmp_path / "assets" / face
+        face_dir.mkdir(parents=True)
+        (face_dir / "head.zip").write_bytes(b"zip")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+out_host=""
+out_arg=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-v" && "$arg" == *:/out ]]; then out_host="${arg%%:/out}"; fi
+  if [[ "$prev" == "--out" ]]; then out_arg="$arg"; fi
+  prev="$arg"
+done
+face="${out_arg#/out/}"
+mkdir -p "$out_host/$face"
+cat > "$out_host/$face/refine.json" <<'JSON'
+{"history":[{"stage":"xyz","step":2,"photo":0.3}],"final_pull":0.1,"ply_sha256":"0123456789abcdef0123","gaussian_count":42}
+JSON
+""",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+    res = subprocess.run(
+        ["bash", str(script), "--steps-scale", "1", "--seed", "0", "--image", "img"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode != 0
+    assert "no colour step 1" in res.stderr and "StopIteration" not in res.stderr

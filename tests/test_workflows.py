@@ -107,8 +107,22 @@ def test_the_tip_step_marks_stale_only_a_commit_that_is_not_dev_s_tip(tmp_path: 
 
 
 def test_compose_says_what_guards_the_a2f_port() -> None:
-    compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    assert "takes a stream only with A2F_TOKEN" in compose and "never 0.0.0.0" in compose
+    compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
+    a2f = compose["services"]["a2f"]
+    ports = a2f["ports"]
+    assert ports, "a2f publishes no port"
+    for published in ports:
+        if isinstance(published, dict):
+            host = str(published.get("host_ip") or "0.0.0.0")
+        else:
+            raw = str(published)
+            if raw.startswith("${") and ":-" in raw:
+                raw = raw.split(":-", 1)[1].split("}", 1)[0]
+            host = raw.rsplit(":", 1)[0]
+        assert host != "0.0.0.0", published
+        assert host == "127.0.0.1", published
+    env = a2f["environment"]
+    assert "A2F_TOKEN" in env, env
 
 
 def _workflows() -> list[Path]:
@@ -116,15 +130,51 @@ def _workflows() -> list[Path]:
     return sorted(p for p in WORKFLOWS.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"})
 
 
+def _limited(grant: object) -> bool:
+    """Whether a ``permissions`` value names its scopes (a mapping, which may grant a write a job needs, like the
+    release's ``id-token``) or is ``read-all``. ``write-all`` and any other string grant everything: not limited."""
+    return grant == "read-all" or isinstance(grant, dict)
+
+
 def _token_is_limited(flow: dict) -> bool:
-    jobs = (flow.get("jobs") or {}).values()
-    return "permissions" in flow or all("permissions" in j for j in jobs)
+    """The workflow's token is scoped, at the top or in every job. A workflow with no jobs is not a pass."""
+    jobs = list((flow.get("jobs") or {}).values())
+    if not jobs:
+        return False
+    if "permissions" in flow and not _limited(flow["permissions"]):
+        return False
+    top = flow.get("permissions")
+    return all(isinstance(j, dict) and _limited(j.get("permissions", top)) for j in jobs)
 
 
 def test_a_yaml_workflow_without_permissions_is_caught() -> None:
     """The check is the permissions key, on either suffix. A workflow that sets none is not skipped."""
     assert not _token_is_limited({"jobs": {"build": {"runs-on": "ubuntu-latest"}}})
     assert _token_is_limited({"permissions": {"contents": "read"}, "jobs": {"build": {}}})
+
+
+@pytest.mark.parametrize(
+    "flow",
+    [
+        {"permissions": "write-all", "jobs": {"b": {}}},
+        {"permissions": None, "jobs": {"b": {}}},
+        {"permissions": {"contents": "read"}, "jobs": {"b": {"permissions": "write-all"}}},
+        {"permissions": {"contents": "read"}, "jobs": {"b": {"permissions": None}}},
+        {"permissions": {"contents": "read"}, "jobs": {}},
+        {"jobs": {"b": {"permissions": "write-all"}}},
+        {"jobs": {"b": {"permissions": {"contents": "read"}}, "c": {}}},
+        {"jobs": {}},
+        {},
+    ],
+)
+def test_a_workflow_granting_everything_or_running_nothing_is_not_limited(flow: dict) -> None:
+    assert not _token_is_limited(flow)
+
+
+def test_a_python_versions_expression_is_skipped_not_parsed() -> None:
+    node = {"jobs": {"t": {"with": {"python-versions": "${{ fromJSON(needs.x.outputs.versions) }}"}}}}
+    assert _python_versions(node) == []
+    assert _python_versions({"with": {"python-versions": '["3.12", "3.13"]'}}) == ["3.12", "3.13"]
 
 
 def test_every_workflow_sets_its_token_s_permissions() -> None:
@@ -140,6 +190,15 @@ def test_every_workflow_sets_its_token_s_permissions() -> None:
         flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
         assert flow["permissions"] == {"contents": "read"}, name
         assert all("permissions" not in j for j in flow["jobs"].values()), f"a job in {name} widens the token"
+    release = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    assert release["permissions"] == {"contents": "read"}
+    assert "id-token" not in release["permissions"]
+    for job in ("publish-testpypi", "publish-pypi"):
+        assert release["jobs"][job]["permissions"]["id-token"] == "write"
+    for job, body in release["jobs"].items():
+        if job not in {"publish-testpypi", "publish-pypi"}:
+            perms = body.get("permissions")
+            assert perms is None or (isinstance(perms, dict) and "id-token" not in perms), (job, perms)
 
 
 def _requires_python() -> SpecifierSet:
@@ -156,6 +215,8 @@ def _python_versions(node: object) -> list[str]:
             if key == "python-version":
                 found += [str(v) for v in value] if isinstance(value, list) else [str(value)]
             elif key == "python-versions":
+                if isinstance(value, str) and "${{" in value:
+                    continue  # an expression (``fromJSON(...)``): not JSON, and checked where it is defined
                 found += [str(v) for v in (json.loads(value) if isinstance(value, str) else value)]
             else:
                 found += _python_versions(value)

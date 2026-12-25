@@ -57,7 +57,9 @@ def _load_embedding(path: Path) -> object:
     """A `.npy` as LAM loads it (`np.load(allow_pickle=True)[()]`), but unpickling nothing beyond numpy arrays.
 
     Versions 1.0, 2.0 and 3.0 are read as numpy reads them (3.0 is 2.0's layout with a UTF-8 header). A
-    Fortran-ordered file is transposed back, as ``np.load`` does; any other version is refused.
+    Fortran-ordered file is transposed back, as ``np.load`` does; any other version is refused. Trailing bytes
+    after the header's element count are refused too: ``np.load`` ignores them, and a file that is not exactly
+    the embedding is not the embedding.
     """
     # 3.0's UTF-8 header lives on numpy's private reader; the public ones stop at 2.0 (latin1).
     from numpy.lib._format_impl import _read_array_header  # noqa: PLC0415
@@ -96,6 +98,7 @@ def load_flame_open(path: str | Path, flame_sha256: str = FLAME_OPEN_SHA256) -> 
             "flame.is.tue.mpg.de and pass that"
         )
     return pickle.loads(data, encoding="latin1")  # noqa: S301 - the very bytes whose sha256 is checked above
+
 
 def problems(root: Path = Path(), flame_sha256: str = FLAME_OPEN_SHA256) -> list[str]:
     """Why a head must not be made from the checkout at *root*: empty when every file is the one we checked."""

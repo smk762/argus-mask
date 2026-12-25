@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from argus_mask.config import (
     Settings,
     SourceSettings,
 )
+from argus_mask.editor.api import EDITOR_API_VERSION
 from argus_mask.models import MASK_VERSION, Health
 from argus_mask.server.app import create_app
 from tests.helpers import make_face
@@ -225,7 +227,8 @@ def test_the_editor_health_is_a_service_health_and_keeps_its_own_fields(tmp_path
         body = reply.json()
         health = ServiceHealth.model_validate(body)
         assert (health.service, health.version, health.status) == ("argus-mask", __version__, "ok")
-        assert health.capabilities == ("editor",) and health.wire == {"mask_version": MASK_VERSION}
+        assert health.capabilities == ("editor",)
+        assert health.wire == {"mask_version": MASK_VERSION, "editor_api": EDITOR_API_VERSION}
         assert body["version"] == __version__ and body["read_only"] is True
         assert body["ready"] is False and "Blender not found" in body["reason"] and body["building"] is False
 
@@ -236,7 +239,7 @@ def test_the_editor_health_is_a_service_health_and_keeps_its_own_fields(tmp_path
 def test_compose_labels_the_server_and_the_audio2face_server() -> None:
     """Both are suite peers: each /health is a ServiceHealth (a2f's: tests/test_a2f_health.py)."""
     services = yaml.safe_load((REPO / "compose.yaml").read_text())["services"]
-    for name, port in (("mask", "8109"), ("a2f", "8110")):
+    for name, port in (("mask", "8109"), ("a2f", "8112")):
         assert services[name]["labels"] == {
             "argus.peer": name,
             "argus.service": "argus-mask",
@@ -293,10 +296,55 @@ def test_the_legacy_variable_check_sees_every_spelling(environment: dict | list,
     assert "ARGUS_GPU_COORDINATOR" not in _env_file_names("# ARGUS_GPU_COORDINATOR=1 is gone\n")
 
 
+def _skips_yaml(source: str) -> bool:
+    """Whether *source* calls ``importorskip`` for ``yaml`` (positionally or by keyword)."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+        if name != "importorskip":
+            continue
+        if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "yaml":
+            return True
+        if any(
+            kw.arg in {"modname", "name"} and isinstance(kw.value, ast.Constant) and kw.value.value == "yaml"
+            for kw in node.keywords
+        ):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ('pytest.importorskip("yaml")', True),
+        ("pytest.importorskip(modname='yaml')", True),
+        ('importorskip(name="yaml")', True),
+        ('pytest.importorskip("numpy")', False),
+        ('# pytest.importorskip("yaml")', False),
+    ],
+)
+def test_yaml_skip_guard_catches_positional_and_keyword_forms(code: str, expected: bool) -> None:
+    assert _skips_yaml(code) is expected
+
+
 def test_no_test_skips_for_want_of_yaml() -> None:
     """PyYAML comes with argus-cortex[yaml], which mask requires: a test that skips without it (the compose
     contract checks, say) would report green while checking nothing, so none may."""
-    needle = re.compile("importorskip" + r"""\(\s*["']yaml["']""")  # split, so this file does not match it
     tests = REPO.joinpath("tests")
-    skipping = [str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if needle.search(p.read_text())]
+    skipping = [
+        str(p.relative_to(tests)) for p in sorted(tests.rglob("*.py")) if _skips_yaml(p.read_text(encoding="utf-8"))
+    ]
     assert skipping == [], f"import yaml instead in {skipping}"
+
+
+def test_the_050_changelog_agrees_gpu_coordinator_left_env_example() -> None:
+    """0.5.0 used to say both that ARGUS_GPU_COORDINATOR left .env.example and that the file kept it."""
+    text = REPO.joinpath("CHANGELOG.md").read_text(encoding="utf-8")
+    start = text.index("## [0.5.0]")
+    end = text.index("## [0.4.0]")
+    section = text[start:end]
+    assert "It keeps" not in section
+    assert "drops `ARGUS_GPU_BROKER_FALLBACK` and `ARGUS_GPU_COORDINATOR`" in section

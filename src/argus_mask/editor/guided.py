@@ -499,13 +499,18 @@ def _sync_dir(directory: Path) -> None:
 async def written[T](write: Callable[..., T], *args: object) -> T:
     """Run a record write in a thread and see it through. A thread cannot be cancelled, so a stop that arrives once the
     write has started waits for it: the job reports what was stored, never "stopped" beside a result in the record,
-    and keeps its place in the queue until the write is over."""
+    and keeps its place in the queue until the write is over. Each stop it waited out is cleared from the caller's task
+    (``uncancel``), so the task is not left cancelling for a later ``timeout()`` or ``TaskGroup`` to trip on."""
     task = asyncio.ensure_future(asyncio.to_thread(write, *args))
+    caller = asyncio.current_task()
+    before = caller.cancelling() if caller is not None else 0
     while not task.done():
         try:
             await asyncio.wait([task])  # cancelling this wait leaves the write's own future alone
         except asyncio.CancelledError:
             continue  # once, or again and again: nothing is left to stop
+    while caller is not None and caller.cancelling() > before:
+        caller.uncancel()
     return task.result()
 
 
@@ -600,7 +605,10 @@ class GuidedStore:
             self._recover(build_id)
             record = self._read(build_id)
             out = how(record, self.clock())
-            self._write(self.directory(build_id), record)
+            try:
+                self._write(self.directory(build_id), record)
+            except FileNotFoundError as exc:
+                raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
             return out
 
     def put(self, build_id: str, result: StepResult, files: dict[str, bytes] | None = None) -> StepResult:
@@ -716,13 +724,15 @@ class GuidedStore:
             path = self.path(build_id, file)
             held = path.with_name(name) if name else None
             try:
-                if committed:
-                    if held is not None:
-                        held.unlink(missing_ok=True)
-                elif held is None:
-                    path.unlink(missing_ok=True)  # new with this put: the old record names no file here
-                elif held.exists():
-                    os.replace(held, path)
+                if not committed:
+                    if held is None:
+                        path.unlink(missing_ok=True)  # new with this put: the old record names no file here
+                    elif held.exists():
+                        os.replace(held, path)
+                # Kept, what was held goes. Put back, it goes too: a crash between the hold and the swap leaves the
+                # held name a link to the file still in place, and renaming a link onto its own file does nothing.
+                if held is not None:
+                    held.unlink(missing_ok=True)
             except OSError as exc:
                 raise GuidedError(
                     f"{build_id}: a step cut short left {file} changed, and it cannot be put back ({exc}): "
@@ -814,22 +824,29 @@ class GuidedStore:
         """Make the folders *path* is in, below the build's own directory and never it: a build removed meanwhile
         is refused, not made again without its record. A *path* that is itself a folder is refused too, in the
         store's words: a file cannot be renamed onto one."""
-        folder = self.directory(build_id).resolve()  # path is resolved (self.path)
+        root = self.directory(build_id).resolve()  # path is resolved (self.path)
+        folder = root
         if not folder.is_dir():
             raise NoSuchBuild(f"there is no build {build_id!r}")
         try:
-            for part in path.parent.relative_to(folder).parts:
+            for part in path.parent.relative_to(root).parts:
                 folder = folder / part
+                if folder.is_symlink():
+                    rel = folder.relative_to(root)
+                    raise GuidedError(f"{rel} in build {build_id!r} is a symlink: refusing to follow it")
                 folder.mkdir(exist_ok=True)
+                if folder.is_symlink() or not folder.resolve().is_relative_to(root):
+                    rel = folder.relative_to(root)
+                    raise GuidedError(f"{rel} in build {build_id!r} resolves outside the build directory")
         except FileNotFoundError as exc:
             raise NoSuchBuild(f"there is no build {build_id!r}: it was removed while a file was written") from exc
         except (FileExistsError, NotADirectoryError) as exc:
-            rel = folder.relative_to(self.directory(build_id).resolve())
+            rel = folder.relative_to(root)
             raise GuidedError(
                 f"{rel} is a file in build {build_id!r}, not a folder: keep this file under another path"
             ) from exc
         if path.is_dir():
-            rel = path.relative_to(self.directory(build_id).resolve())
+            rel = path.relative_to(root)
             raise GuidedError(f"{rel} is a folder in build {build_id!r}, not a file: keep this file under another path")
 
     @staticmethod

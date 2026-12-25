@@ -469,50 +469,78 @@ EL = (
     "  n.append(...children.filter((c) => c !== null && c !== undefined && c !== false)); return n; };\n"
     "const $ = (id) => document.getElementById(id);\n"
 )
+_THUMBS_JS = (PAGE / "thumbs.js").read_text(encoding="utf-8")
 THUMBS = f"""
-const cache = new Map(); let queue = Promise.resolve(); let stage = null;
-const snaps = [];
-class Stage {{ async load(url, framing) {{ this.framing = framing; }} async snapshot() {{ snaps.push(this.framing); return `still:${{snaps.length}}`; }} }}
+const WIDTH = 480, HEIGHT = 576; let queue = Promise.resolve(); let stage = null;
+const snaps = [], sent = [];
+class Stage {{ async load() {{}} async snapshot() {{ snaps.push(1); return `still:${{snaps.length}}`; }} }}
 const modelUrl = (id) => id;
-{_function((PAGE / "thumbs.js").read_text(encoding="utf-8"), "function still(")}
+{_function(_THUMBS_JS, "function still(").replace("function", "async function", 1)}
+{_function(_THUMBS_JS, "function render(").replace("function", "async function", 1)}
 """
 
 
-def test_a_still_follows_a_framing_edit_that_keeps_the_model() -> None:
-    """The same model at a new framing is a new still, not the cached one."""
+def test_a_stored_picture_is_shown_without_rendering() -> None:
     out = _node(f"""
 {THUMBS}
-const manifests = [{{ distance: 0.6 }}, {{ distance: 1.2 }}].map((framing) => ({{ model: {{ sha256: 'aa', format: 'gltf' }}, framing }}));
-globalThis.fetch = async () => ({{ ok: true, json: async () => manifests.shift() }});
-const first = await still('f1'); const second = await still('f1');
-console.log(JSON.stringify({{ first, second, snaps }}));
+globalThis.fetch = async () => ({{ ok: true, blob: async () => new Blob(['jpeg']) }});
+const url = await still('f1');
+console.log(JSON.stringify({{ blob: url.startsWith('blob:'), rendered: snaps.length }}));
 """)
-    assert out == {"first": "still:1", "second": "still:2", "snaps": [{"distance": 0.6}, {"distance": 1.2}]}
+    assert out == {"blob": True, "rendered": 0}
 
 
-def test_a_still_replaced_by_an_edit_is_not_kept() -> None:
-    """Only each face's latest still is kept, at each size: a page left open through many edits does not grow."""
+def test_a_missing_picture_is_rendered_and_sent_to_be_kept() -> None:
     out = _node(f"""
 {THUMBS}
-const manifests = [0.6, 1.2, 0.9].map((distance) => ({{ model: {{ sha256: 'aa', format: 'gltf' }}, framing: {{ distance }} }}));
-globalThis.fetch = async () => ({{ ok: true, json: async () => manifests.shift() ?? {{ model: {{ sha256: 'bb' }} }} }});
-await still('f1'); await still('f1'); await still('f1');
-await still('f2');
-await still('f1', 'export', 120, 144);
-console.log(JSON.stringify([...cache.keys()].map((k) => k.split('/').filter((_, i) => i !== 2 && i !== 3).join('/'))));
+globalThis.fetch = async (url, options) => {{
+  if (options?.method === 'PUT') sent.push(url);
+  if (url.startsWith('/thumb/')) return {{ ok: false }};
+  return {{ ok: true, json: async () => ({{ model: {{ sha256: 'aa' }} }}), blob: async () => new Blob(['jpeg']) }};
+}};
+const url = await still('f1');
+console.log(JSON.stringify({{ url, sent }}));
 """)
-    assert sorted(out) == ["export/f1/120x144", "export/f1/240x288", "export/f2/240x288"]
+    assert out == {"url": "still:1", "sent": ["/thumb/f1?from=export&model=aa"]}
 
 
 def test_a_still_of_a_face_with_no_model_says_so() -> None:
     """An ok reply that is not a manifest (no ``model``) rejects with the reason, not a TypeError."""
     out = _node(f"""
 {THUMBS}
-globalThis.fetch = async () => ({{ ok: true, json: async () => {{ throw new SyntaxError('not JSON'); }} }});
+globalThis.fetch = async (url) => ({{ ok: !url.startsWith('/thumb/'), json: async () => ({{}}) }});
 const why = await still('f1').then(() => 'loaded', (err) => `${{err.constructor.name}}: ${{err.message}}`);
 console.log(JSON.stringify(why));
 """)
     assert out == "Error: f1 has no model"
+
+
+def test_a_still_whose_manifest_is_not_json_says_the_face_has_no_model() -> None:
+    """A body that is not JSON is read as {}: the same 'has no model' refusal, not a SyntaxError."""
+    out = _node(f"""
+{THUMBS}
+globalThis.fetch = async (url) => ({{ ok: !url.startsWith('/thumb/'), json: async () => {{ throw new SyntaxError('not JSON'); }} }});
+const why = await still('f1').then(() => 'loaded', (err) => `${{err.constructor.name}}: ${{err.message}}`);
+console.log(JSON.stringify(why));
+""")
+    assert out == "Error: f1 has no model"
+
+
+def test_a_failed_alias_reload_is_reported_not_unhandled() -> None:
+    """setAlias's catch reloads the list: if that reload fails too, the error is shown and setAlias returns false."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _node(f"""
+{EL}
+const said = [];
+const status = (text, bad) => said.push([text, Boolean(bad)]);
+const enc = encodeURIComponent;
+const json = async () => {{ throw new Error('alias refused'); }};
+const load = async () => {{ throw new Error('saved unreachable'); }};
+{_function(source, "async function setAlias(")}
+const ok = await setAlias('holly', 'f1');
+console.log(JSON.stringify({{ ok, said }}));
+""")
+    assert out == {"ok": False, "said": [["alias refused", True], ["saved unreachable", True]]}
 
 
 def test_a_pack_page_that_is_not_a_web_page_is_not_a_link() -> None:
@@ -1105,7 +1133,7 @@ def test_a_review_whose_model_fails_to_load_shows_nothing_of_the_face_before() -
 const x = openReview({ id: 'x' }); await tick(); loads[0].resolve(); await x;
 const before = $('m-poses').children.length;
 stage.load = () => Promise.reject(new Error('the model is refused'));
-await openReview({ id: 'y' }).catch((err) => said.push(`unhandled: ${err.message}`));
+await openReview({ id: 'y' });
 """,
         extra="{ before, buttons: $('m-poses').children.length }",
     )
@@ -1759,3 +1787,110 @@ console.log(JSON.stringify({{ asked, state: job.state, buttons: ['send', 'stop']
             "or check the screens."
         ],
     }
+
+
+def test_reach_maps_only_network_errors_to_unreachable() -> None:
+    """Only browser network TypeErrors become the 'editor not running' message, preserving the original cause."""
+    out = _node("""
+const location = { host: '127.0.0.1:8111' };
+async function caseOf(err) {
+  globalThis.fetch = async () => { throw err; };
+  try {
+    await reach('/health');
+    return { threw: false };
+  } catch (caught) {
+    return {
+      threw: true,
+      name: caught.name,
+      isTypeError: caught instanceof TypeError,
+      same: caught === err,
+      message: caught.message,
+      hasCause: caught.cause === err,
+    };
+  }
+}
+const net = await caseOf(new TypeError('Failed to fetch'));
+const badUrl = await caseOf(new TypeError("Failed to execute 'fetch': Invalid URL"));
+const policy = await caseOf(new Error('blocked by policy'));
+const abort = await caseOf(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+console.log(JSON.stringify({ net, badUrl, policy, abort }));
+""")
+    assert "does not answer" in out["net"]["message"]
+    assert "Failed to fetch" in out["net"]["message"]
+    assert out["net"]["hasCause"] is True
+    assert out["badUrl"]["same"] is True and out["badUrl"]["isTypeError"] is True
+    assert "does not answer" not in out["badUrl"]["message"]
+    assert out["policy"]["same"] is True and "does not answer" not in out["policy"]["message"]
+    assert out["abort"]["same"] is True and out["abort"]["name"] == "AbortError"
+
+
+def test_a_partial_lookalike_check_is_not_saved_silently() -> None:
+    """Filling some look-alike fields used to drop the check on save with no message."""
+    harness = _guided().replace("const status = () => {};", "let last = ''; const status = (msg) => { last = msg; };")
+    out = _node(f"""
+{harness}
+const resultOf = () => null;
+const checksList = () => el('div');
+const scoresLine = () => el('div');
+const stepShell = (_n, _s, body) => body;
+record = {{ name: 'G', face: {{ save: {{ status: 'ready', blockers: [] }} }} }};
+const posted = [];
+const json = async (_url, opts) => {{ posted.push(JSON.parse(opts.body)); return {{}}; }};
+const reload = async () => {{}};
+{_function(GUIDED, "function savePanel(")}
+const form = savePanel().at(-1);
+form.all((n) => n.id === 'la-who')[0].value = 'the maintainer';
+await form.onsubmit({{ preventDefault() {{}} }});
+console.log(JSON.stringify({{ last, posted }}));
+""")
+    assert out["posted"] == []
+    assert "incomplete" in out["last"] and "at" in out["last"]
+
+
+def test_a_generated_candidate_does_not_reuse_a_name_still_in_the_set() -> None:
+    """Removing candidate-1 used to make the next generate candidate-2 again, colliding with the one still listed."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const clips = [
+  {{ generated: true, name: 'candidate-1.wav', use: true }},
+  {{ generated: true, name: 'candidate-2.wav', use: true }},
+];
+clips.splice(0, 1);
+let state = {{ tts_url: 'http://tts' }};
+$('gen-script').value = 'Hello there.';
+$('gen-speaker').value = '1';
+$('gen-desc').value = '';
+$('gen-temp').value = '0.7';
+const post = async () => ({{ state: 'done', id: 'j', seconds: 1, result: {{ sha: 's', transcript: 'Hello there.', report: {{}} }} }});
+const json = async () => ({{}});
+globalThis.fetch = async () => ({{ blob: async () => ({{}}) }});
+const samplesOf = async () => [];
+const paintClips = () => {{}};
+const assessSet = async () => {{}};
+{_function(source, "async function generate(")}
+await generate();
+console.log(JSON.stringify(clips.map((c) => c.name)));
+""")
+    assert out == ["candidate-2.wav", "candidate-1.wav"]
+
+
+def test_a_generated_voice_is_kept_when_its_waveform_cannot_be_fetched() -> None:
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag) => document.createElement(tag);
+const state = {{ tts_url: 'http://tts' }};
+const clips = [];
+const paintClips = () => {{}}; const assessSet = () => {{}};
+const post = async () => ({{ id: 'j1', state: 'done', seconds: 3, result: {{ sha: 'abc', transcript: 'Hi.', report: {{}} }} }});
+const samplesOf = async () => new Float32Array(1);
+globalThis.fetch = async () => {{ throw new TypeError('Failed to fetch'); }};
+const location = {{ host: 'editor' }};
+{_function(VOICES, "async function generate(")}
+$('gen-script').value = 'Hi.';
+await generate();
+console.log(JSON.stringify({{ names: clips.map((c) => c.name), note: $('gen-note').textContent }}));
+""")
+    assert out["names"] == ["candidate-1.wav"]
+    assert "waveform did not load" in out["note"]

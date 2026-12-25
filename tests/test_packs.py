@@ -565,3 +565,51 @@ def test_hair_a_pack_types_as_clothes_is_offered_as_hair(tmp_path: Path, data_di
     hair = library.find("hair", "elvs_bun")
     assert hair is not None and hair.license == "CC-BY" and hair.author == "Elvaerwyn" and hair.pack == "hair09"
     assert library.scan()["clothes"] == []  # never an outfit
+
+
+def test_download_progress_does_not_regress_on_url_fallback(tmp_path: Path) -> None:
+    """When the first URL drops mid-download and a mirror takes over, progress never jumps backwards."""
+    import urllib.error  # noqa: PLC0415
+
+    data = pack_zip(extra={"hair/neat_bun/blob.bin": b"x" * 1000})
+    cat = write_catalogue(tmp_path / "catalogue.json", data, urls=[URL, MIRROR])
+    pack = load_catalogue(cat)["hair09"]
+    seen: list[int] = []
+
+    class DroppingReply:
+        def __init__(self) -> None:
+            self.sent = False
+
+        def read(self, n: int = -1) -> bytes:
+            if not self.sent:
+                self.sent = True
+                return data[:400]
+            raise urllib.error.URLError("connection reset")
+
+        def close(self) -> None:
+            pass
+
+    class ChunkedReply:
+        def __init__(self) -> None:
+            self.pos = 0
+
+        def read(self, n: int = -1) -> bytes:
+            if self.pos >= len(data):
+                return b""
+            chunk = data[self.pos : self.pos + 150]
+            self.pos += len(chunk)
+            return chunk
+
+        def close(self) -> None:
+            pass
+
+    def opener(url: str) -> object:
+        return DroppingReply() if url == URL else ChunkedReply()
+
+    dest = tmp_path / "hair09.zip"
+    chosen = download(pack, dest, seen.append, opener=opener)
+    assert chosen == MIRROR
+    assert dest.read_bytes() == data
+    assert seen, "expected progress updates"
+    assert all(b >= a for a, b in zip(seen, seen[1:], strict=False)), seen
+    assert seen[-1] == len(data)

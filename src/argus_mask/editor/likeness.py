@@ -105,12 +105,20 @@ class LikenessJobs:
             return f"docker not found: {s.docker!r}"
         return None
 
+    def _dinov2_ready(self) -> bool:
+        if self.settings.dinov2 is None:
+            return False
+        try:
+            return (self.settings.dinov2 / "model.safetensors").is_file()
+        except OSError:  # a folder this user cannot enter: state() must still answer
+            return False
+
     def state(self) -> dict:
         reason = self.check()
         return {
             "ready": reason is None,
             "reason": reason,
-            "dinov2": self.settings.dinov2 is not None,
+            "dinov2": self._dinov2_ready(),
             "jobs": [j.public() for j in self.jobs.values() if j.live],
         }
 
@@ -242,7 +250,8 @@ class LikenessJobs:
             Tool(name="MediaPipe Face Landmarker", license="Apache-2.0"),
             Tool(name=f"image {s.image}"),
         ]
-        if s.dinov2 is not None and (s.dinov2 / "model.safetensors").is_file():
+        if self._dinov2_ready():
+            assert s.dinov2 is not None  # noqa: S101
             tools.append(
                 Tool(
                     name="DINOv2-base (facebook/dinov2-base)",
@@ -285,7 +294,8 @@ class LikenessJobs:
             "--out",
             "/work/likeness.json",
         ]
-        if s.dinov2 is not None and (s.dinov2 / "model.safetensors").is_file():
+        if self._dinov2_ready():
+            assert s.dinov2 is not None  # noqa: S101
             argv.extend(["-v", f"{s.dinov2.resolve()}:/dinov2:ro"])
             cmd.extend(["--dinov2", "/dinov2"])
         argv.append(s.image)
@@ -381,11 +391,48 @@ class LikenessJobs:
                 started=started,
                 finished=self.store.clock(),
             )
+        if not isinstance(raw, dict):
+            checks.append(
+                Check(
+                    name="likeness",
+                    verdict="failed",
+                    reason=f"likeness wrote no JSON object (got {type(raw).__name__})",
+                )
+            )
+            return StepResult(
+                step="likeness",
+                candidate=job.candidate,
+                checks=checks,
+                inputs=[pictures[PORTRAIT][0], pictures[RENDER][0]],
+                tools=tools,
+                run=run,
+                started=started,
+                finished=self.store.clock(),
+            )
+        raw_scores = raw.get("scores")
+        if raw_scores is not None and not isinstance(raw_scores, dict):
+            checks.append(
+                Check(
+                    name="likeness",
+                    verdict="failed",
+                    reason=f"likeness scores is not a JSON object (got {type(raw_scores).__name__})",
+                )
+            )
+            return StepResult(
+                step="likeness",
+                candidate=job.candidate,
+                checks=checks,
+                inputs=[pictures[PORTRAIT][0], pictures[RENDER][0]],
+                tools=tools,
+                run=run,
+                started=started,
+                finished=self.store.clock(),
+            )
         if err := raw.get("error"):
             checks.append(Check(name="faces", verdict="failed", reason=str(err)[:2000]))
         else:
             checks.append(Check(name="faces", verdict="passed"))
-            for name, value in (raw.get("scores") or {}).items():
+            for name, value in (raw_scores or {}).items():
                 if isinstance(value, (int, float)) and math.isfinite(value):
                     scores[str(name)] = float(value)
             if "identity" in scores:
@@ -394,11 +441,17 @@ class LikenessJobs:
                 # Optional: no checkpoint configured. Do not leave an advisory that blocks the pick.
                 run["identity"] = "skipped: no DINOv2 checkpoint (set ARGUS_MASK_DINOV2)"
             else:
+                why = "DINOv2 did not return an identity score"
+                if not self._dinov2_ready():  # set, but wrong: not the same as never configured
+                    why = (
+                        f"no readable model.safetensors in {self.settings.dinov2}: "
+                        "download the DINOv2 checkpoint there or correct ARGUS_MASK_DINOV2, then score again"
+                    )
                 checks.append(
                     Check(
                         name="identity",
                         verdict="not_checked",
-                        reason="DINOv2 did not return an identity score",
+                        reason=why,
                         required=False,
                     )
                 )

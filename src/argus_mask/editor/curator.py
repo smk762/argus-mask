@@ -28,6 +28,19 @@ log = structlog.get_logger(__name__)
 
 DELETE_BATCH = 200  # curator's own cap on one delete
 TOKEN_VAR = peer_token_env("curator")  # ARGUS_CURATOR_API_TOKEN: curator's server checks it, mask sends it
+_PNG = b"\x89PNG\r\n\x1a\n"
+_JPEG = b"\xff\xd8\xff"
+
+
+def _image_content_type(image: bytes) -> str:
+    """The Content-Type for *image*, from its magic bytes: PNG, JPEG or WEBP. Anything else is refused."""
+    if image.startswith(_PNG):
+        return "image/png"
+    if image.startswith(_JPEG):
+        return "image/jpeg"
+    if len(image) >= 12 and image[:4] == b"RIFF" and image[8:12] == b"WEBP":
+        return "image/webp"
+    raise CuratorError("age needs a PNG, JPEG or WEBP image")
 
 
 class CuratorError(Exception):
@@ -89,7 +102,7 @@ class CuratorClient:
             raise CuratorError(f"ARGUS_MASK_CURATOR_URL {self.url!r}: must be an http(s) URL")
         if not image:
             raise CuratorError("no image for age")
-        payload = self._call("POST", "/faces", image, content_type="image/png")
+        payload = self._call("POST", "/faces", image, content_type=_image_content_type(image))
         data = _object(payload, "/faces")
         faces = data.get("faces")
         if not isinstance(faces, list) or not faces:
@@ -108,7 +121,7 @@ class CuratorClient:
             try:
                 x, y, w, h = (float(bbox[i]) for i in range(4))
                 area = abs(w * h)
-            except (TypeError, ValueError, IndexError):
+            except (TypeError, ValueError, LookupError):  # LookupError: a short list, or a bbox sent as an object
                 area = 0.0
             if area >= best_area:
                 best_area = area

@@ -190,6 +190,20 @@ def test_the_opsec_gate_refuses_and_never_echoes_the_denylist() -> None:
     assert docs.denylist({"OPSEC_DENYLIST": "a, b\nc"}) == ["a", "b", "c"]
 
 
+def test_a_git_call_that_hangs_refuses_the_build_instead_of_hanging_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _build().docs_page
+
+    def hang(command: list[str], **kwargs: object) -> None:
+        assert kwargs.get("timeout"), f"{command} is waited on with no timeout"
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    monkeypatch.setattr(docs.subprocess, "run", hang)
+    with pytest.raises(docs.Refused, match="git rev-parse HEAD did not answer"):
+        docs.git("rev-parse", "HEAD")
+    with pytest.raises(docs.Refused, match="did not answer"):
+        docs.committed("0" * 40, "README.md")
+
+
 def test_agent_and_planning_files_never_go_out_from_docs_either(tmp_path: Path) -> None:
     docs = _build().docs_page
     (tmp_path / "docs").mkdir()
@@ -328,6 +342,16 @@ def test_every_page_names_its_canonical_url_and_the_sitemap_lists_just_those(doc
     assert "canonical" not in build.shell("Not found · Argus Mask", build.NOT_FOUND)
 
 
+def test_robots_allows_every_crawler_and_names_the_sitemap() -> None:
+    from urllib.robotparser import RobotFileParser  # noqa: PLC0415
+
+    build = _build()
+    robots = RobotFileParser()
+    robots.parse(build.ROBOTS.splitlines())
+    assert robots.can_fetch("Googlebot", f"{build.SITE}/docs/")
+    assert robots.site_maps() == [f"{build.SITE}/sitemap.xml"]
+
+
 def test_the_pages_build_installs_the_cortex_range_the_package_pins() -> None:
     """pages.yml installs argus-cortex for demo/docs_page.py on its own, from demo/requirements.txt's hashed pin; the
     pinned version stays in pyproject.toml's range (#228)."""
@@ -381,3 +405,85 @@ def test_a_name_from_a_committed_file_cannot_lead_the_build_out_of_its_folder(
         with pytest.raises(SystemExit, match="leads out"):
             build.faces_for([{"face": "f", "framing": "head"}], out, tmp_path / "assets")
         assert not (out / "faces" / "secret.glb").exists()
+
+
+def test_make_clips_encode_passes_a_subprocess_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stalled ffmpeg or git child must not hang demo/make_clips.py forever."""
+    spec = importlib.util.spec_from_file_location("demo_make_clips", DEMO / "make_clips.py")
+    make_clips = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_clips)
+    seen: list[dict] = []
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0, stdout="v0.0.0-0-gdeadbeef\n", stderr="")
+
+    monkeypatch.setattr(make_clips.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(make_clips.subprocess, "run", fake_run)
+    make_clips.encode(tmp_path / "in.wav", tmp_path / "out.m4a")
+    assert make_clips.made_by() == "v0.0.0-0-gdeadbeef"
+    assert len(seen) == 2
+    assert all(isinstance(k.get("timeout"), (int, float)) and k["timeout"] > 0 for k in seen), seen
+
+
+def test_docs_page_git_calls_pass_a_subprocess_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    docs = _build().docs_page
+    seen: list[dict] = []
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0, stdout=b"ok" if "cat-file" in args[0] else "ok\n", stderr=b"")
+
+    monkeypatch.setattr(docs.subprocess, "run", fake_run)
+    assert docs.git("rev-parse", "HEAD") == "ok"
+    assert docs.committed("abc", "README.md") == b"ok"
+    assert len(seen) == 2
+    assert all(isinstance(k.get("timeout"), (int, float)) and k["timeout"] > 0 for k in seen), seen
+
+
+def test_demo_build_faces_for_passes_a_subprocess_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    build = _build()
+    seen: list[dict] = []
+    locks = tmp_path / "locks"
+    locks.mkdir()
+    manifest = {"model": {"file": "head.glb", "sha256": "0" * 64}}
+    (locks / "f.lock.json").write_text(json.dumps({"manifest": manifest}), encoding="utf-8")
+    out = tmp_path / "out"
+    (out / "faces" / "f").mkdir(parents=True)
+
+    def fake_run(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(args[0], 0)
+
+    monkeypatch.setattr(build, "LOCKS", locks)
+    monkeypatch.setattr(build.subprocess, "run", fake_run)
+    build.faces_for([{"face": "f", "framing": "head"}], out, None)
+    assert len(seen) == 1
+    assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0, seen
+
+
+def test_bombadil_scrubber_range_allows_zero_length_state() -> None:
+    """An unloaded or zero-length scrubber (min === max) must not fail Bombadil's range invariant."""
+    import shutil
+    import subprocess
+
+    spec = (DEMO / "bombadil" / "spec.ts").read_text(encoding="utf-8")
+    found = re.search(
+        r"export const scrubberStaysInRange = always\(\(\) => \{\n"
+        r"  const s = page\.current\.scrub;\n"
+        r"  return (.+);\n"
+        r"\}\);",
+        spec,
+    )
+    assert found, "scrubberStaysInRange is not a registered always() invariant"
+    predicate = found.group(1)
+    if shutil.which("node") is None:
+        pytest.skip("needs node")
+    script = (
+        "const check = (s) => "
+        + predicate
+        + ";\n"
+        + "const zeros = { min: 0, max: 0, value: 0 };\n"
+        + "if (!check(null) || !check(zeros) || check({ min: 0, max: 1, value: 2 })) process.exit(1);\n"
+    )
+    subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True)

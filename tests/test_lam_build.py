@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -324,9 +325,43 @@ async def test_a_portrait_becomes_a_head_in_the_record(rig: Rig) -> None:
     assert not (rig.store.root / ".work" / job.id).exists()  # its scratch is gone
 
 
+def _readme_third_party_parts(readme: str) -> list[str]:
+    """Every third-party part listed as used or replaced-by in lam/README.md's table."""
+    parts: list[str] = []
+    for line in readme.splitlines():
+        if not line.startswith("|") or line.startswith(("|---", "| Part ")):
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        part, _, here = cells[0], cells[1], cells[2]
+        if here.startswith("used"):
+            name = re.sub(r"\s*\([^)]*\)", "", part).strip()
+            parts.append(name)
+        elif here.startswith("**replaced** by "):
+            replacement = here.removeprefix("**replaced** by ").split(" (", 1)[0].strip()
+            if replacement.startswith("`") or replacement in {"a flat grey", "placeholders"}:
+                continue
+            parts.append(replacement)
+    return parts
+
+
+def test_readme_third_party_parts_parser_sees_added_used_rows() -> None:
+    sample = (
+        "| Part | Licence | Here |\n"
+        "|---|---|---|\n"
+        "| Some New Tracker (v1) | MIT | used as is |\n"
+        "| Old Thing | research | **replaced** by `ours.py` (MIT) |\n"
+        "| Other Thing | research | **replaced** by New Segmenter (Apache-2.0) |\n"
+    )
+    assert _readme_third_party_parts(sample) == ["Some New Tracker", "New Segmenter"]
+
+
 async def test_every_part_a_head_depends_on_is_listed_with_its_licence(rig: Rig) -> None:
     rig.candidate()
     _, found = await build(rig)
+    names = [t.name for t in found.tools]
+    assert len(names) == len(set(names)), f"duplicate tool names: {names}"
     tools = {t.name: t for t in found.tools}
     assert tools["FLAME 2023 Open"].sha256 == sha256_file(rig.settings.flame_open)
     assert tools["FLAME 2023 Open"].license == "CC BY 4.0"
@@ -336,10 +371,12 @@ async def test_every_part_a_head_depends_on_is_listed_with_its_licence(rig: Rig)
     assert len(tools["argus-mask lam/ pipeline"].sha256) == 64
     unlicensed = [t.name for t in found.tools if not t.license and not t.name.startswith("image ")]
     assert unlicensed == []
-    # lam/README.md's table is where these come from: every part it lists as used is one of them.
+    # lam/README.md's table is where these come from: every third-party part it lists as used is one of them.
     readme = (Path(__file__).resolve().parent.parent / "lam" / "README.md").read_text(encoding="utf-8")
-    for part in ("LAM weights", "VHAP tracker", "VGGHeads", "MediaPipe Face Landmarker", "BiRefNet-portrait"):
-        assert part in readme and any(part in name for name in tools), part
+    expected = _readme_third_party_parts(readme)
+    assert expected, "parsed no parts from lam/README.md's table"
+    for part in expected:
+        assert any(part in name for name in tools), f"{part!r} from lam/README.md missing from {sorted(tools)}"
 
 
 async def test_the_shape_fit_is_asked_for_by_the_request_alone(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -703,6 +740,42 @@ async def test_a_picture_that_is_not_one_is_a_failure(rig: Rig) -> None:
     _, found = await build(rig)
     assert found.standing == "failed" and "likeness/render.png" in found.named("failed")
     assert found.outputs == []
+
+
+async def test_a_docker_client_that_times_out_is_reaped(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a wait timeout the docker client is killed and waited for, so it is not left as a zombie."""
+    sleeper = tmp_path / "bin" / "docker-sleep"
+    sleeper.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    sleeper.chmod(0o755)
+    procs: list[asyncio.subprocess.Process] = []
+    real = asyncio.create_subprocess_exec
+
+    async def spy(*argv: object, **kwargs: object) -> asyncio.subprocess.Process:
+        proc = await real(*argv, **kwargs)
+        procs.append(proc)
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    await rig.builds(docker=str(sleeper))._docker("kill", "x", timeout=0.1)
+    assert procs and procs[0].returncode is not None
+
+
+async def test_likeness_picture_checks_close_their_files(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[object] = []
+    real = Path.open
+
+    def spy(self: Path, *args: object, **kwargs: object):  # noqa: ANN202
+        handle = real(self, *args, **kwargs)
+        if self.name in {"portrait.png", "render.png"} and "likeness" in self.parts:
+            opened.append(handle)
+        return handle
+
+    monkeypatch.setattr(Path, "open", spy)
+    rig.candidate()
+    await build(rig)
+    assert opened and all(getattr(handle, "closed", False) for handle in opened)
 
 
 # ── Whether a build can run here ──────────────────────────────────────────────────────────────────────────────

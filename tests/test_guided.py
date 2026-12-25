@@ -88,21 +88,29 @@ def test_what_a_build_keeps_is_on_disk_before_it_is_renamed_into_place(tmp_path:
     synced before it is renamed, and its folder after."""
     import argus_mask.editor.guided as guided
 
-    synced: list[tuple[int, int]] = []
+    synced: set[tuple[int, int]] = set()
     events: list[str] = []
     real_fsync, real_replace = os.fsync, os.replace
 
     def fsync(fd: int) -> None:
         st = os.fstat(fd)
-        synced.append((st.st_dev, st.st_ino))
+        synced.add((st.st_dev, st.st_ino))
         events.append("sync-dir" if stat.S_ISDIR(st.st_mode) else "sync")
         real_fsync(fd)
 
     def replace(src, dst) -> None:  # noqa: ANN001
         st = os.stat(src)
-        assert (st.st_dev, st.st_ino) in synced, f"{dst} renamed into place before its data was synced"
+        key = (st.st_dev, st.st_ino)
+        assert key in synced, f"{dst} renamed into place before its data was synced"
+        dst_key = None
+        if Path(dst).exists():
+            dst_st = os.stat(dst)
+            dst_key = (dst_st.st_dev, dst_st.st_ino)
         events.append("replace")
         real_replace(src, dst)
+        synced.discard(key)
+        if dst_key is not None:
+            synced.discard(dst_key)
 
     monkeypatch.setattr(guided.os, "fsync", fsync)
     monkeypatch.setattr(guided.os, "replace", replace)
@@ -499,6 +507,22 @@ def test_a_build_removed_before_a_staged_write_is_refused_in_the_store_s_words(t
     monkeypatch.setattr(store, "_folder", removed_after)
     with pytest.raises(NoSuchBuild, match="removed while a file was written"):
         store.keep("guide", "portrait", "c1/portrait.png", b"a portrait")
+    assert not (tmp_path / GUIDED_DIR / "guide").exists()
+
+
+def test_a_build_removed_before_change_writes_is_refused_in_the_store_s_words(tmp_path: Path) -> None:
+    """change() reads the record, then writes it: a build gone in between is NoSuchBuild, not FileNotFoundError."""
+    import shutil  # noqa: PLC0415
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+
+    def gone(record, _now):  # noqa: ANN001
+        shutil.rmtree(tmp_path / GUIDED_DIR / "guide")
+        return record
+
+    with pytest.raises(NoSuchBuild, match="removed while a file was written"):
+        store.change("guide", gone)
     assert not (tmp_path / GUIDED_DIR / "guide").exists()
 
 
@@ -1033,6 +1057,43 @@ def test_a_put_cut_short_by_a_crash_is_finished_by_the_next_read(tmp_path: Path,
     assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
 
 
+def test_a_crash_between_holding_a_file_and_swapping_it_leaves_nothing_held(tmp_path: Path) -> None:
+    """The put died with the old file held (a link to the file still in place) and the new one not yet swapped in:
+    the next read keeps the old file and removes the held name, which a rename onto its own file would leave."""
+    import multiprocessing
+    import os
+
+    from argus_mask.editor import guided
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    old = {"candidates/c1/portrait.png": b"old portrait"}
+    store.put("guide", result("source", outputs=[store.artifact("portrait", f, d) for f, d in old.items()]), old)
+    new = {"candidates/c1/portrait.png": b"new portrait"}
+    second = result("source", outputs=[store.artifact("portrait", f, d) for f, d in new.items()])
+    home = store.directory("guide")
+
+    def child() -> None:
+        hold = guided._hold
+
+        def dies(path: Path, before: Path) -> None:
+            hold(path, before)
+            os._exit(9)
+
+        guided._hold = dies
+        store.put("guide", second, new)
+        os._exit(0)
+
+    process = multiprocessing.get_context("fork").Process(target=child)
+    process.start()
+    process.join(30)
+    assert process.exitcode == 9
+    assert len(list(home.rglob("*.was"))) == 1 and (home / ".put.journal").exists()  # what the crash left
+    store.load("guide")
+    assert store.path("guide", "candidates/c1/portrait.png").read_bytes() == b"old portrait"
+    assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
+
+
 def test_a_journal_that_cannot_be_read_stops_the_build_with_what_to_do(tmp_path: Path) -> None:
     store = GuidedStore(tmp_path)
     store.create("guide")
@@ -1062,3 +1123,42 @@ def test_a_copy_held_where_there_are_no_links_that_fails_partway_leaves_nothing(
     monkeypatch.undo()
     guided._hold(path, before)
     assert before.read_bytes() == b"current"
+
+
+async def test_a_stop_waited_out_by_a_write_is_cleared_from_the_task() -> None:
+    """A stop that arrives mid-write waits for it, and the task is not left cancelling afterwards."""
+    import asyncio  # noqa: PLC0415
+
+    from argus_mask.editor.guided import written  # noqa: PLC0415
+
+    release = threading.Event()
+    started = threading.Event()
+
+    def write() -> str:
+        started.set()
+        release.wait(5)
+        return "stored"
+
+    task = asyncio.ensure_future(written(write))
+    while not started.is_set():
+        await asyncio.sleep(0.01)
+    task.cancel()
+    task.cancel()
+    await asyncio.sleep(0.01)
+    assert not task.done()  # it waits for the write
+    release.set()
+    assert await task == "stored"
+    assert task.cancelling() == 0
+
+
+def test_folder_refuses_symlinked_intermediate_directory(tmp_path: Path) -> None:
+    """A symlink planted at a subfolder name inside a build must be refused before creating directories through it."""
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    build_dir = store.directory("guide").resolve()
+    (build_dir / "c1").symlink_to(outside)
+    with pytest.raises(GuidedError, match=r"symlink|outside"):
+        store._folder("guide", build_dir / "c1" / "sub" / "portrait.png")
+    assert not (outside / "sub").exists()

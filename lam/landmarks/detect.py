@@ -1,6 +1,6 @@
 """MediaPipe Face Landmarker on images: all 478 points per image, normalised to [0, 1] (#126).
 
-Runs in the image's MediaPipe environment (/opt/mediapipe), apart from LAM's: MediaPipe needs numpy 2, LAM 1.23.
+Runs in the image's MediaPipe environment (/opt/mediapipe), apart from LAM's: LAM needs numpy 1.23, MediaPipe newer.
 
     /opt/mediapipe/bin/python lam/landmarks/detect.py <model.task> <out.npz> <image> ...
 

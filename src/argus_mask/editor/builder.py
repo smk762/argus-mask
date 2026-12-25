@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
+from argus_cortex.fs import safe_name
 
 from argus_mask import __version__
 from argus_mask.editor.library import AssetLibrary, credits, licence_expression
@@ -412,6 +413,7 @@ class Builder:
     @staticmethod
     def _framed(work: Path, name: str) -> FramedModel:
         """The model Blender wrote for framing *name*, checked, with a camera that shows all of it."""
+        name = safe_name(name, label="framing")  # one path segment, whatever the preset called its framing
         path = work / f"{name}.glb"
         if not path.is_file():
             raise BuildError(f"Blender finished but wrote no {name} model")
@@ -484,7 +486,9 @@ class Builder:
             store = FaceStore(root)
             accepted, refused = store.scan()
             for manifest in accepted:
-                model = root / manifest.id / manifest.model.file
+                # Both checked when the store accepted the face; checked again here, where they become a path.
+                file = safe_name(manifest.model.file, max_len=255, label="model file")
+                model = root / safe_name(manifest.id, label="face id") / file
                 entry = out.setdefault(manifest.id, {"id": manifest.id, "export": None, "preview": None})
                 entry[place] = {
                     "name": manifest.name,
@@ -579,8 +583,9 @@ class Builder:
             raise
         return work
 
-    async def delete(self, face_id: str, places: tuple[str, ...] = PLACES) -> Path:
-        """Move a face the editor made (its export, its preview, or both) to the trash; returns where it went."""
+    async def delete(self, face_id: str, places: tuple[str, ...] = PLACES, *, any_face: bool = False) -> Path:
+        """Move a face the editor made (its export, its preview, or both) to the trash; returns where it went.
+        *any_face* takes one the editor did not make too: any directory with a manifest, never anything else."""
         if self._lock.locked():
             raise Busy("another build or export is running")
         async with self._lock:
@@ -590,8 +595,11 @@ class Builder:
             if not found:
                 raise NoPreview(f"there is no face {face_id!r}")
             for place in found:
-                if not self.editable(face_id, place):
-                    raise NotOwned(f"{face_id!r} is a face the editor did not make")
+                if self.editable(face_id, place) or (
+                    any_face and (self.root(place) / face_id / MANIFEST_NAME).is_file()
+                ):
+                    continue
+                raise NotOwned(f"{face_id!r} is a face the editor did not make")
             bin_ = self.assets_dir / TRASH_DIR / f"{face_id}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
             bin_.mkdir(parents=True)
             moved: list[str] = []

@@ -7,10 +7,13 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from starlette.testclient import TestClient
 
 from argus_mask.arkit import ARKIT_52
+from argus_mask.config import Settings
 from argus_mask.faces import MANIFEST_NAME, FaceError, FaceStore, glb_report, inspect_glb, read_glb
 from argus_mask.models import FACE_DISCLOSURE, FaceManifest, Provenance, is_face_id
+from argus_mask.server.app import create_app
 from tests.helpers import RELEASE, make_face, make_glb, write_consent
 
 
@@ -103,10 +106,23 @@ def test_a_consented_face_is_served_and_cleared(tmp_path) -> None:
         kind="consented", source="a capture", license="per the release", subject="A. Person", release_sha256=RELEASE
     )
     make_face(tmp_path, "agreed", provenance=provenance)
+    with pytest.raises(FaceError):
+        FaceStore(tmp_path).load("agreed")
+    with TestClient(create_app(Settings(assets_dir=tmp_path))) as client:
+        assert client.get("/face/agreed").status_code == 404
+        assert client.get("/face/agreed/model").status_code == 404
     write_consent(tmp_path)
     manifest, _ = FaceStore(tmp_path).load("agreed")
     assert manifest.provenance.cleared is True and manifest.provenance.subject == "A. Person"
     assert manifest.provenance.disclosure == FACE_DISCLOSURE
+    with TestClient(create_app(Settings(assets_dir=tmp_path))) as client:
+        face = client.get("/face/agreed")
+        assert face.status_code == 200
+        body = face.json()
+        assert body["provenance"]["cleared"] is True and body["provenance"]["subject"] == "A. Person"
+        assert body["provenance"]["disclosure"] == FACE_DISCLOSURE
+        model = client.get("/face/agreed/model")
+        assert model.status_code == 200 and model.content[:4] == b"glTF"
 
 
 def test_a_manifest_must_match_its_directory_and_its_model(tmp_path) -> None:

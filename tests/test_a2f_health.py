@@ -213,6 +213,30 @@ async def test_a_client_that_stops_reading_is_dropped_not_taken_for_the_model(mo
     assert marks == [] and stalled.sent == 1  # the worker was drained; the stalled client was tried once
 
 
+def test_a_stream_asking_for_another_fps_is_refused_without_reloading(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A client-chosen rate used to reload the model (about a second) and could stall the one-stream slot."""
+    monkeypatch.setenv("A2F_MODEL", server.DEFAULT_MODEL)
+    srv = server.Server(server.Config())
+    srv.worker = _GarbledWorker()
+    srv.worker.fps = srv.config.fps
+    reloaded: list[int] = []
+
+    async def worker_for(fps: int) -> _GarbledWorker:
+        reloaded.append(fps)
+        return srv.worker
+
+    monkeypatch.setattr(srv, "worker_for", worker_for)
+
+    class OtherRate(_Socket):
+        async def recv(self) -> str:
+            return '{"fps": 60, "sample_rate": 16000}'
+
+    sock = OtherRate()
+    asyncio.run(srv._stream(sock))
+    assert reloaded == []
+    assert sock.sent and "fps must be" in sock.sent[0]
+
+
 def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
     """urllib also opens file:: a model URL that is not https is refused before anything is read or written."""
     import pytest  # noqa: PLC0415
@@ -222,3 +246,37 @@ def test_a_model_download_is_http_only(tmp_path) -> None:  # noqa: ANN001
     with pytest.raises(ValueError, match="not https on huggingface.co"):
         server._download(secret.as_uri(), tmp_path / "model.onnx", lambda *_: None, (1, "0" * 64))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secret"]
+
+
+def test_prepare_passes_timeout_to_trtexec_and_cleans_up_on_timeout(tmp_path, monkeypatch) -> None:  # noqa: ANN001
+    import json  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    import pytest  # noqa: PLC0415
+
+    cfg = server.Config()
+    cfg.data = tmp_path
+    cfg.trtexec = "trtexec"
+    model_dir = cfg.data / "models" / f"{cfg.repo.split('/')[-1]}@{cfg.revision[:12]}"
+    model_dir.mkdir(parents=True)
+    for name in server.MODEL_FILES:
+        (model_dir / name).write_bytes(b"{}" if name.endswith(".json") else b"data")
+    (model_dir / "trt_info.json").write_text(json.dumps({"defaults": {}, "trt_build_param": {"base": ["--fp16"]}}))
+    monkeypatch.setattr(server, "_gpu_name", lambda: "gpu0")
+    seen: list[dict] = []
+
+    def timed_out(cmd, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        seen.append(kwargs)
+        for arg in cmd:
+            if arg.startswith("--saveEngine="):
+                from pathlib import Path  # noqa: PLC0415
+
+                Path(arg.split("=", 1)[1]).write_bytes(b"partial")
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout", 0))
+
+    monkeypatch.setattr(server.subprocess, "run", timed_out)
+    with pytest.raises(RuntimeError, match="timed out"):
+        server.prepare(cfg, lambda _phase: None)
+    assert len(seen) == 1
+    assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0
+    assert list(model_dir.glob("*.part")) == []

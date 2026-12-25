@@ -2,7 +2,7 @@
 # keeps one model loaded, and a Python front that speaks mask's /drive protocol.
 #
 #   docker build -t argus-mask-a2f a2f/
-#   docker run --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data -e A2F_TOKEN=<secret> argus-mask-a2f
+#   docker run --gpus all -p 127.0.0.1:8112:8112 -v a2f-data:/data -e A2F_TOKEN=<secret> argus-mask-a2f
 #
 # Two stages. `build` compiles the SDK and the worker against the CUDA and TensorRT
 # development packages; it is large (its apt layer unpacks to about 19 GB, a third of it
@@ -113,9 +113,9 @@ ENV A2F_VERSION=$VERSION \
     ARGUS_BUILD=$GIT_SHA
 VOLUME /data
 
-EXPOSE 8110
+EXPOSE 8112
 # Healthy means the server answers (always 200); whether the model is ready is in the reply's "status"
 # ("ok" or "starting") and "ready".
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('A2F_PORT', '8110'), timeout=4)"
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('A2F_PORT', '8112'), timeout=4)"
 CMD ["python3", "/opt/a2f/server.py"]

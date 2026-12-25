@@ -9,7 +9,7 @@ from pathlib import Path
 from argus_mask.drivers import DRIVERS
 
 DEFAULT_PORT = 8109
-DEFAULT_EDITOR_PORT = 8111  # 8110 is the Audio2Face server
+DEFAULT_EDITOR_PORT = 8111  # 8110 is argus-realms, 8112 the Audio2Face server
 DEFAULT_FPS = 30
 DEFAULT_DARKROOM_URL = "http://localhost:8106"
 

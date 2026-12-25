@@ -314,6 +314,67 @@ def test_a_voice_is_made_recorded_tried_and_deleted(voices_page, tmp_path) -> No
         assert c.delete("/voice/inara-nobility").status_code == 404  # not made here: not deleted here
 
 
+def test_a_voice_is_deleted_from_the_service_it_was_made_on_not_one_the_caller_names(voices_page, tmp_path) -> None:
+    clones = {"clones": [{"companion_id": "inara-nobility", "name": "Inara"}]}
+    write_consent(tmp_path / "assets", uses=["avatar", "video", "speech"])
+    with fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": clones}) as (tts, seen), voices_page(tts) as c:
+        sha = check(c, speechlike())["sha"]
+        source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
+        assert c.post("/voice/create", json=make_body(sha, source=source)).status_code == 200
+        folder = tmp_path / "voices" / "ginger-warm"
+        # Another address (nothing listens there) does not stand in for the service that holds the clone.
+        gone = c.delete("/voice/ginger-warm", params={"tts_url": "http://127.0.0.1:9"})
+        assert gone.status_code == 200 and gone.json()["removed_from_tts"] and {"delete": "ginger-warm"} in seen
+        assert not folder.exists()
+
+
+def test_a_voice_whose_service_cannot_be_asked_to_delete_is_not_trashed(voices_page, tmp_path) -> None:
+    with (
+        fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, _seen),
+        voices_page(tts) as c,
+    ):
+        folder = tmp_path / "voices" / "ginger-warm"
+        folder.mkdir(parents=True)
+        (folder / "voice.json").write_text(json.dumps({"id": "ginger-warm", "tts": "wyoming://host:10200"}))
+        refused = c.delete("/voice/ginger-warm", params={"tts_url": tts})
+        assert refused.status_code == 409 and "wyoming://host:10200" in refused.json()["detail"]
+        assert folder.is_dir()
+
+
+LISTED = {"clones": {"clones": [{"companion_id": "ginger-warm", "name": "Ginger"}]}}
+
+
+@pytest.mark.parametrize(
+    ("voices", "says"),
+    [
+        (LISTED, "still lists 'ginger-warm'"),
+        ({"speakers": {"speakers": []}}, "gives no list of its clones"),
+        ({"clones": {"clones": "soon"}}, "gives no list of its clones"),
+        ({"clones": {"clones": []}}, None),
+    ],
+    ids=["still listed", "no list", "not a list", "not listed"],
+)
+def test_a_404_to_the_delete_trashes_a_voice_only_once_the_services_list_shows_the_clone_gone(
+    voices_page, tmp_path, voices, says
+) -> None:
+    """A 404 is also what a service answers for an id it could not match: the record is the only way from here to the
+    clone (a consent revocation finds it by the record), so it stays unless the service's own list has no such clone."""
+    with fake_tts(speechlike(1.0, 24000), 24000, status=404, voices=voices) as (tts, seen), voices_page(tts) as c:
+        folder = tmp_path / "voices" / "ginger-warm"
+        folder.mkdir(parents=True)
+        (folder / "voice.json").write_text(json.dumps({"id": "ginger-warm", "tts": tts.split("/synthesise")[0]}))
+        answer = c.delete("/voice/ginger-warm")
+        assert {"delete": "ginger-warm"} in seen
+        if says is None:
+            assert answer.status_code == 200 and answer.json() == {"id": "ginger-warm", "removed_from_tts": False}
+            assert not folder.exists() and any((tmp_path / "voices" / ".trash").iterdir())
+        else:
+            detail = answer.json()["detail"]
+            assert answer.status_code == 502 and says in detail and "the voice is kept" in detail, answer.text
+            assert str(folder) in detail  # what to remove by hand, once the clone is known to be gone
+            assert (folder / "voice.json").is_file() and not (tmp_path / "voices" / ".trash").exists()
+
+
 def test_an_unsuitable_clip_is_not_made_into_a_voice(voices_page) -> None:
     with (
         fake_tts(speechlike(1.0, 24000), 24000, voices={"clones": {"clones": []}}) as (tts, seen),
@@ -445,6 +506,43 @@ def test_a_voice_revoked_while_it_is_cloned_is_deleted_and_not_kept(voices_page,
         assert refused.status_code == 403, refused.text
         assert "may not be made" in refused.json()["detail"]
         assert {"delete": "ginger-warm"} in seen
+        assert not (tmp_path / "voices" / "ginger-warm" / "voice.json").exists()
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["still listed", "not listed"])
+def test_a_404_to_deleting_a_clone_just_made_is_not_taken_as_gone(voices_page, tmp_path, monkeypatch, listed) -> None:
+    """The revocation landed while the clone was made, and the service answers 404 to its delete: the answer says the
+    clone may still be there unless the service's list shows it is not."""
+    from argus_mask.consent import ConsentStore, Revocation  # noqa: PLC0415
+    from argus_mask.editor import app as editor_app  # noqa: PLC0415
+
+    write_consent(tmp_path / "assets")
+    real = editor_app.client.clone_voice
+
+    clones: list[dict] = []  # what the service lists: the clone once made, if it lists it at all
+
+    def revoke_during(*args: object, **kwargs: object) -> dict:
+        made = real(*args, **kwargs)
+        if listed:
+            clones.append({"companion_id": "ginger-warm", "name": "Ginger"})
+        ConsentStore(tmp_path / "assets").revoke(
+            RELEASE, Revocation(requested_on="2026-01-10", effective_on="2026-01-10", by="B")
+        )
+        return made
+
+    def not_found(*_: object) -> None:
+        raise client.ServiceRefused("answered 404", 404)
+
+    monkeypatch.setattr(editor_app.client, "clone_voice", revoke_during)
+    monkeypatch.setattr(editor_app.client, "delete_voice", not_found)
+    voices = {"clones": {"clones": clones}}
+    with fake_tts(speechlike(1.0, 24000), 24000, voices=voices) as (tts, _seen), voices_page(tts) as c:
+        sha = check(c, speechlike())["sha"]
+        source = {"kind": "consented", "confirmed": True, "speaker": "A. Person", "release_sha256": RELEASE}
+        refused = c.post("/voice/create", json=make_body(sha, source=source))
+        assert refused.status_code == 403 and "may not be made" in refused.json()["detail"], refused.text
+        assert ("still lists 'ginger-warm'" in refused.json()["detail"]) is listed
+        assert ("delete it there" in refused.json()["detail"]) is listed
         assert not (tmp_path / "voices" / "ginger-warm" / "voice.json").exists()
 
 

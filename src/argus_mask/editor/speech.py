@@ -23,7 +23,7 @@ from argus_cortex import utc_now
 
 from argus_mask.config import SpeechSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
-from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
+from argus_mask.editor.scripts import MEDIAPIPE_RUN, HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
 from argus_mask.speech_eval import (
@@ -365,13 +365,11 @@ class SpeechJobs:
         assert s.script is not None and s.take is not None and s.landmarker is not None  # noqa: S101
         argv = [
             s.uv,
-            "run",
+            *MEDIAPIPE_RUN,
             "--with",
             "pillow",
             "--with",
             "playwright",
-            "--with",
-            "mediapipe==0.10.14",
             "--with",
             "numpy",
             "python",

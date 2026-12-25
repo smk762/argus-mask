@@ -15,9 +15,16 @@ from argus_mask.portraits import (
     generate_body,
     prompt_for,
     refusal,
+    seed_of_candidate,
     seeds,
     subject_line,
 )
+
+
+def test_a_seed_is_read_back_only_from_the_id_a_seed_makes() -> None:
+    assert seed_of_candidate(candidate_for_seed(42)) == 42
+    for other in ("s٤٢", "s42\n", "s", "x42"):  # Arabic-Indic digits: int() would read them as 42
+        assert seed_of_candidate(other) is None
 
 
 def test_seeds_parse_ranges_and_lists() -> None:

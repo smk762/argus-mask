@@ -51,15 +51,134 @@ def test_dockerfile_builds_the_wheel_with_the_version_arg() -> None:
     assert not any(re.match(r"\s*ENV\s.*SETUPTOOLS_SCM_PRETEND_VERSION", line) for line in lines)
 
 
+def _is_push_step(step: dict) -> bool:
+    """Whether *step* runs a Docker push: ``docker push``, ``docker image push``, with global flags,
+    ``docker compose push``, ``docker manifest push``, a build or bake with ``--push`` / ``type=registry`` /
+    ``push=true``, or inside ``sh -c`` / ``bash -c`` / ``eval`` strings."""
+    run = str(step.get("run", "")).replace("\\\n", " ")
+
+    def _has_push(text: str) -> bool:
+        def bare(found: re.Match[str]) -> str:
+            token = found[0]
+            if token[1:].startswith("type="):  # a quoted --output spec is an argument, not prose
+                return token[1:-1]
+            # Double quotes still run what is in $( ) or backticks.
+            return token.strip('"') if token.startswith('"') and ("$(" in token or "`" in token) else ""
+
+        # One pass, so a # inside quotes starts no comment and a quote inside a comment opens no string.
+        code = re.sub(r"""(?m)(?<!\S)#.*$|'[^']*'|"(?:\\.|[^"\\])*\"""", bare, text)
+        flags = r"(?:[ \t]+--?[\w-]+(?:[ \t=]+[^\s;&|]+)?)*"
+        docker = r"(?<![\w.-])docker(?:-compose)?" + flags
+        compose = rf"(?:compose{flags}[ \t]+)?"
+        push = re.search(rf"{docker}[ \t]+(?:(?:image|manifest)[ \t]+|{compose})push\b", code)
+        build_and_push = re.search(
+            rf"{docker}[ \t]+(?:buildx[ \t]+(?:build|bake)|(?:image[ \t]+)?build|{compose}build)\b"
+            r"[^\n;&|]*(?:--push\b|type=registry\b|\bpush=(?:true|1)\b)",
+            code,
+        )
+        return bool(push or build_and_push)
+
+    if _has_push(run):
+        return True
+    # Also scan quoted bodies handed to sh -c / bash -c / eval.
+    for match in re.finditer(
+        r"""\b(?:(?:ba|z|da)?sh[ \t]+(?:-[a-zA-Z]*c\b)|eval\b)[ \t]+('[^']*'|"(?:\\.|[^"\\])*")""", run
+    ):
+        inner = match.group(1)[1:-1]
+        if _has_push(inner):
+            return True
+    return False
+
+
+@pytest.mark.parametrize(
+    ("run", "pushes"),
+    [
+        ('docker push "$TAG"', True),
+        ('for tag in $TAGS; do docker push "$tag"; done', True),
+        ('if [ -n "$TAG" ]; then docker push "$TAG"; fi', True),
+        ("sudo docker push app", True),
+        ("(docker push app)", True),
+        ('id="$(docker push app)"', True),
+        ("xargs -n1 docker push < tags", True),
+        ("docker \\\n  push app", True),
+        ('docker tag app "app #1" && docker push app', True),
+        ("# don't wait\ndocker push app", True),
+        ('docker image push "$TAG"', True),
+        ('docker --context prod push "$TAG"', True),
+        ('docker buildx build --push -t "$TAG" .', True),
+        ('sh -c "docker push app"', True),
+        ("bash -c 'docker image push app'", True),
+        ('eval "docker push app"', True),
+        ("docker buildx build --output type=image,name=app,push=true .", True),
+        ('docker buildx build --output="type=image,push=true" .', True),
+        ("docker buildx build -o 'type=image,push=1' .", True),
+        ("docker buildx bake --push", True),
+        ("docker build --push -t app .", True),
+        ("docker compose push", True),
+        ("docker compose -f compose.yml push app", True),
+        ("docker-compose push", True),
+        ("docker compose build --push", True),
+        ("docker manifest push app:latest", True),
+        ("docker buildx build --output type=image,push=false .", False),
+        ("docker compose pull && git push", False),
+        ("# docker push app", False),
+        ("docker build . # then docker push app", False),
+        ('echo "docker push happens later"', False),
+        ("echo 'docker push happens later'", False),
+        ("docker pull app", False),
+    ],
+)
+def test_a_push_is_seen_wherever_the_shell_would_run_it(run: str, pushes: bool) -> None:
+    assert _is_push_step({"run": run}) is pushes
+
+
+def _version_check_gates_push(steps: list[dict], build_index: int) -> None:
+    check = next(i for i, s in enumerate(steps) if s.get("id") == "version-check")
+    check_step = steps[check]
+    assert "/health" in check_step["run"] and "WANT" in check_step["env"]
+    assert not check_step.get("continue-on-error"), "version-check must not ignore failures"
+    pushes = [i for i, s in enumerate(steps) if _is_push_step(s)]
+    assert pushes, "no docker push step found"
+    for push in pushes:
+        assert build_index < check < push, f"push step {push} does not follow build ({build_index}) and check ({check})"
+        cond = str(steps[push].get("if", "")).strip()
+        if cond:
+            assert "always()" not in cond and "failure()" not in cond, f"push step bypasses check: {cond}"
+            assert "success()" in cond, f"push step condition must require success(): {cond}"
+
+
 def test_release_checks_the_image_version_before_pushing() -> None:
     steps = _image_steps()
     build = steps.index(_build_step())
     assert not _build_step()["with"].get("push"), "the build must not push before the version check"
     assert _build_step()["with"].get("load") is True
-    check = next(i for i, s in enumerate(steps) if s.get("id") == "version-check")
-    assert "/health" in steps[check]["run"] and "WANT" in steps[check]["env"]
-    push = next(i for i, s in enumerate(steps) if "docker push" in str(s.get("run", "")))
-    assert build < check < push
+    _version_check_gates_push(steps, build)
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [
+            {"name": "build"},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}, "continue-on-error": True},
+            {"run": 'docker push "$TAG"'},
+        ],
+        [
+            {"name": "build"},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}},
+            {"if": "always()", "run": 'docker push "$TAG"'},
+        ],
+        [
+            {"name": "build"},
+            {"run": 'echo "docker push happens later"'},
+            {"id": "version-check", "run": "curl /health", "env": {"WANT": "1"}},
+        ],
+    ],
+    ids=["continue-on-error", "if-always", "echo-not-push"],
+)
+def test_version_check_gate_rejects_bypassed_or_spoofed_push(steps: list[dict]) -> None:
+    with pytest.raises(AssertionError):
+        _version_check_gates_push(steps, 0)
 
 
 def _ignored(path: str, patterns: list[str]) -> bool:

@@ -17,14 +17,14 @@ It lives in the mask repo and is built by Docker. It is not part of the `argus-m
 ```bash
 docker build -t argus-mask-a2f a2f/
 export A2F_TOKEN="$(openssl rand -hex 32)"   # the server refuses every stream without one
-docker run -d --name a2f --gpus all -p 127.0.0.1:8110:8110 -v a2f-data:/data -e A2F_TOKEN argus-mask-a2f
-curl -s http://127.0.0.1:8110/health
+docker run -d --name a2f --gpus all -p 127.0.0.1:8112:8112 -v a2f-data:/data -e A2F_TOKEN argus-mask-a2f
+curl -s http://127.0.0.1:8112/health
 ```
 
 Then point mask at it, with the same token:
 
 ```bash
-ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8110 ARGUS_MASK_A2F_TOKEN="$A2F_TOKEN" argus-mask serve --assets-dir assets
+ARGUS_MASK_DRIVER=a2f ARGUS_MASK_A2F_URL=http://127.0.0.1:8112 ARGUS_MASK_A2F_TOKEN="$A2F_TOKEN" argus-mask serve --assets-dir assets
 ```
 
 **The first start is slow.** The server downloads the model from Hugging Face (220 to 320 MB depending on the model, no account or token needed) and builds a TensorRT engine for the GPU it finds (about a minute on an RTX 3090). `/health` answers throughout with `"ready": false` and what it is doing. Both are kept in the `/data` volume, so later starts are ready in about two seconds.
@@ -39,13 +39,22 @@ The container needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datac
 |---|---|---|
 | `A2F_MODEL` | `james` | `mark`, `claire` or `james`: which character's regression model to load. See [Which model](#which-model). |
 | `A2F_GPU_SOLVER` | `0` | `1` runs the blendshape solve on the GPU. See [Measured](#measured). |
-| `A2F_PORT` | `8110` | The port inside the container. |
+| `A2F_PORT` | `8112` | The port inside the container. |
 | `A2F_HOST` | `0.0.0.0` | The address inside the container. Which host address it is published on is the `-p` flag's choice. |
-| `A2F_FPS` | `30` | The frame rate the model is warmed for. A stream asking for another rate reloads it (about a second). |
+| `A2F_FPS` | `30` | The frame rate the model is warmed for. A stream asking for another rate is refused: a reload takes about a second and would let a client stall the one-stream slot. |
 | `A2F_DATA` | `/data` | Where models and engines are cached. |
 | `A2F_TOKEN` | none: required | The shared secret `WS /drive` asks for, as `Authorization: Bearer <token>`; mask sends it from `ARGUS_MASK_A2F_TOKEN`. Unset, every stream is refused (503) and `/health` says so. |
 
-`A2F_TOKEN` is the access control on `WS /drive`: a client that does not send it is refused with 401 before it reaches the GPU, and while the server has none set it refuses every stream with 503. There is no opt-out, because a container that listens on `0.0.0.0` cannot tell who reaches it. There is no authentication on `/health` (model, version, usage), which stays open for argus-iris. Where the port is published still matters, and the image cannot enforce that: `A2F_HOST` is `0.0.0.0` inside the container and the `-p` flag decides the rest, so `-p 8110:8110` puts the GPU on every network the host is on. Publish it on `127.0.0.1` (as above, and compose's default), or on an address only the broker's host can reach, or firewall it to that host. The token crosses the network in the clear unless something in front adds TLS. Sockets opened by a web page (anything carrying an `Origin` header) are refused, so a site cannot drive the GPU through a visitor's browser; that guards against browser hijacking only, and any other client simply sends no `Origin`.
+`A2F_TOKEN` is the access control on `WS /drive`: a client that does not send it is refused with 401 before it reaches the GPU, and while the server has none set it refuses every stream with 503. There is no opt-out, because a container that listens on `0.0.0.0` cannot tell who reaches it. There is no authentication on `/health` (model, version, usage), which stays open for argus-iris. Where the port is published still matters, and the image cannot enforce that: `A2F_HOST` is `0.0.0.0` inside the container and the `-p` flag decides the rest, so `-p 8112:8112` puts the GPU on every network the host is on. Publish it on `127.0.0.1` (as above, and compose's default), or on an address only the broker's host can reach, or firewall it to that host. The token crosses the network in the clear unless something in front adds TLS. Sockets opened by a web page (anything carrying an `Origin` header) are refused, so a site cannot drive the GPU through a visitor's browser; that guards against browser hijacking only, and any other client simply sends no `Origin`.
+
+### From another machine
+
+The server speaks plain `http://` and `ws://`: it has no TLS of its own, so on a network the token can be read by anything on the path, and whoever reads it can drive the GPU. Mask's `a2f` driver therefore does not send `ARGUS_MASK_A2F_TOKEN` to a plain `http://` address other than this machine's own (`localhost`, `127.0.0.1`, `::1`): it stops and says why. To drive the GPU from another host, use one of these:
+
+- **TLS in front.** Keep the container published on `127.0.0.1`, and on the same host run a reverse proxy that holds the certificate and forwards to it, WebSocket upgrade included. With Caddy that is `a2f.example.net { reverse_proxy 127.0.0.1:8112 }`. Then give mask `ARGUS_MASK_A2F_URL=https://a2f.example.net`: the driver opens `wss://` and the token is encrypted on the way.
+- **A link that is already encrypted.** Over WireGuard or Tailscale, publish the port on that interface's address only (`-p <its address>:8112:8112`) and set `ARGUS_MASK_A2F_INSECURE_TOKEN=1` on mask, which says the network between the two is trusted. An SSH tunnel to the loopback port needs no switch: mask then talks to its own `127.0.0.1`.
+
+Do not set `ARGUS_MASK_A2F_INSECURE_TOKEN` for a plain LAN or the internet. A token that has crossed one in the clear may have been read: set a new `A2F_TOKEN`, restart the server, and give mask the new one.
 
 ## Protocol
 
@@ -77,7 +86,7 @@ The image has no argus-cortex, so `server.py` builds the body by hand (`health_b
 
 - A failure at any point is `{"error": "..."}` and the socket closes.
 - **One stream at a time.** A second gets `{"error": "busy: ..."}` and a close.
-- The sample rate must be 16000; the client resamples. `fps` is 1 to 240.
+- The sample rate must be 16000; the client resamples. `fps` must be the warmed `A2F_FPS` (1 to 240).
 - A stream of N samples gives `ceil(N * fps / 16000)` frames. Frame `i` is the face at `i / fps` seconds.
 - A client that disconnects without `{"end": true}` ends its stream; the next one starts clean.
 
@@ -126,7 +135,7 @@ The engine is built for one stream. The SDK's defaults build it for 128 at once,
 - **`worker/main.cpp`** is the only C++. It loads one model through the SDK's blendshape-solve executor, reads framed audio on stdin and writes framed weights on stdout. At the end of a stream it flushes the frames the model was holding back, then resets the SDK's executor and audio buffer.
 - **One worker, reset between streams**, and not a fresh process for each. `a2f-worker <model.json> --selftest clip.f32` is the evidence that this is safe: the same clip gives bit-identical weights fed whole, fed in 40 ms chunks, and again after an unrelated stream and a reset. A reset costs nothing, where a fresh process costs a second and a second copy of the model in VRAM while a spare warms up.
 - **`server.py`** owns the network and never touches the GPU. If the worker dies, mid-stream or idle, the stream in progress gets an error and a new worker is loaded; `/health` is not ready for the second that takes.
-- **`check.py`** runs the protocol against a live server with real audio: `A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8110 speech.wav`. It needs the GPU, so it is run by hand and not in CI.
+- **`check.py`** runs the protocol against a live server with real audio: `A2F_TOKEN=<the server's> python a2f/check.py http://127.0.0.1:8112 speech.wav`. It needs the GPU, so it is run by hand and not in CI.
 - **Engines are named for the GPU and TensorRT version** they were built with (`network-b1-trt10.13.3.9-nvidia-geforce-rtx-3090.trt`), because an engine runs on nothing else. A new card or a new image builds a new one beside the old.
 - **Model revisions are pinned** in `server.py`, so a change to the upstream repositories cannot change what a deployment runs. So is each model file's size and sha256 (`MODEL_DIGESTS`): a download that is cut short or altered is deleted, never installed.
 

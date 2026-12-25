@@ -130,6 +130,9 @@ def shell(title: str, body: str, path: str | None = None) -> str:
 """
 
 
+ROBOTS = f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n"
+
+
 def sitemap(out: Path) -> str:
     """sitemap.xml: every page built into *out*, by the same absolute URL its canonical link gives. The 404 is not a
     page of the site, so it is in neither."""
@@ -233,6 +236,7 @@ def faces_for(clips: list[dict], out: Path, local: Path | None) -> None:
                     "--no-rest",  # a clip carries its rest set (clip.json); no server reads this folder
                 ],
                 check=True,
+                timeout=300,
             )
         for extra in [*target.glob("*.glb"), *target.glob("*.zip")]:
             if extra.name not in {f["file"] for f in files}:
@@ -255,7 +259,7 @@ def main() -> None:
         sys.exit("index.html has lost the strip marker")
     page = page.replace(MARKER, strip_html())
     (out / "index.html").write_text(page, encoding="utf-8")
-    for name in ("demo.css", "docs.css", "player.js", "og.png"):
+    for name in ("demo.css", "docs.css", "player.js", "og.png", "favicon.ico"):
         shutil.copyfile(HERE / name, out / name)
     (out / "vendor" / "dh").mkdir(parents=True)
     for name in DH_FILES:
@@ -268,6 +272,7 @@ def main() -> None:
     except docs_page.Refused as exc:
         sys.exit(str(exc))
     (out / "sitemap.xml").write_text(sitemap(out), encoding="utf-8")
+    (out / "robots.txt").write_text(ROBOTS, encoding="utf-8")
     (out / "404.html").write_text(shell("Not found · Argus Mask", NOT_FOUND), encoding="utf-8")
     faces_for(clips, out, args.faces_from)
 

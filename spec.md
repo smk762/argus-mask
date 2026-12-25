@@ -30,7 +30,7 @@ Do not rebuild these.
   - `server.WriteGuard` / `cross_site_refuse` / `env_flag`.
   - `gpu.free_vram_mb` for the `/health` report. Mask does not take the GPU lease (see [GPU](#gpu)).
 - **three.js** renders glTF morph targets in the browser. **`@lookingglass/webxr`** (with Looking Glass Bridge on the display host) adds the Go in 0.2.
-- **MPFB** (the MakeHuman plugin for Blender) builds the stock head. Its core assets (base mesh, targets, skins) are CC0, and since 2.0.15 its `faceunits01` pack adds the ARKit face shapes under their standard names (`browDownLeft`, `eyeBlinkLeft`). It is an authoring tool, run once per head. Nothing in the package imports it.
+- **MPFB** (the MakeHuman plugin for Blender) builds the stock head. Its core assets (base mesh, targets, skins) are CC0, and since 2.0.15 its `faceunits01` pack adds the ARKit face shapes under their standard names (`browDownLeft`, `eyeBlinkLeft`). It is an authoring tool, run once per head inside headless Blender. The runtime never imports it, and it is not distributed with the package; `src/argus_mask/editor/build_head.py` calls the user-installed GPL MPFB addon at build time only.
 - **ICT-FaceKit Light** (MIT): 53 ARKit-style expression shapes and 100 identity shape modes, with eyes, teeth, gums and tongue, but no hair and no skin texture. It is the candidate template for fitting a head to photos in 0.3, not the stock head.
 - **A TLS proxy on the LAN** (Caddy, on the operator's own domain). Mask speaks plain HTTP and WebSocket and leaves TLS to the proxy.
 - **argus-pkg-template** scaffolds the package, CI and release.
@@ -76,7 +76,7 @@ The server:
 - `WS /drive`: the first message is JSON (`fps`, `sample_rate`); the server answers with the names of its weights; then 16 kHz mono float32 PCM in, and one message out per animation frame (its number and the weights). `{"end": true}` flushes the tail.
 - `GET /health`: whether it is ready, which model, and why not if not.
 - One stream at a time. Mask already allows one source per face, and 0.1 runs one face at a time against it.
-- Inside, a small C++ worker holds the model and is reset between streams; a Python front owns the network and the first-start work. A reset was checked to give bit-identical frames for the same audio. Port 8110.
+- Inside, a small C++ worker holds the model and is reset between streams; a Python front owns the network and the first-start work. A reset was checked to give bit-identical frames for the same audio. Port 8112.
 - The default character model is `james`. On real speech `mark` holds the jaw to one side; `james` is symmetric and opens further. That rests on one clip.
 - Measured on the RTX 3090: about 0.5 GB of VRAM, 0.28 s behind the audio, ready two seconds after a warm start. The image is 4.3 GB and is not published: it contains NVIDIA's CUDA and TensorRT runtime libraries, whose redistribution terms nobody has read yet.
 
@@ -103,7 +103,7 @@ One head is the project's mock data, built with MPFB. The repo carries the recip
 - **18 and over, and dressed.** The recipe refuses a MakeHuman age below 0.3542, which is 18 years on MakeHuman's scale, and a preset with no clothes. Every head wears at least an outfit.
 - **Shapes on every part.** Eyelashes, eyebrows, teeth and tongue are separate meshes, and glTF cannot drive one mesh from another. MPFB 2.0.18 transfers the face shapes onto them itself; the script calls it. `inspect` reports any mesh under the head that has no morph targets.
 - **Budget for weak screens.** A Raspberry Pi and a base Apple-silicon Mac both render it, and the Go renders it 66 times a frame: at most 45k triangles and 2k textures for the whole head (30k at first; 35k once heads wore clothes, a garment adding 1–5k beside MakeHuman's 7k teeth; 45k while the weakest panels are not targets). Textures are PNG or JPEG, with no Draco, meshopt or KTX2, because the viewer loads no decoder.
-- **Licences are settled.** MPFB's own pack metadata and the MakeHuman asset-pack pages state CC0 for the base mesh and targets, for the `faceunits01` face shapes, and for every skin, hair, eye, brow, lash, teeth and tongue asset used. MPFB's code is GPL, but none of it is in the exported model.
+- **Licences are settled.** MPFB's own pack metadata and the MakeHuman asset-pack pages state CC0 for the base mesh and targets, for the `faceunits01` face shapes, and for every skin, hair, eye, brow, lash, teeth and tongue asset used. MPFB's code is GPL: `src/argus_mask/editor/build_head.py` calls the user-installed addon inside headless Blender at build time only (MPFB is not distributed with the package), and none of its code is in the exported model.
 
 The first head, `stock-01`, is 23,184 triangles and 5 MB, with all 52 shapes.
 
@@ -168,7 +168,7 @@ The package is scaffolded from `argus-pkg-template` with the CLI and server opti
 
 - `GET /health`: version, the driver and whether it answers, free VRAM, `read_only`, which faces have a live source.
 - `GET /faces`, `GET /face/{id}` (the manifest), `GET /face/{id}/model` (the `.glb`). Ids only, no path input.
-- `WS /session/{face_id}/source`: first message is JSON (`sample_rate`, `channels`, `format`, optional `seed`), then binary PCM, then `{"type": "end"}`. The server answers `ready` once the stream is open and `done` when every frame is out. A refusal is an `error` message with the reason, then a close. A second source for the same face is refused. A source sends no faster than real time plus about a second: a viewer that falls 2048 messages behind is dropped.
+- `WS /session/{face_id}/source`: first message is JSON (`sample_rate`, `channels`, `format`, optional `seed`), then binary PCM, then `{"type": "end"}`. The server answers `ready` once the stream is open and `done` when every frame is out. A refusal is an `error` message with the reason, then a close. A second source for the same face is refused. On the source side, each audio message is capped at 4 MiB (`MAX_CHUNK_BYTES`; larger messages end the stream with an error and close), and the server processes one message through the driver before reading the next, so a fast source is backpressured on the socket rather than queued unboundedly in memory. On the viewer side, a viewer that falls 2048 messages behind is dropped.
 - `WS /session/{face_id}/view`: first message is the stream header, then binary audio chunks and JSON frames, then an `end`. A viewer that joins mid-stream gets the header and then whatever comes next.
 - Both sockets apply the write guard's origin rule by hand, because neither CORS nor `WriteGuard` covers a WebSocket: no `Origin`, the server's own host, or a configured origin.
 - `GET /`: the viewer. Static files in the package (plain ES modules, three.js vendored, no build step), the pattern argus-survey uses for its bundled viewer.

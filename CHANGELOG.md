@@ -7,6 +7,115 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
+  the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
+- **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
+- **Delete on the Broadcast page**, for any face, the editor's own or not. It calls
+  `DELETE /saved/{id}?from=export&any=1` (behind the `WriteGuard` origin and read-only checks) and moves the face to
+  `assets/.trash/`. A face an alias points at is refused, and so is a folder the editor did not make that has no
+  `manifest.json`. Without `any=1`, as on the Saved faces page, only a face the editor made (its `preset.json`, or a
+  guided head's `build.json`) can be deleted.
+- **The editor's HTTP API is a published contract** (#216, step 1): `schema/editor-api.openapi.json`, written by
+  `argus-mask schema` and checked in CI. It has its own version (`EDITOR_API_VERSION`, 1.0), which the editor
+  reports on `/health` as `wire.editor_api` and as the version of its `/openapi.json` (was the package's).
+
+
+### Changed
+
+- **argus-cortex 0.23 and argus-ci v1.5.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.5.0,
+  and `faces.sha256_file` is cortex's own. The suite rules' new findings are in the baseline.
+- CI runs the tests in four processes (`test-workers: 4`), so a PR waits less for them.
+- **The Audio2Face server's port is 8112** (#312), the port SUITE.md gives it. It was 8110, which SUITE.md gives to
+  argus-realms. Recreate the a2f container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that
+  names 8110.
+- **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
+  and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
+  configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.
+- `lam/Dockerfile.base` names its CUDA image by digest as well as tag, so a tag pushed again changes nothing.
+- `record` raises `NoBrowserError` (a `RecordError`) when no browser starts at all, apart from one that starts and
+  cannot render the face.
+
+### Fixed
+
+- **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
+- The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
+- **The hosted demo serves `/favicon.ico`**, the Dragonhound icon, where browsers asking for it got a 404.
+- Deleting a voice on the Voices page asks the TTS service that holds the clone, whatever service the page names. A
+  voice whose service is not an HTTP one is refused with a 409 and kept, not trashed.
+- `record` refuses a clip name that differs only in case from its own WAV, take or frames, which on a case-insensitive
+  file system (macOS, Windows) would overwrite them.
+- `lam/refine_gaussians.py` reads `offset.ply` up to the same size limit as other archive members, and `a2f/check.py`
+  reports a malformed URL instead of raising.
+- The editor sends a recording's WAV as `audio/wav` and its take as `application/x-ndjson`, where the type was
+  guessed from the file name. `argus-mask schema` no longer ends in a traceback on a malformed setting.
+- **Speech in a cloned voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo speaks in an
+  owned clone only for its owner, and would tell `say`, `POST /speak` and the editor that their own voice does not
+  exist. Set the token where the server and `say` run too, or in the suite file. It is still never sent
+  over plain http to a host you have not listed: the speech is asked for without it, and a refusal says why.
+- **The rest fit, the speech check and the LAM image install again.** All three pinned MediaPipe 0.10.14, which PyPI no
+  longer offers. They now pin 0.10.21, and a test keeps the image and the editor on one version. An image already built
+  keeps working.
+- The rest fit and the speech check run on Python 3.12 in an environment of their own, where a checkout on 3.13 had no
+  MediaPipe to install. The rest fit also brings its own Playwright.
+- `lam/frontend.py` and `lam/likeness.py` stop the MediaPipe detector after 120 s and say so, where a detector that
+  hung held the head build or the likeness score for ever. The release gate's check that the image copies only the
+  wheel from the build stage now refuses `/dist/.` and `/dist/*` too.
+- **Deleting a voice no longer trashes its record on a 404 alone.** A TTS service also answers 404 for an id it could
+  not match, and the record is the only way from the editor (a consent revocation included) to the clone. The record
+  goes once the service's own list shows the clone is not there; otherwise the delete is refused (502) and says what
+  to check. The same holds for the clone removed when a revocation lands while a voice is being made.
+- `consent revoke` reports a face whose folder would not move to the trash as a removal that failed, by its id
+  (`Withdrawal.faces_failed`), where it was listed with folders that could not be read.
+- **Two stars set at once are both kept**, and a `favourites.json` that cannot be read is no longer written over
+  with a list of one: the star is refused (500) with what to do, and the file stays as it was.
+- A guided step cut short between holding a file and swapping it leaves no `.was` file behind after the next read.
+- The Audio2Face server writes its model JSON aside and renames it in, so a write cut short never leaves half a file.
+- A turns report whose `threshold` is `true` or `false` is refused, not read as 1 or 0.
+- `fetch_stock_head.py` reports a download cut short mid-body as a fetch error, not a traceback.
+  `make_asset_catalogue.py` reads a `Content-Length` that is not ASCII digits as no size, and refuses `tries` under 1
+  by name.
+- The demo's reach check (`demo/bombadil/reached.mjs`) counts a page with no caption or scrubber field as not having
+  shown one, where it crashed or counted the caption as seen.
+- The age read ranks a face whose `bbox` curator sent as an object last, where it stopped the step with a `KeyError`.
+- The demo's docs build refuses, with what to check, when a `git` call does not answer in 60 s, where it waited
+  for ever.
+- A stream the Audio2Face server ends with an error reports that error, where it sometimes said only that a2f closed
+  the stream (when the server had closed before the next audio was sent).
+- The Audio2Face server refuses a stream whose `fps` is not the warmed `A2F_FPS`, where another rate reloaded the
+  model (about a second) and a client could stall the one-stream slot by alternating rates.
+- A consent check whose server closes before any status line is treated as unreachable, as a connection reset on
+  the same path already was, not as a reply that broke HTTP.
+- The editor's `server_get` strips a trailing slash from the server URL, so `--server-url http://host:8000/` no
+  longer requests `//health`.
+- Export answers with the face id, not the host's absolute assets path.
+- A guided save with some but not all look-alike fields filled is refused on the page, naming the missing fields.
+- Generated voice candidates take the lowest unused `candidate-N.wav` name, so a removal cannot reuse a name still
+  in the set.
+- `GuidedStore.change` reports a build removed before the write as `NoSuchBuild`, as `keep` and `_stage` already did.
+- The 0.5.0 changelog entries for `ARGUS_GPU_COORDINATOR` now agree: it left `.env.example`.
+- The LAM image installs MediaPipe from a hashed lock (`lam/mediapipe-requirements.txt`), so a rebuild cannot silently
+  change the tracker's transitive packages.
+- Curator's age call labels a JPEG or WEBP as that type, not always `image/png`.
+- `a2f/check.py` reads a health reply up to a size and a deadline, where a slow drip could hang the check.
+- The LAM base image deletes the FBX SDK wheel in the same step that installs it.
+- A LAM docker client that misses its wait is reaped after it is killed, and a likeness picture is closed after
+  its header is read.
+- A failed alias reload on Saved faces is reported, not left as an unhandled rejection.
+
+### Security
+
+- **A script that names an unconfigured TTS service on a `GET` must send `X-Argus-Mask: 1`** (`GET /voices?tts=…`
+  on the editor). Without it, and without a browser's same-origin mark, the request is refused (403), so another
+  site's page cannot make the editor call a service you never configured. The editor's own page sends it.
+- **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
+  assets root. The other joins the suite's `inter-path-join` rule named (a recording's name, a framing's model, a
+  saved face's model file, a pack's download, a bake's outputs, the shape fit's files) check the segment where it is
+  joined, and leave the baseline (51 hits to 38).
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
@@ -24,25 +133,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The editor's hair picker marks `bob01` and `bob02` "covers an eye" and lists them last (#59).
 - Updated from argus-pkg-template 8937f34: CI checks the branch rules and the published docs, `docs/cli.md` is the
   generated CLI reference (`make docs`), and tests hold the version, image and Python-matrix rules.
-
-### Fixed
-
-- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
-  not "stopped", and the next job does not start early.
-- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
-  asks the editor until it can say whether one is playing.
-- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
-  list has its own wait while the service loads its model.
-- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
-- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
-- A LAM splat archive's member names are checked as the archive wrote them.
-- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
-  never does is refused as a `PackError`.
-- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
-  `IsADirectoryError`.
-
-### Changed
-
 - Package metadata: PyPI keywords and Trove `Topic ::` classifiers, so PyPI lists the package under its subject. They reach PyPI with the next release.
 - **The Audio2Face server needs `A2F_TOKEN`** (suite rule `admin-fail-open`). With none set it refuses every
   `WS /drive` with 503, where it used to let any client that reached the port drive the GPU; its `/health` answers
@@ -66,6 +156,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Stopping a guided build job while its result is being written now waits for the write: the job says what was stored,
+  not "stopped", and the next job does not start early.
+- The editor's Broadcast page no longer offers Stop for a broadcast whose start reply was lost and so has no id; it
+  asks the editor until it can say whether one is playing.
+- A TTS service's `/health`, `/speakers` and `/clones` replies are read up to a size and a time limit, and each voice
+  list has its own wait while the service loads its model.
+- The hosted demo says so when the browser has no WebGL, instead of showing an empty stage.
+- The hosted demo clears the last clip's caption as soon as the next clip is ready, not a frame later.
+- A LAM splat archive's member names are checked as the archive wrote them.
+- An asset pack's member paths are resolved until they stop changing (argus-cortex's `safe_join`), and a path that
+  never does is refused as a `PackError`.
+- A guided build's work file named as a folder that is already there is refused with a `GuidedError`, not an
+  `IsADirectoryError`.
 - **The Voices page sends no recording to a TTS service whose `/health` does not answer**: making a voice is refused
   (502) when the service's `/health` fails or is not a JSON object. It was read as "not hosted", so a hosted engine
   with a failing `/health` could be sent a real person's clips. A service still loading its model (503) is
@@ -166,9 +269,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable. It used to surface when the step ran.
 - `argus-mask plate --darkroom` no longer reads its default through the option's `envvar`; unset, it resolves as
   above (mask's variable, the suite's, then `http://localhost:8106`).
-- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK`: with a broker, the URL and token are enough. It keeps
-  `ARGUS_GPU_COORDINATOR`, empty, now described as the setting for a host with no broker (`lease`: the host lock
-  file). `compose.yaml` still passes both through for a host that sets them.
+- `.env.example` drops `ARGUS_GPU_BROKER_FALLBACK` and `ARGUS_GPU_COORDINATOR`: with a broker, the URL and token
+  are enough. Cortex still reads `ARGUS_GPU_COORDINATOR` from the environment as an override.
 
 ### Fixed
 
@@ -195,8 +297,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name.
 - Speech, rest-fit and turns re-check the sha256 of the head they serve, so a head changed after its hash is refused
   rather than measured; a turns report that does not say its threshold is refused.
-- **The release image's bases are pinned by digest**: `python:3.11-slim` and the `uv` binary copied into the image
-  (now 0.13.5) change only by a commit; dependabot proposes updates.
+- **The release image's bases are pinned by digest** (in `Dockerfile`, checked by `tests/test_release_gates.py`):
+  `python:3.15-slim` and the `uv` binary copied into the image (now 0.13.5) change only by a commit; dependabot
+  proposes updates.
 - A consent revocation reserves its name in the bin before moving there, so a revocation landing at the same moment
   never puts one folder inside the other.
 - lam: a portrait download is checked against the image sha256 in darkroom's record (a body cut short with no
@@ -250,14 +353,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stopping a likeness job while it writes its result waits for the write and reports `done`, not `stopped` beside a
   stored result.
 - The image's `latest` tag moves only for the newest final release: never for a pre-release or a fix tagged on an
-  older line. The demo deploys a tag (production) or a dispatch only once CI has passed on that commit.
+  older line.
+- **The hosted demo's production is a release tag** (`pages.yml`, by argus-ci's pages-deploy standard): a `v*` tag
+  deploys mask.dragonhound.dev, and each `dev` commit that passed CI deploys staging
+  (dev.argus-mask.pages.dev, noindex). Until now `dev` was production (0.3.0). A tag or a dispatch deploys only once
+  CI has passed on that commit.
 - `lam/portraits.py` reads a multi-line server-sent event whole, and a stream that ends with no record is an error
   with darkroom's reason, not an empty record. `lam/preflight.py` refuses an `.npy` whose header disagrees with its
   size before allocating anything.
 - `compose.yaml` says the a2f server has no auth: publish it only where the broker's host alone can reach it.
 - **The image runs as `mask` (uid 1000), not root.** The server only reads `/assets` (compose mounts it read-only) and
-  the suite file (via `group_add` 8120), so a host whose assets directory is world-readable or owned by uid 1000 needs
-  nothing. Otherwise make it readable to uid 1000 (`chmod -R o+rX` or `chown -R 1000:1000` on `ASSETS_DIR`).
+  the suite file (via `group_add` 8120), so a host whose assets directory is owned by uid 1000 needs nothing.
+  Where the editor runs as another user, run the container as that user instead (`user: "<uid>:<gid>"` in a compose
+  override; `group_add` still applies). `chown -R 1000:1000` on `ASSETS_DIR` suits only a host where nothing else
+  writes there: it locks that editor out of its own files. Group access (mode `750`/`640` with a matching
+  `group_add`) is not enough: consent records are written mode `600`, and the folders the editor saves or exports
+  are mode `700`, so only their owner can read them. Do not make `ASSETS_DIR` world-readable (`chmod -R o+rX`),
+  because it holds `.consent/`, `.trash/` and `.guided/` records.
 
 - **A voice a service renamed is checked and revoked by the service's id.** A TTS service may give a voice its own id
   (echo's grok engine: xAI's) and list it by that. The record now keeps the `companion_id` `/clone-voice` answered
@@ -307,34 +419,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the GPU broker at startup (its lifespan, `argus_cortex.gpu.aregistered` around the live coordinator), keeps it
   registered, and sends `DELETE /tenants/argus-mask` on shutdown, so iris knows the `a2f` resident before the first
   stream. It never blocks startup and does nothing without a broker URL. The editor does not register.
-
-### Changed
-
-- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
-  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
-  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
-  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
-- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
-  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
-
-- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
-  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
-  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
-- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
-  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
-  stutter on m, b, p) and widened every opening.
-- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
-  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
-  old default takes the new one, and one that chose its own framing keeps it.
-
-- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
-  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
-  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
-  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
-  check: it is standard library only.
-
-### Added
-
 - **Accessories spike** (#67): a committed procedural earpiece (`viewer/accessories/`) layers on a
   splat or mesh head bone via `?accessory=earpiece`. Splat heads use a post-Gaussian overlay (the
   vendored scene draws under the splats). Record poses match; img2threejs stays an optional authoring
@@ -476,6 +560,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A splat head ends in a soft edge** (#153) in place of ragged wisps under the collarbone, over a plain colour
   and over a backdrop, and in recordings.
 
+### Changed
+
+- **argus-cortex `>=0.15,<0.16`** (was `>=0.14,<0.15`). `ARGUS_GPU_BROKER_URL` and `ARGUS_GPU_BROKER_TOKEN` are all
+  the broker needs: the URL alone selects it (`live_coordinator()` follows cortex here), and the manifest is found at
+  `/app/gpu-tenant.yaml`. `compose.yaml` no longer defaults `ARGUS_GPU_COORDINATOR` to `none` and drops
+  `ARGUS_GPU_TENANT_MANIFEST`; `.env.example` likewise. Set `ARGUS_GPU_COORDINATOR=none` to ignore a broker URL.
+- `gpu-tenant.yaml`: the `a2f` resident drops `base_url: http://morpheus:8110`. The broker places it on the node
+  whose agent reports the `a2f` container (by name, else compose service) at the port it publishes.
+
+- **A splat head's shot is chosen with its backdrop** (#151, wire 1.8: `FaceScene.shot`): close (head and
+  shoulders) or wide (a floating head with room around it), in the editor's Saved faces beside the backdrop, kept in
+  `scenes.json`, and `?shot=` on a screen. Unchosen, it is as before: close over a scene, wide on a plain background.
+- **A rest set's lip-parting shapes rest only** (`motion.js`): `mouthUpperUp`, `mouthLowerDown` and `jawOpen` drop
+  out while the face speaks, as the rest of its mouth halves. Held open under speech they fought every closure (a
+  stutter on m, b, p) and widened every opening.
+- **A splat head is drawn with a long lens** (#151): 23° from 1.6 m, as its portrait was taken, in place of 50° from
+  0.7 m, which made a head read narrower, longer and older. The head fills the frame as before; a manifest with the
+  old default takes the new one, and one that chose its own framing keeps it.
+
+- **Face ids, pack ids, cache keys, asset folder, recording and splat folder names are checked by argus-cortex's
+  `fs.safe_name`** (ai-code-auditor#60), each with its own pattern in place of safe_name's default, so every check
+  is exactly as strict as before. `models.is_face_id` replaces the three module copies of the face id regex, and
+  `models.is_safe_name` is the one place a pattern meets safe_name. `scripts/fetch_stock_head.py` keeps its own
+  check: it is standard library only.
+
 ### Fixed
 
 - **Voices are listed from agent-composer's rag-chat.** A TTS URL ending `/synthesise/pcm` was not taken for the
@@ -519,7 +628,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deployed commit with a version header (version, commit, PyPI, GitHub), recorded in `docs/sources.json` with a
   sha256 per file. The build fails closed on an opsec hit, and on clips the engine has changed since. The demo page
   gets a Docs link and a "Made with" line from each clip's record, and unknown paths get a real 404. The demo now
-  deploys from `dev`, not `main`.
+  deploys from `dev`, not `main` (until 0.5.0, where a release tag became production and `dev` staging).
 - **Hosted demo** (#118). `demo/`: a static page that replays recorded clips (a take and its audio) with the viewer's
   own modules, with pause, scrub, captions and what made each clip; `demo/make_clips.py` makes the clips (TTS as
   `say`, Audio2Face as `drive`), `make demo` builds the site, and `pages.yml` deploys it to mask.dragonhound.dev.
@@ -601,9 +710,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`--scene none` to leave it out). `GET /face/{id}/scene` (`FaceScene`).
 - **`?scene=lake`**: an alpine lake at dusk, the third scene, a plate made with `argus-mask plate generate`
   through darkroom in one step (FLUX.1 schnell, Apache-2.0, with darkroom's depth map).
-
-### Fixed
-
 - **A recorded frame could be the one before** (#108). `pose()` resolved inside the draw, before the browser had
   presented it, so a screenshot taken at once could show the previous frame (an idle half-blink, the last pose).
   It now resolves two frames later, for meshes and splats. A new test records a real stock head twice (head and
@@ -886,7 +992,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
   when the model sends no frame for 10 s while audio waits on it.
 
-[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/smk762/argus-mask/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/smk762/argus-mask/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smk762/argus-mask/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smk762/argus-mask/compare/v0.3.0...v0.4.0

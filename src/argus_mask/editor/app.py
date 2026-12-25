@@ -10,10 +10,14 @@
 ``GET  /face/{id}``, ``/face/{id}/model``  a face, for the page: ``?from=preview`` or ``export``; by default
                                         the editor's preview, else its export
 ``GET  /cache/{key}``, ``/cache/{key}/model``  an earlier build, by the key /build answered with
+``GET  /thumb/{id}``                    the stored picture of a face (``?from=preview|export``), 404 until one is made
+``PUT  /thumb/{id}``                    store the picture a page rendered (``?model=<sha256 it showed>``, a JPEG)
+``PUT  /favourites/{id}``               ``{"on": true}``: star an exported face, or take the star off
 ``GET  /saved``                         every face in the assets root and every preview, newest first
 ``GET  /saved/{id}/preset``             the preset behind a face the editor made (``?from=preview|export``)
 ``POST /saved/{id}/rename``             ``{"id": new id, "name": new name}``: the export and the preview together
-``DELETE /saved/{id}``                  move a face the editor made to ``.trash/`` (``?from=preview|export``, default both)
+``DELETE /saved/{id}``                  move a face the editor made to ``.trash/`` (``?from=preview|export``, default both;
+                                        ``?any=1``: also one the editor did not make)
 ``GET  /faces.html``                    the saved-faces page
 ``GET  /guided.html``                   the guided head builder page (#174)
 ``GET  /guided``, ``/guided/{id}``      the guided builds, and one's record: every step's result, each with its status
@@ -66,26 +70,30 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import http.client
 import json
 import re
+import shutil
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import AsyncIterator
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal, NoReturn
+from typing import Annotated, Any, Literal, NoReturn
 
 import numpy as np
 import structlog
+from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
 from argus_cortex.service import DependencyCheck, install_health
-from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from argus_mask import __version__, client
 from argus_mask.audio import AudioError, decode_wav, read_wav
@@ -105,9 +113,11 @@ from argus_mask.config import (
 from argus_mask.consent import ConsentStore, refusal, service_voice_id, voice_disclosed, voice_of, voice_refusal
 from argus_mask.editor.age import AgeError, AgeJobs
 from argus_mask.editor.age import Busy as ReadingAge
+from argus_mask.editor.api import EDITOR_API_VERSION
 from argus_mask.editor.broadcast import Broadcasts, RecordOptions, recording_ready
 from argus_mask.editor.broadcast import Busy as Broadcasting
 from argus_mask.editor.builder import PLACES, Builder, BuildError, Busy, NoPreview, NotOwned, Refused, Taken
+from argus_mask.editor.favourites import Favourites
 from argus_mask.editor.guided import (
     CannotOverrule,
     Check,
@@ -171,7 +181,7 @@ from argus_mask.models import (
 from argus_mask.portraits import DEFAULT_STYLE, TEMPLATES
 from argus_mask.server.app import VIEWER_DIR, add_scene_routes, install_guards, model_response, read_body
 from argus_mask.voice import analyse, assess
-from argus_mask.web import open_http
+from argus_mask.web import open_http, sends
 
 log = structlog.get_logger(__name__)
 
@@ -192,6 +202,7 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
     """GET *path* on the argus-mask server: (status, JSON, why not), never raising."""
     if urllib.parse.urlsplit(base).scheme not in ("http", "https"):  # urllib also opens file:, ftp: and data:
         return None, None, f"{base!r} is not an http(s) address: point the editor at the server with --server-url"
+    base = base.rstrip("/")  # a trailing slash plus path's leading slash would be a double slash, often a 404
     try:
         with open_http(f"{base}{path}", timeout=SERVER_TIMEOUT_S) as reply:
             status, body = reply.status, reply.read()
@@ -223,6 +234,11 @@ def server_get(base: str, path: str) -> tuple[int | None, dict | list | None, st
 MAX_TEXT = 5000  # characters a broadcast may say: a long paragraph or two
 
 
+class Favourite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
+
+
 def face_row(face: dict) -> dict:
     """A served face as the Broadcast page lists it. A server that predates ``cleared`` is read by its kind.
 
@@ -245,11 +261,16 @@ def wav_from_bytes(data: bytes, name: str) -> tuple[np.ndarray, int]:
     return decode_wav(data, name)
 
 
+THUMBS_DIR = ".thumbs"  # the pictures of faces, in the assets root: the server skips dot directories
+MAX_THUMB_BYTES = 512 * 1024
+
 RecordSize = Literal["1920x1080", "1280x720", "854x480", "1080x1920"]  # 1080p, 720p, 480p; 1080x1920: the HLD panel
 RecordQuality = Literal["low", "medium", "high"]
 _RECORDING = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(mp4|webm|wav|ndjson)")
 # The pattern sets no length; 255 is the longest file name the filesystem holds, so the limit refuses nothing new.
 _RECORDING_MAX = 255
+# By suffix, not mimetypes: it has no .ndjson, and calls a WAV audio/x-wav.
+_RECORDING_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".wav": "audio/wav", ".ndjson": "application/x-ndjson"}
 
 
 class Record(BaseModel):
@@ -304,6 +325,39 @@ class VoiceClip(BaseModel):
     generator: str = Field("", max_length=300)
 
 
+# What voices.provenance() reads of a voice's source. Schema only: it does the refusing, with what to do.
+_SOURCE_SCHEMA: dict[str, Any] = {
+    "properties": {
+        "kind": {"type": "string", "enum": list(SOURCES)},
+        "confirmed": {"type": "boolean", "description": "required true, except for a personal voice"},
+        "generator": {"type": "string", "description": "generated: what made it"},
+        "release_sha256": {"type": "string", "description": "consented: the signed release's sha256"},
+        "speaker": {"type": "string", "description": "consented: the speaker, as the release names them"},
+        "origin": {"type": "string", "description": "personal: where the clips come from"},
+    },
+    "required": ["kind"],
+}
+
+# What voice.assess() reads of each report /voice/check gave. Schema only, as above.
+_REPORT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "score": {"type": "integer"},
+        "verdict": {"type": "string", "enum": ["good", "usable", "not suitable"]},
+        "metrics": {
+            "type": "object",
+            "properties": {
+                "speech_seconds": {"type": "number"},
+                "speech_dbfs": {"type": ["number", "null"]},
+                "pitch_hz": {"type": ["number", "null"]},
+            },
+        },
+        "checks": {"type": "array", "items": {"type": "object"}},
+    },
+    "required": ["metrics"],
+}
+
+
 class VoiceCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str = Field(..., pattern=VOICE_ID)
@@ -311,7 +365,9 @@ class VoiceCreate(BaseModel):
     delivery: Literal[DELIVERIES] = "neutral"  # type: ignore[valid-type]
     clips: list[VoiceClip] = Field(..., min_length=1, max_length=5)
     source: dict = Field(
-        ..., description="kind (generated, own, consented, personal), and what made it, the release, or where from"
+        ...,
+        description="kind (generated, own, consented, personal), and what made it, the release, or where from",
+        json_schema_extra=_SOURCE_SCHEMA,
     )
     tts_url: str = Field("", max_length=500)
 
@@ -405,9 +461,18 @@ class GuidedLookAlike(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     who: str = Field(..., min_length=1, max_length=200)
-    at: date
+    at: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$", min_length=10, max_length=10)
     how: str = Field(..., min_length=1, max_length=500)
     found: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("at")
+    @classmethod
+    def _a_real_day(cls, value: str) -> str:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            raise ValueError(f"{value} is not a day in the calendar: give the day of the check as YYYY-MM-DD") from None
+        return value
 
 
 class GuidedSave(BaseModel):
@@ -438,6 +503,12 @@ class Rename(BaseModel):
 
 
 PAGE_DIR = Path(__file__).resolve().parent / "page"
+
+
+def takes(media: str) -> dict[str, Any]:
+    """Route options for a body read raw from the request, which FastAPI leaves out of OpenAPI."""
+    content = {media: {"schema": {"type": "string", "format": "binary"}}}
+    return {"openapi_extra": {"requestBody": {"required": True, "content": content}}}
 
 
 def create_editor_app(
@@ -476,6 +547,7 @@ def create_editor_app(
     previews = FaceStore(builder.preview_dir)
     guided = GuidedStore(cfg.assets_dir)
     broadcasts = Broadcasts(ed.server_url, ed.recordings_dir)
+    favourites = Favourites(builder.assets_dir)
     voice_store = VoiceStore(ed.voices_dir)
     gpu = gpu if gpu is not None else gpu_coordinator()
     generations = Generations(voice_store, gpu)
@@ -508,9 +580,19 @@ def create_editor_app(
         await speech.stop_all()
         await age.stop_all()
 
-    app = FastAPI(title="Argus Mask face editor", version=__version__, lifespan=lifespan)
+    # The version is the API's own (editor/api.py), not the package's: /health carries both.
+    app = FastAPI(title="Argus Mask face editor", version=EDITOR_API_VERSION, lifespan=lifespan)
     app.state.builder = builder
     origin_refusal = install_guards(app, cfg)
+
+    @app.middleware("http")
+    async def ask_again(request: Request, call_next: Any) -> Response:
+        """The pages and their scripts are checked on every load (a 304 when unchanged). With no header a browser
+        guesses how long to keep them, and runs an old script against a newer editor."""
+        reply = await call_next(request)
+        if request.method == "GET" and request.url.path.endswith(("/", ".html", ".js", ".json")):
+            reply.headers.setdefault("Cache-Control", "no-cache")
+        return reply
 
     async def own_health() -> dict:
         reason = await asyncio.to_thread(builder.check)
@@ -526,7 +608,7 @@ def create_editor_app(
         app,
         service="argus-mask",
         version=__version__,
-        wire={"mask_version": MASK_VERSION},
+        wire={"mask_version": MASK_VERSION, "editor_api": EDITOR_API_VERSION},
         capabilities=("editor",),
         checks={"revoked_voices": revoked_voices},
         read_only=cfg.read_only,
@@ -537,7 +619,7 @@ def create_editor_app(
     def assets() -> dict[str, list[dict]]:
         return {part: [a.public() for a in found] for part, found in builder.library.scan().items()}
 
-    @app.get("/library/{part}/{name}/thumb")
+    @app.get("/library/{part}/{name}/thumb", **sends("image/png"))
     def thumb(part: str, name: str) -> FileResponse:
         asset = builder.library.find(part, name) if part in PART_DIRS or part == CLOTHES else None
         if asset is None or asset.thumb is None:
@@ -608,7 +690,7 @@ def create_editor_app(
     def face(face_id: str, where: str | None = Query(None, alias="from")) -> FaceManifest:
         return find_face(face_id, where)[0]
 
-    @app.get("/face/{face_id}/model")
+    @app.get("/face/{face_id}/model", **sends(*MEDIA_TYPES.values()))
     def face_model(
         face_id: str,
         where: str | None = Query(None, alias="from"),
@@ -620,7 +702,7 @@ def create_editor_app(
             raise HTTPException(404, f"face {face_id!r} has no {framing} framing")
         return model_response(found[0], path.parent / found[0].file)
 
-    @app.get("/face/{face_id}/model/{file}")
+    @app.get("/face/{face_id}/model/{file}", **sends(*MEDIA_TYPES.values()))
     def face_model_named(face_id: str, file: str, where: str | None = Query(None, alias="from")) -> FileResponse:
         # A model under its own name (the splat renderer wants a URL ending .zip): only a file the manifest names.
         manifest, path = find_face(face_id, where)
@@ -666,7 +748,7 @@ def create_editor_app(
         except (BuildError, OSError) as exc:
             log.warning("export_failed", face=face_id, reason=str(exc))
             raise HTTPException(500, f"export failed: {exc}") from exc
-        return {"manifest": manifest.model_dump(mode="json"), "path": f"{cfg.assets_dir / face_id}"}
+        return {"manifest": manifest.model_dump(mode="json"), "path": face_id}
 
     def from_cache(key: str) -> tuple[FaceManifest, Path]:
         found = builder.cached_face(key)
@@ -678,7 +760,7 @@ def create_editor_app(
     def cache_manifest(key: str) -> FaceManifest:
         return from_cache(key)[0]
 
-    @app.get("/cache/{key}/model")
+    @app.get("/cache/{key}/model", **sends(*MEDIA_TYPES.values()))
     def cache_model(key: str) -> FileResponse:
         manifest, path = from_cache(key)
         # The key names what the build was made from, so its model never changes: cache it hard.
@@ -688,6 +770,56 @@ def create_editor_app(
             media_type=MEDIA_TYPES[manifest.model.format],
             headers={"Cache-Control": "private, max-age=86400, immutable"},
         )
+
+    def thumb_path(face_id: str, where: str) -> tuple[FaceManifest, Path]:
+        """Where a face's picture is kept: named by its model and framing, so a re-export is pictured again. The
+        face is loaded first, so one the editor would not serve has no picture either."""
+        manifest = find_face(face_id, where)[0]
+        look = manifest.model_dump(mode="json", include={"model", "framing"})
+        key = hashlib.sha256(json.dumps(look, sort_keys=True).encode()).hexdigest()[:16]
+        return manifest, builder.assets_dir / THUMBS_DIR / manifest.id / f"{where}-{key}.jpg"
+
+    @app.get("/thumb/{face_id}", **sends("image/jpeg"))
+    def face_thumb(face_id: str, where: str = Query("export", alias="from")) -> FileResponse:
+        path = thumb_path(face_id, where)[1]
+        if not path.is_file():
+            raise HTTPException(404, f"no picture of {face_id!r} yet")
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+
+    @app.put("/thumb/{face_id}", status_code=204, **takes("image/jpeg"))
+    async def store_thumb(
+        face_id: str, request: Request, model: str = Query(...), where: str = Query("export", alias="from")
+    ) -> None:
+        manifest, path = thumb_path(face_id, where)
+        if model != manifest.model.sha256:
+            raise HTTPException(409, f"{face_id!r} changed since this picture was taken: reload the page")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_THUMB_BYTES:
+                raise HTTPException(413, f"a picture is at most {MAX_THUMB_BYTES} bytes: send a smaller JPEG")
+        if not data.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "a picture is a JPEG: send image/jpeg")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            part = path.with_name(f".{uuid.uuid4().hex}.part")
+            part.write_bytes(data)
+            part.replace(path)
+            # one face's own folder, at most a picture for each of preview and export
+            for old in path.parent.glob(f"{where}-*.jpg"):  # nosemgrep: handler-scans-all
+                if old != path:
+                    old.unlink(missing_ok=True)
+        except OSError as exc:
+            raise HTTPException(500, f"the picture was not saved: {exc}: check the assets folder is writable") from exc
+
+    @app.put("/favourites/{face_id}", status_code=204)
+    async def favourite(face_id: str, change: Favourite) -> None:
+        if change.on:
+            find_face(face_id, "export")
+        try:
+            favourites.set(face_id, change.on)
+        except OSError as exc:
+            raise HTTPException(500, f"the star was not saved: {exc}: check the assets folder is writable") from exc
 
     @app.get("/saved")
     def saved() -> list[dict]:
@@ -735,10 +867,18 @@ def create_editor_app(
                 raise HTTPException(
                     500, f"renamed to {new_id!r}, but {scene_choices.path.name} was not updated: {exc}"
                 ) from exc
+            try:
+                favourites.repoint(face_id, new_id)  # and its star
+            except OSError as exc:
+                raise HTTPException(
+                    500, f"renamed to {new_id!r}, but {favourites.path.name} was not updated: {exc}"
+                ) from exc
         return {"id": new_id}
 
     @app.delete("/saved/{face_id}")
-    async def delete(face_id: str, where: str | None = Query(None, alias="from")) -> dict:
+    async def delete(
+        face_id: str, where: str | None = Query(None, alias="from"), any_face: bool = Query(False, alias="any")
+    ) -> dict:
         if where not in (None, *PLACES):
             raise HTTPException(422, "from is preview or export")
         if where in (None, "export") and (names := aliases.pointing_at(face_id)):
@@ -747,7 +887,7 @@ def create_editor_app(
                 f"{', '.join(names)} {'points' if len(names) == 1 else 'point'} at {face_id}: point it elsewhere first",
             )
         try:
-            trash = await builder.delete(face_id, (where,) if where else PLACES)
+            trash = await builder.delete(face_id, (where,) if where else PLACES, any_face=any_face)
         except NoPreview as exc:
             raise HTTPException(404, str(exc)) from exc
         except (Busy, NotOwned) as exc:
@@ -759,6 +899,10 @@ def create_editor_app(
                 expressions.repoint(face_id, None)
             with contextlib.suppress(OSError):
                 scene_choices.repoint(face_id, None)
+            with contextlib.suppress(OSError):
+                favourites.repoint(face_id, None)
+        thumbs = safe_join(builder.assets_dir / THUMBS_DIR, safe_name(face_id))
+        shutil.rmtree(thumbs, ignore_errors=True)  # drawn again if it comes back
         return {"trash": str(trash)}
 
     # ---- guided faces: the build record of each (#163). Read here; each step's own routes write it. -----
@@ -912,7 +1056,7 @@ def create_editor_app(
                     known.add(art.file)
         return known
 
-    @app.get("/guided/{build_id}/file/{file_path:path}")
+    @app.get("/guided/{build_id}/file/{file_path:path}", **sends("image/png", "application/octet-stream"))
     def guided_file(build_id: str, file_path: str) -> FileResponse:
         """A file a step kept under this build (portrait, render, rest shot, …)."""
         try:
@@ -928,7 +1072,7 @@ def create_editor_app(
         media = "image/png" if path.suffix.lower() == ".png" else "application/octet-stream"
         return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=60"})
 
-    @app.get("/guided/{build_id}/candidates/{candidate}/head.zip")
+    @app.get("/guided/{build_id}/candidates/{candidate}/head.zip", **sends("application/zip"))
     def guided_head_zip(build_id: str, candidate: str) -> FileResponse:
         """The built LAM head, for the guided page's Stage preview (#174)."""
         try:
@@ -1401,6 +1545,8 @@ def create_editor_app(
         if status == 200 and isinstance(health, dict):
             _, faces, _ = await asyncio.to_thread(server_get, ed.server_url, "/faces")
             rows = [face_row(f) for f in (faces or []) if isinstance(f, dict) and f.get("id")]
+            starred = favourites.all()
+            rows = sorted(({**r, "favourite": r["id"] in starred} for r in rows), key=lambda r: not r["favourite"])
             cleared = {r["id"]: r["cleared"] for r in rows}  # an alias is as cleared as the face it names
             looks = {r["id"]: r["look"] for r in rows}  # and looks like it
             out |= {
@@ -1425,12 +1571,22 @@ def create_editor_app(
 
     def chosen_tts(request: Request, given: str) -> str:
         """The TTS service a request names, or the configured one. A host the caller names is reached from here,
-        so that takes the origin check the writes have: no other site may use the editor to probe the LAN."""
+        so that takes the origin check the writes have: no other site may use the editor to probe the LAN.
+
+        A browser sends a GET with no Origin, and over plain HTTP no Sec-Fetch-Site either, so a GET that shows
+        neither must carry ``X-Argus-Mask``: another site cannot set a header without a preflight it would fail."""
         given = given.strip()
         if given and given not in cfg.voice_services:
             why = origin_refusal(request.scope, request.headers)
             if why is None and request.headers.get("sec-fetch-site") == "cross-site":
                 why = "a cross-site request may not name a TTS service"
+            unmarked = "origin" not in request.headers and "x-argus-mask" not in request.headers
+            ours = request.headers.get("sec-fetch-site") in ("same-origin", "none")
+            if why is None and unmarked and not ours and request.method in ("GET", "HEAD"):
+                why = (
+                    "cannot tell this request is not from another site, so it may not name a TTS service: "
+                    "reload the editor page, or from a script send the header X-Argus-Mask: 1"
+                )
             if why is not None:
                 raise HTTPException(403, why)
         return given or cfg.tts_url
@@ -1453,7 +1609,7 @@ def create_editor_app(
             "deliveries": list(DELIVERIES),
         }
 
-    @app.post("/voice/check")
+    @app.post("/voice/check", **takes("audio/wav"))
     async def voice_check(
         request: Request,
         name: str = Query("clip.wav", max_length=200),
@@ -1469,7 +1625,7 @@ def create_editor_app(
         sha = await asyncio.to_thread(voice_store.stage, data)
         return {"sha": sha, "name": name, "report": report.public()}
 
-    @app.get("/voice/clip/{sha}")
+    @app.get("/voice/clip/{sha}", **sends("audio/wav"))
     def voice_clip(sha: str) -> FileResponse:
         try:
             return FileResponse(voice_store.clip(sha), media_type="audio/wav")
@@ -1477,7 +1633,7 @@ def create_editor_app(
             raise HTTPException(404, str(exc)) from exc
 
     @app.post("/voice/assess")
-    def voice_assess(clips: list[dict]) -> dict:
+    def voice_assess(clips: Annotated[list[dict], Body(json_schema_extra={"items": _REPORT_SCHEMA})]) -> dict:
         """The set of checked clips (their reports, as /voice/check gave them): enough speech, and one voice."""
         try:
             return assess(clips[:5]).public()
@@ -1610,16 +1766,20 @@ def create_editor_app(
                 companion = made.get("companion_id") if isinstance(made, dict) else None
                 clone_id = service_voice_id({"id": req.id, "service": {"companion_id": companion}})
                 leftover: BaseException | None = None
+                unconfirmed: str | None = None
                 try:
                     await asyncio.to_thread(client.delete_voice, tts, clone_id)
                 except client.ServiceRefused as exc:
-                    if exc.status != 404:  # already gone: nothing left on the service
-                        leftover = exc
+                    leftover = exc
+                    if exc.status == 404:  # made a moment ago: gone only if the service's own list says so
+                        unconfirmed = await clone_not_gone(tts, clone_id)
+                        leftover = exc if unconfirmed else None
                 except client.ClientError as exc:
                     leftover = exc
                 detail = f"this voice may not be made: {why}"
                 if leftover is not None:
-                    detail += f"; the clone {clone_id!r} is still on the service ({leftover}): delete it there"
+                    detail += f"; the clone {clone_id!r} may still be on the service ({unconfirmed or leftover}): "
+                    detail += "delete it there"
                 raise HTTPException(403, detail) from leftover
         record = {
             "id": req.id,
@@ -1658,6 +1818,21 @@ def create_editor_app(
         log.info("voice_made", voice=req.id, source=source["kind"], delivery=req.delivery)
         return record
 
+    async def clone_not_gone(tts: str, clone: str) -> str | None:
+        """After a service answered 404 to deleting *clone*: None once its own list shows the clone is not there,
+        else why that cannot be said. The 404 alone is no proof: it is also the answer for an id the service could
+        not match or remove (Miso answers 404 for both), and for a service with no delete route."""
+        base = client.http_base(tts)
+        try:
+            listed = await asyncio.to_thread(client.clone_listed, tts, clone)
+        except client.ClientError as exc:
+            return f"{base} answered 404 to the delete, and could not then be asked for its clones ({exc})"
+        if listed is None:
+            return f"{base} answered 404 to the delete and gives no list of its clones to check {clone!r} against"
+        if listed:
+            return f"{base} answered 404 to the delete but still lists {clone!r}"
+        return None
+
     async def unmake_voice(tts: str, record: dict, failed: Exception) -> NoReturn:
         """Delete a clone whose record could not be written from its service, and answer with what is left to do."""
         clone, base = service_voice_id(record), client.http_base(tts)
@@ -1681,7 +1856,7 @@ def create_editor_app(
             "permissions, then make the voice again",
         ) from failed
 
-    @app.post("/voice/try")
+    @app.post("/voice/try", **sends("audio/wav"))
     async def voice_try(req: VoiceTry, request: Request) -> Response:
         """A line in a voice, as a WAV for the browser to play: no face involved."""
         tts = chosen_tts(request, req.tts_url)
@@ -1706,22 +1881,36 @@ def create_editor_app(
         record = voice_store.record(voice_id)
         if record is None:
             raise HTTPException(404, "only a voice made on this page (one with a record here) can be deleted here")
-        # The service the voice was made on, unless the caller names one.
+        # The clone is on the service the voice was made on, whatever the caller names: the record is trashed only
+        # once that service has said it is gone, or when there is no service to ask. The record is the only way from
+        # here to the clone (a consent revocation finds it by the record), so a 404 alone does not trash it.
         made_on = record.get("tts")
-        if tts_url.strip() or not isinstance(made_on, str) or not made_on:
-            tts = chosen_tts(request, tts_url)
-        else:
-            tts = f"{made_on}/synthesise"
+        tts = f"{made_on}/synthesise" if isinstance(made_on, str) and made_on else chosen_tts(request, tts_url)
         removed = False
         if client.http_base(tts) is not None:
             try:
                 await asyncio.to_thread(client.delete_voice, tts, service_voice_id(record))
                 removed = True
             except client.ServiceRefused as exc:
-                if exc.status != 404:  # gone already: the record still goes
+                if exc.status != 404:
                     raise HTTPException(502, str(exc)) from exc
+                clone = service_voice_id(record)
+                if (why := await clone_not_gone(tts, clone)) is not None:
+                    raise HTTPException(
+                        502,
+                        f"{why}, so the voice is kept: check on that service whether the clone {clone!r} is there, "
+                        f"delete it there if it is, then delete the voice here again; if the service cannot say, "
+                        f"remove {ed.voices_dir / voice_id} by hand once the clone is gone",
+                    ) from exc
+                # gone already, by the list of the service that had it: the record goes
             except client.ClientError as exc:
                 raise HTTPException(502, str(exc)) from exc
+        elif tts.strip():
+            raise HTTPException(
+                409,
+                f"the voice's clone is on {tts}, which this page cannot delete from (it is not an HTTP service): "
+                "delete it there, then remove the voice's folder from the voices directory by hand",
+            )
         voice_store.trash(voice_id)
         return {"id": voice_id, "removed_from_tts": removed}
 
@@ -1804,7 +1993,7 @@ def create_editor_app(
         log.info("broadcast", face=req.face, kind="say", chars=len(req.text))  # never the text itself
         return job.public()
 
-    @app.post("/broadcast/push")
+    @app.post("/broadcast/push", **takes("audio/wav"))
     async def broadcast_push(
         request: Request,
         face: str = Query(..., pattern=FACE_ID_PATTERN),
@@ -1853,17 +2042,16 @@ def create_editor_app(
         clips.sort(key=lambda c: c[1].st_mtime, reverse=True)
         return [{"name": name, "bytes": st.st_size, "modified": st.st_mtime} for name, st in clips]
 
-    @app.get("/recordings/{name}")
+    @app.get("/recordings/{name}", **sends(*_RECORDING_TYPES.values()))
     def recording(name: str) -> FileResponse:
         """One recorded file: a plain name in the recordings directory, nothing else."""
-        path = ed.recordings_dir / name
-        if (
-            not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX)
-            or not path.is_file()
-            or path.resolve().parent != ed.recordings_dir.resolve()
-        ):
+        if not is_safe_name(name, _RECORDING, max_len=_RECORDING_MAX):  # before the name is joined to anything
             raise HTTPException(404, "no such recording")
-        return FileResponse(path, filename=name)
+        path = ed.recordings_dir / name
+        # nosemgrep: request-path-to-fs - is_safe_name refused anything but a plain recording name above
+        if not path.is_file() or path.resolve().parent != ed.recordings_dir.resolve():
+            raise HTTPException(404, "no such recording")
+        return FileResponse(path, filename=name, media_type=_RECORDING_TYPES[path.suffix])
 
     @app.get("/broadcast/{job_id}")
     def broadcast_job(job_id: str) -> dict:
@@ -1878,27 +2066,28 @@ def create_editor_app(
             raise HTTPException(404, "no such broadcast running")
         return {"stopping": job_id}
 
-    @app.get("/motion.js")
+    # The viewer's scripts, for the pages: static files like theirs, not part of the API (editor/api.py).
+    @app.get("/motion.js", include_in_schema=False)
     def motion() -> FileResponse:
         # The lip budget, rest sets and idle life, shared with the viewer.
         return FileResponse(VIEWER_DIR / "motion.js", media_type="text/javascript")
 
-    @app.get("/splat.js")
+    @app.get("/splat.js", include_in_schema=False)
     def splat() -> FileResponse:
         # LAM Gaussian-splat heads, driven as the viewer drives them: the previews of a splat face use it.
         return FileResponse(VIEWER_DIR / "splat.js", media_type="text/javascript")
 
-    @app.get("/rig.js")
+    @app.get("/rig.js", include_in_schema=False)
     def rig() -> FileResponse:
         # A rigged head's turn at the neck, as the viewer does it.
         return FileResponse(VIEWER_DIR / "rig.js", media_type="text/javascript")
 
-    @app.get("/look.js")
+    @app.get("/look.js", include_in_schema=False)
     def look() -> FileResponse:
         # The viewer's lighting and materials, so the editor's previews look as the face will on a screen.
         return FileResponse(VIEWER_DIR / "look.js", media_type="text/javascript")
 
-    @app.get("/backdrop.js")
+    @app.get("/backdrop.js", include_in_schema=False)
     def backdrop() -> FileResponse:
         # The viewer's backdrops, so a face's preview shows the scene it will have on a screen.
         return FileResponse(VIEWER_DIR / "backdrop.js", media_type="text/javascript")

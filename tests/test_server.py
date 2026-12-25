@@ -10,10 +10,12 @@ import pytest
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from argus_mask.arkit import ARKIT_52
 from argus_mask.config import Settings
-from argus_mask.models import Health, StreamHeader
-from argus_mask.server.app import _DriverProbe, create_app
-from tests.helpers import fake_a2f, make_face, tone
+from argus_mask.drivers.energy import EnergyDriver, EnergySession
+from argus_mask.models import Health, Screen, StreamHeader
+from argus_mask.server.app import Stage, _DriverProbe, create_app
+from tests.helpers import fake_a2f, make_face, tone, write_wav
 
 HELLO = json.dumps({"sample_rate": 24000, "channels": 1, "format": "f32le"})
 
@@ -136,8 +138,6 @@ def test_a_second_source_for_a_face_is_refused(client) -> None:
 def test_a_late_cleanup_never_frees_a_source_that_claimed_the_face_since(assets) -> None:
     import asyncio
     import threading
-
-    from argus_mask.drivers.energy import EnergyDriver, EnergySession
 
     closing, let_close = threading.Event(), threading.Event()
 
@@ -291,14 +291,16 @@ def test_a_cross_site_page_cannot_open_either_socket(assets) -> None:
         (("other",), "testserver", False),
     ],
 )
-def test_a_screen_served_by_name_needs_the_name_trusted(assets, trusted, host, allowed) -> None:
+def test_a_screen_served_by_name_needs_the_name_trusted(assets, tmp_path, trusted, host, allowed) -> None:
+    audio = write_wav(tmp_path / "a.wav", np.zeros(2400, dtype=np.float32))
     app = create_app(Settings(assets_dir=assets, trusted_hosts=trusted))
     with TestClient(app) as client:
         headers = {"origin": f"http://{host}", "host": host}
         if allowed:
             with client.websocket_connect("/session/test-head/view", headers=headers):
                 pass
-            assert client.post("/push?face=test-head", content=b"", headers=headers).status_code != 403
+            pushed = client.post("/push?face=test-head", content=audio.read_bytes(), headers=headers)
+            assert pushed.status_code == 200, pushed.text
         else:
             with (
                 pytest.raises(WebSocketDisconnect),
@@ -323,11 +325,19 @@ def test_a2f_down_refuses_the_source_and_sends_no_energy_frames(assets) -> None:
         health = client.get("/health").json()
         assert health["driver"]["name"] == "a2f" and health["driver"]["available"] is False
         assert "does not answer" in health["driver"]["reason"]
-        with client.websocket_connect("/session/test-head/source") as source:
+        with (
+            client.websocket_connect("/session/test-head/view") as viewer,
+            client.websocket_connect("/session/test-head/source") as source,
+        ):
             refusal = source.receive_json()
             assert refusal["type"] == "error" and "the a2f driver is down" in refusal["detail"]
+            with pytest.raises(WebSocketDisconnect):
+                source.receive_json()
+            with pytest.raises(AssertionError, match="sent nothing"):
+                receive(viewer, seconds=0.2)
         stage = app.state.stages["test-head"]
         assert stage.header is None and stage.claimed is False
+        assert client.get("/health").json()["live"] == []
 
 
 def test_a2f_frames_reach_the_viewer_in_arkit_order(assets) -> None:
@@ -349,10 +359,15 @@ def test_a2f_frames_reach_the_viewer_in_arkit_order(assets) -> None:
             assert source.receive_json() == {"type": "done", "frames": 30, "duration_ms": 1000}
             notes, _ = drain(viewer)
     assert notes[0]["driver"] == {"name": "a2f", "model": "fake-a2f"}
+    assert notes[0]["blendshapes"] == list(ARKIT_52)
     jaw = notes[0]["blendshapes"].index("jawOpen")
     frames = [n for n in notes if n["type"] == "frame"]
     # The fake announces its shapes in reverse; the weights still land on jawOpen.
     assert [f["weights"][jaw] for f in frames[:11]] == [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.0]
+    for frame in frames:
+        assert len(frame["weights"]) == len(ARKIT_52)
+        # Idle life adds subtle motion (< 0.05); the driven jawOpen sequence never leaks onto another index.
+        assert all(0.0 <= w < 0.05 for i, w in enumerate(frame["weights"]) if i != jaw)
 
 
 def test_a2f_failing_mid_stream_ends_the_stream_and_tells_the_source(assets) -> None:
@@ -504,6 +519,19 @@ def test_a_viewer_saying_anything_else_is_ignored(client, message) -> None:
         viewer.send_text(json.dumps({"type": "status", "audio": True}))  # still heard after the bad one
         want = [{"display": "flat", "audio_ready": True, "kiosk": False, "sound": "local"}]
         assert _screens(client, want=want) == want
+        assert client.get("/health").json()["live"] == []
+
+
+def test_a_viewer_status_over_1kb_is_ignored(client) -> None:
+    """A status frame over 1 KB is dropped: the viewer is still not a screen until a status that fits."""
+    huge = json.dumps({"type": "status", "audio": True, "x": "y" * 2000})
+    assert len(huge.encode()) > 1024
+    with client.websocket_connect("/session/test-head/view") as viewer:
+        viewer.send_text(huge)
+        assert _screens(client, want=[]) == []
+        viewer.send_text(json.dumps({"type": "status", "audio": True}))
+        want = [{"display": "flat", "audio_ready": True, "kiosk": False, "sound": "local"}]
+        assert _screens(client, want=want) == want
 
 
 async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_answer() -> None:
@@ -538,3 +566,57 @@ async def test_a_failure_while_the_driver_is_asked_is_not_overwritten_by_the_ans
 def test_raw_pcm_that_is_not_whole_samples_is_refused(client, body, headers) -> None:
     out = client.post("/push", params={"face": "test-head"}, content=body, headers=headers)
     assert out.status_code == 422 and "not whole samples" in out.json()["detail"]
+
+
+def test_a_viewer_dropped_for_falling_behind_is_no_longer_a_screen() -> None:
+    stage = Stage("test-head")
+    queue: asyncio.Queue = asyncio.Queue(maxsize=1)
+    stage.viewers.add(queue)
+    stage.screens[queue] = Screen(display="hld", audio_ready=True, kiosk=False, sound="local")
+    stage.send("one")
+    stage.send("two")  # the queue is full: the viewer is dropped
+    assert not stage.viewers and not stage.screens
+
+
+def test_a_driver_that_blows_up_as_the_stream_ends_still_ends_it_for_viewers(assets) -> None:
+    class Blows(EnergySession):
+        async def finish(self):
+            raise RuntimeError("the driver fell over")
+
+    class Driver(EnergyDriver):
+        async def open(self, fps: int) -> EnergySession:
+            return Blows(fps)
+
+    with (
+        TestClient(create_app(Settings(assets_dir=assets), driver=Driver())) as client,
+        client.websocket_connect("/session/test-head/view") as viewer,
+    ):
+        with (
+            pytest.raises(RuntimeError, match="the driver fell over"),
+            client.websocket_connect("/session/test-head/source") as source,
+        ):
+            source.send_text(HELLO)
+            source.receive_json()
+            source.send_bytes(pcm(0.2))
+            source.send_text(json.dumps({"type": "end"}))
+            source.receive_json()
+        notes, _ = drain(viewer)
+    assert notes[-1]["type"] == "end" and "cut short" in notes[-1]["error"]
+
+
+@pytest.mark.parametrize("says", [[HELLO], []], ids=["before-ready", "before-hello"])
+def test_a_source_that_leaves_early_is_an_ordinary_disconnect(assets, says) -> None:
+    """Over bare ASGI, as a server sees a socket that has gone: a send raises OSError, a receive says disconnect."""
+    app = create_app(Settings(assets_dir=assets))
+    incoming = [{"type": "websocket.connect"}, *({"type": "websocket.receive", "text": text} for text in says)]
+
+    async def incoming_message() -> dict:
+        return incoming.pop(0) if incoming else {"type": "websocket.disconnect", "code": 1001}
+
+    async def send(message: dict) -> None:
+        if message["type"] == "websocket.send":
+            raise OSError("the socket is gone")
+
+    scope = {"type": "websocket", "path": "/session/test-head/source", "query_string": b"", "headers": []}
+    asyncio.run(app(scope, incoming_message, send))  # raised WebSocketDisconnect before
+    assert not app.state.stages["test-head"].claimed

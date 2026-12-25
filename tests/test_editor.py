@@ -402,6 +402,8 @@ def test_a_build_is_a_preview_and_export_makes_it_a_face(client, rig) -> None:
 
     reply = client.post("/export/my-face")
     assert reply.status_code == 200, reply.text
+    assert reply.json()["path"] == "my-face"
+    assert str(rig["assets"]) not in reply.text
     assert reply.json()["manifest"]["model"]["sha256"] == manifest["model"]["sha256"]
     assert sorted(p.name for p in (rig["assets"] / "my-face").iterdir()) == files
     assert served(rig["assets"]) == ["my-face"]
@@ -1084,6 +1086,24 @@ def test_say_speaks_through_the_tts_into_the_face(broadcasting, capsys) -> None:
             seen.clear()
 
 
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ({}, 403),  # another site's <img> over plain HTTP sends neither Origin nor Sec-Fetch-Site
+        ({"Sec-Fetch-Site": "same-site"}, 403),
+        ({"Sec-Fetch-Site": "same-origin"}, 200),
+        ({"Sec-Fetch-Site": "none"}, 200),
+        ({"X-Argus-Mask": "1"}, 200),
+        ({"X-Argus-Mask": "1", "Sec-Fetch-Site": "cross-site"}, 403),
+        ({"X-Argus-Mask": "1", "Origin": "http://evil.example"}, 403),
+    ],
+)
+def test_a_get_naming_a_tts_needs_a_sign_it_is_not_another_sites(broadcasting, headers, status) -> None:
+    with broadcasting() as (c, _):
+        reply = c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=headers)
+        assert reply.status_code == status, reply.text
+
+
 def test_the_voices_come_from_a_wyoming_service(broadcasting) -> None:
     from tests.helpers import fake_wyoming  # noqa: PLC0415
 
@@ -1092,10 +1112,17 @@ def test_the_voices_come_from_a_wyoming_service(broadcasting) -> None:
         found = c.get("/voices").json()
         assert found["listed"] and [v["name"] for v in found["voices"]] == ["en_GB-alba", "x"]
         assert found["voices"][0]["speakers"] == ["a", "b"] and found["voices"][0]["languages"] == ["en_GB"]
-        http = c.get("/voices", params={"tts": "http://127.0.0.1:9/tts"}).json()
+        ours = {"X-Argus-Mask": "1"}
+        http = c.get("/voices", params={"tts": "http://127.0.0.1:9/tts"}, headers=ours).json()
         assert not http["listed"] and "does not list" in http["reason"]
-        assert "does not answer" in c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}).json()["reason"]
-        assert "wyoming://host:port" in c.get("/voices", params={"tts": "wyoming://127.0.0.1:99999"}).json()["reason"]
+        assert (
+            "does not answer"
+            in c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=ours).json()["reason"]
+        )
+        assert (
+            "wyoming://host:port"
+            in c.get("/voices", params={"tts": "wyoming://127.0.0.1:99999"}, headers=ours).json()["reason"]
+        )
         # Another site may not use the editor to reach a host of its choosing.
         evil = {"Origin": "http://evil.example"}
         assert c.get("/voices", params={"tts": "wyoming://127.0.0.1:9"}, headers=evil).status_code == 403
@@ -1742,3 +1769,65 @@ def test_a_plain_rgb_tuple_is_a_tint_not_a_colourway(recipe_module) -> None:
         np.array([[0.25] * 3 + [1.0], [0.75] * 3 + [1.0]]), np.array([0.2, 0.1, 0.05])
     )
     assert np.allclose(tint, expected, atol=1e-6)
+
+
+def test_any_face_can_be_cleared_when_asked_for(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    (rig["assets"] / "plates").mkdir()  # not a face: never moved, however it is asked
+    assert client.delete("/saved/plates?any=1").status_code == 409
+    trash = client.delete("/saved/stock-01?any=1").json()["trash"]
+    assert served(rig["assets"]) == [] and (Path(trash) / "export" / "manifest.json").is_file()
+
+
+def test_a_face_s_picture_is_kept_until_the_face_changes(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    sha = client.get("/face/stock-01?from=export").json()["model"]["sha256"]
+    put = f"/thumb/stock-01?from=export&model={sha}"
+    jpeg = b"\xff\xd8\xff" + b"x" * 10
+    assert client.get("/thumb/stock-01?from=export").status_code == 404
+    assert client.put(put, content=b"<html>").status_code == 422
+    assert client.put(put, content=jpeg + b"x" * (512 * 1024)).status_code == 413
+    assert client.put("/thumb/stock-01?from=export&model=0", content=jpeg).status_code == 409
+    assert client.put(put, content=jpeg, headers={"Origin": "http://elsewhere.example"}).status_code == 403
+    assert client.put(put, content=jpeg).status_code == 204
+    assert client.get("/thumb/stock-01?from=export").content == jpeg
+    manifest = rig["assets"] / "stock-01" / "manifest.json"
+    edited = json.loads(manifest.read_text())
+    edited["framing"] = {**edited.get("framing", {}), "distance": 1.7}
+    manifest.write_text(json.dumps(edited))
+    assert client.get("/thumb/stock-01?from=export").status_code == 404  # a new framing is pictured again
+    assert client.delete("/saved/stock-01?any=1").status_code == 200
+    assert not (rig["assets"] / ".thumbs" / "stock-01").exists()
+    assert client.get("/thumb/stock-01?from=export").status_code == 404
+
+
+def test_a_browser_asks_again_for_the_page_s_scripts(client) -> None:
+    for path in ("/broadcast.html", "/broadcast.js", "/thumbs.js", "/splat.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
+
+
+def test_a_star_is_kept_and_follows_the_face(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    stars = rig["assets"] / "favourites.json"
+    assert client.put("/favourites/nobody", json={"on": True}).status_code == 404
+    assert client.put("/favourites/stock-01", json={"on": True}).status_code == 204
+    assert json.loads(stars.read_text()) == ["stock-01"] and served(rig["assets"]) == ["stock-01"]
+    assert client.delete("/saved/stock-01?any=1").status_code == 200
+    assert json.loads(stars.read_text()) == []
+
+
+def test_a_star_is_refused_while_the_stars_file_cannot_be_read(client, rig) -> None:
+    make_face(rig["assets"], "stock-01")
+    stars = rig["assets"] / "favourites.json"
+    stars.write_text('["stock-02", "stock-03"')  # cut short: the stars in it are not known
+    refused = client.put("/favourites/stock-01", json={"on": True})
+    assert refused.status_code == 500 and "fix it, or remove it" in refused.json()["detail"]
+    assert stars.read_text() == '["stock-02", "stock-03"'  # not replaced by a list of one
+
+
+def test_editor_env_example_defaults_to_loopback() -> None:
+    """The editor has no login and exposes DELETE routes, so the example binds loopback by default."""
+    repo = Path(__file__).resolve().parents[1]
+    text = (repo / "deploy" / "editor.env.example").read_text(encoding="utf-8")
+    args = next(line for line in text.splitlines() if line.startswith("EDITOR_ARGS="))
+    assert "--host 127.0.0.1" in args, args

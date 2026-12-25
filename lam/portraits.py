@@ -72,7 +72,16 @@ def last_event(reply, deadline: float | None = None) -> dict:
     last: dict = {}
     data: list[str] = []
     broken = False
-    for raw in itertools.chain(reply, [b""]):
+    def _flush() -> None:
+        nonlocal last, data, broken
+        if not broken and (payload := "\n".join(data).strip()):
+            with contextlib.suppress(ValueError):
+                event = json.loads(payload)
+                if isinstance(event, dict):
+                    last = event
+        data, broken = [], False
+
+    for raw in reply:
         if deadline is not None and time.monotonic() > deadline:
             raise TimeoutError("the stream ran past its time budget")
         try:
@@ -83,12 +92,8 @@ def last_event(reply, deadline: float | None = None) -> dict:
         if line.startswith("data:"):
             data.append(line[5:].lstrip())
         elif not line:
-            if not broken and (payload := "\n".join(data).strip()):
-                with contextlib.suppress(ValueError):
-                    event = json.loads(payload)
-                    if isinstance(event, dict):
-                        last = event
-            data, broken = [], False
+            _flush()
+    _flush()
     return last
 
 

@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 import structlog
-from argus_cortex.fs import PathRefused, safe_join
+from argus_cortex.fs import PathRefused, safe_join, safe_name
 
 from argus_mask.models import is_safe_name
 from argus_mask.web import http_opener, open_http
@@ -349,6 +349,7 @@ def download(pack: Pack, dest: Path, progress: Callable[[int], None], opener: Op
     if pack.sha256 is None:
         raise PackError(f"{pack.id} is not pinned")
     limit = int((pack.bytes or MAX_UNPACKED) * DOWNLOAD_SLACK)
+    reported = 0
     errors = []
     for url in pack.urls:
         host = urllib.parse.urlsplit(url).hostname
@@ -365,7 +366,9 @@ def download(pack: Pack, dest: Path, progress: Callable[[int], None], opener: Op
                             raise PackError(f"{host} sent more than the catalogued {pack.bytes} bytes")
                         digest.update(chunk)
                         out.write(chunk)
-                        progress(size)
+                        shown = min(size, pack.bytes) if pack.bytes else size
+                        reported = max(reported, shown)
+                        progress(reported)
             finally:
                 with contextlib.suppress(Exception):
                     reply.close()  # type: ignore[attr-defined]
@@ -456,7 +459,7 @@ class Installs:
         def work() -> dict:
             downloads = data_dir / _STAGING
             downloads.mkdir(exist_ok=True)
-            zip_path = downloads / f"{pack_id}-{job.id}.zip"
+            zip_path = downloads / safe_name(f"{pack_id}-{job.id}.zip", label="download")
             try:
 
                 def progress(n: int) -> None:

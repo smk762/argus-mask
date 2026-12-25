@@ -67,21 +67,28 @@ def test_a_fetched_head_is_one_the_server_will_serve(tmp_path, published) -> Non
     assert served["calls"] == 1
 
 
-@pytest.mark.parametrize("tamper", ["changed", "truncated", "padded"])
-def test_a_download_that_does_not_match_the_lock_leaves_nothing(tmp_path, published, tamper: str) -> None:
+@pytest.mark.parametrize(
+    ("tamper", "pattern"),
+    [
+        ("changed", r"sha256 is .*, the lock expects"),
+        ("truncated", r"got \d+ bytes, the lock expects"),
+        ("padded", r"more than the \d+ bytes the lock expects"),
+    ],
+)
+def test_a_download_that_does_not_match_the_lock_leaves_nothing(tmp_path, published, tamper: str, pattern: str) -> None:
     locks, served = published
     body = served["body"]
     served["body"] = {"changed": body[:-1] + bytes([body[-1] ^ 1]), "truncated": body[:-10], "padded": body + b"extra"}[
         tamper
     ]
-    with pytest.raises(fetch_stock_head.FetchError):
+    with pytest.raises(fetch_stock_head.FetchError, match=pattern):
         fetch_stock_head.fetch("stock-test", tmp_path / "assets", lock_dir=locks)
     assert not (tmp_path / "assets" / "stock-test" / "manifest.json").exists()
     assert list((tmp_path / "assets").rglob("*.glb")) == [] and list((tmp_path / "assets").rglob("*.part")) == []
 
 
 def test_an_existing_different_model_is_kept_unless_forced(tmp_path, published) -> None:
-    locks, _ = published
+    locks, served = published
     mine = tmp_path / "assets" / "stock-test" / "head.glb"
     mine.parent.mkdir(parents=True)
     mine.write_bytes(make_glb(["jawOpen"]))
@@ -89,6 +96,8 @@ def test_an_existing_different_model_is_kept_unless_forced(tmp_path, published) 
         fetch_stock_head.fetch("stock-test", tmp_path / "assets", lock_dir=locks)
     assert mine.read_bytes() == make_glb(["jawOpen"])
     fetch_stock_head.fetch("stock-test", tmp_path / "assets", force=True, lock_dir=locks)
+    assert mine.read_bytes() != make_glb(["jawOpen"])
+    assert mine.read_bytes() == served["body"]
     FaceStore(tmp_path / "assets").load("stock-test")
 
 
@@ -447,3 +456,34 @@ def test_a_redirect_off_https_is_refused(tmp_path, monkeypatch, elsewhere: str) 
     with pytest.raises(fetch_stock_head.FetchError, match="https only"):
         fetch_stock_head.download("https://example.invalid/head.zip", 1, "0" * 64, tmp_path / "head.zip")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_download_cut_short_mid_body_is_a_fetch_error(tmp_path, monkeypatch) -> None:
+    """The connection dropping partway is http.client.IncompleteRead, not an OSError: still a FetchError, and no
+    file is left."""
+    import http.client  # noqa: PLC0415
+
+    class Reply:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            pass
+
+        def read(self, n: int) -> bytes:
+            raise http.client.IncompleteRead(b"half", 4)
+
+    url = "https://github.com/smk762/argus-mask/releases/download/stock-heads/head.glb"
+    monkeypatch.setattr(fetch_stock_head._OPENER, "open", lambda requested, timeout: Reply())
+    with pytest.raises(fetch_stock_head.FetchError, match="IncompleteRead"):
+        fetch_stock_head.download(url, 8, "0" * 64, tmp_path / "head.glb")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad", [{"weights": {}}, {"name": "calm"}])
+def test_install_rest_rejects_missing_required_keys_before_touching_state(tmp_path: Path, bad: dict) -> None:
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    with pytest.raises(fetch_stock_head.FetchError, match="the head is in place, its rest set is not"):
+        fetch_stock_head.install_rest(assets, "splat-test", bad)
+    assert list(assets.iterdir()) == []

@@ -7,20 +7,31 @@ export const unreachable = () =>
   'Start it on its host (`systemctl --user start argus-mask-editor`, or `argus-mask editor`; ' +
   'see deploy/README.md), then reload this page.';
 
+const NETWORK_ERR = /^(?:failed to fetch|networkerror\b|load failed|fetch failed)/i;
+
 export async function reach(url, options) {
   try {
     return await fetch(url, options);
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
-    throw new Error(unreachable());
+    const msg = err?.message || '';
+    if (err instanceof TypeError && NETWORK_ERR.test(msg)) {
+      throw new Error(`${unreachable()} (${msg})`, { cause: err });
+    }
+    throw err;
   }
 }
 
 // A refusal's detail as words: FastAPI's string, a validation list flattened, anything else as JSON.
 export function detailOf(body, reply) {
-  const detail = body?.detail ?? reply.statusText;
-  if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
-  return detail && typeof detail === 'object' ? JSON.stringify(detail) : String(detail);
+  const raw = body?.detail;
+  if (Array.isArray(raw)) {
+    const joined = raw.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
+    if (joined) return joined;
+  }
+  if (raw && typeof raw === 'object') return JSON.stringify(raw);
+  if (raw !== undefined && raw !== null && String(raw) !== '') return String(raw);
+  return reply?.statusText || `HTTP ${reply?.status ?? 'error'}`;
 }
 
 // GET or send JSON; a refusal's detail becomes the Error, and its HTTP status the Error's `status`.

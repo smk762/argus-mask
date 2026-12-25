@@ -93,9 +93,12 @@ def redirect_to_ftp(asked: list[str]) -> Iterator[tuple[str, list[int]]]:
 
 
 @pytest.mark.parametrize("url", ["file:///etc/hostname", "ftp://127.0.0.1/x", "data:,secret", "127.0.0.1:8109"])
-def test_open_http_refuses_any_scheme_but_http_before_opening(web, url: str) -> None:
+def test_open_http_refuses_any_scheme_but_http_before_opening(web, url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[object] = []
+    monkeypatch.setattr(web.OPENER, "open", lambda *a, **k: opened.append((a, k)))
     with pytest.raises(web.NotHttp, match="not an http"):
         web.open_http(url, timeout=1)
+    assert opened == []
 
 
 @pytest.mark.parametrize("url", ["file:///etc/hostname", "data:,secret", "ftp://127.0.0.1:9/x"])
@@ -123,6 +126,9 @@ def test_a_handler_given_replaces_the_default_it_subclasses(web) -> None:
 
 
 def test_proxies_from_the_environment_are_kept_for_http_only(web, monkeypatch) -> None:
+    for name in ("http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
     monkeypatch.setenv("http_proxy", "http://proxy.test:3128")
     monkeypatch.setenv("ftp_proxy", "http://proxy.test:3128")
     (proxy,) = [h for h in web.http_opener().handlers if isinstance(h, urllib.request.ProxyHandler)]
@@ -142,7 +148,7 @@ SITES: dict[str, Callable[[str], object]] = {
     "tts health": lambda base: client.tts_health(f"{base}/synthesise"),
     "tts voices": lambda base: client._http_voices(f"{base}/synthesise"),
     "editor server_get": lambda base: editor_app.server_get(base, "/health"),
-    "curator": lambda base: CuratorClient(base, timeout=5).age(b"png"),
+    "curator": lambda base: CuratorClient(base, timeout=5).age(b"\x89PNG\r\n\x1a\n"),
 }
 
 
@@ -170,3 +176,16 @@ def test_lam_portraits_follow_no_redirect_to_ftp(redirect_to_ftp, asked, monkeyp
         assert hits == []
     finally:
         sys.modules.pop("portraits", None)
+
+
+def test_explicit_port_zero_is_not_treated_as_default_port() -> None:
+    import urllib.parse  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    from argus_mask import client  # noqa: PLC0415
+
+    assert client._effective_port(urllib.parse.urlsplit("http://tts.example:0/x")) is None
+    assert client._effective_port(urllib.parse.urlsplit("https://tts.example:0/x")) is None
+    req = urllib.request.Request("http://tts.example/clones/v")  # noqa: S310
+    with pytest.raises(client.ClientError, match="redirected"):
+        client._SameHostRedirects().redirect_request(req, None, 302, "Found", {}, "http://tts.example:0/clones/v")

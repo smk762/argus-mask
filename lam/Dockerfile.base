@@ -6,7 +6,8 @@
 #
 # The FBX SDK (Autodesk, fbx-2020.3.4 cp310 wheel) is needed by LAM's avatar export (ASCII FBX to binary). It is not
 # redistributable: download it yourself and point the `fbx` build context at it.
-FROM nvidia/cuda:12.1.1-devel-ubuntu22.04
+# Pinned by digest: the tag says which image, the digest makes it so.
+FROM nvidia/cuda:12.1.1-devel-ubuntu22.04@sha256:7012e535a47883527d402da998384c30b936140c05e2537158c80b8143ee7425
 ENV DEBIAN_FRONTEND=noninteractive TORCH_CUDA_ARCH_LIST="8.6" FORCE_CUDA=1 PIP_NO_CACHE_DIR=1 MAX_JOBS=8
 RUN apt-get update && apt-get install -y --no-install-recommends python3.10 python3.10-dev python3.10-venv python3-pip \
       git build-essential ffmpeg libgl1 libglib2.0-0 libegl1 libgles2 && rm -rf /var/lib/apt/lists/* \
@@ -30,7 +31,8 @@ RUN export MAX_JOBS=${COMPILE_JOBS} \
  && pip install --no-build-isolation \
       "git+https://github.com/camenduru/simple-knn@60f461f4a56b7967e5d8045bf92f8c33f36976d0"
 COPY --from=fbx fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl /tmp/
-RUN pip install /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
+RUN pip install /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl \
+ && rm -f /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
 WORKDIR /lam
 # Not root. lam/Dockerfile is what runs: it switches back to root for apt and pip, then returns here.
 # uid 10001 is free on this CUDA image (a2f uses the same number). A bind mount is started as the host

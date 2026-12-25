@@ -3,6 +3,9 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
+import sys
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -24,6 +27,21 @@ def server(tmp_path, monkeypatch):
     make_face(tmp_path / "assets", "test-head")
     with live_server(create_app(Settings(assets_dir=tmp_path / "assets"))) as url:
         yield url
+
+
+def test_schema_with_an_output_path_handles_the_wire_schema_alone(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["schema", "-o", "mine.json"]).exit_code == 0
+    assert [p.name for p in tmp_path.iterdir()] == ["mine.json"]
+    assert runner.invoke(app, ["schema", "--check", "-o", "mine.json"]).exit_code == 0
+
+
+def test_schema_without_the_server_extra_still_writes_the_wire_schema(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(sys.modules, "argus_mask.editor.app", None)  # as if fastapi were not installed
+    result = runner.invoke(app, ["schema"])
+    assert result.exit_code == 1 and "argus-mask[server]" in result.output
+    assert (tmp_path / "schema" / "mask-wire.schema.json").is_file()
 
 
 def test_schema_is_committed_and_current() -> None:
@@ -50,7 +68,10 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     directory.mkdir()
     (directory / "head.glb").write_bytes(make_glb(["jawOpen"]))
     no_provenance = runner.invoke(app, ["inspect", str(directory / "head.glb"), "--write-manifest"])
-    assert no_provenance.exit_code == 1 and not (directory / "manifest.json").exists()
+    assert no_provenance.exit_code == 1
+    assert isinstance(no_provenance.exception, SystemExit)
+    assert "source" in no_provenance.output.lower()
+    assert not (directory / "manifest.json").exists()
     written = runner.invoke(
         app,
         [
@@ -77,6 +98,12 @@ def test_inspect_writes_a_manifest_and_reports_a_refused_face(tmp_path) -> None:
     (directory / "head.glb").write_bytes(make_glb(["jawOpen", "jawLeft"]))
     changed = runner.invoke(app, ["inspect", str(directory)])
     assert changed.exit_code == 1 and "sha256 does not match" in changed.output
+    refused_json = runner.invoke(app, ["inspect", str(directory), "--json"])
+    assert refused_json.exit_code == 1
+    refused_report = json.loads(refused_json.stdout)
+    assert refused_report["manifest"] is None
+    assert "sha256 does not match" in (refused_report["refused"] or "")
+    assert refused_report["present"] == ["jawLeft", "jawOpen"]
 
 
 def test_inspect_defaults_to_a_personal_face(tmp_path) -> None:
@@ -188,13 +215,13 @@ def test_say_streams_tts_audio_into_the_server(server) -> None:
         )
     assert result.exit_code == 0, result.output
     # The utterance is 1.00 s; the take is longer by the silence put either side of it.
-    assert "speech: 1.00s, playing" in result.output and "done: 44 frames, 1.45s" in result.output
+    assert "speech: 1.00s, playing" in result.output and re.search(r"(?<![\d.])1\.45s", result.output)
     assert seen == [{"speed": 1.1, "emotion": "calm", "text": "Hello there."}]
     with fake_tts(tone(1.0, 24000), 24000) as (tts_url, _):
         streamed = runner.invoke(
             app, ["say", "Hello again.", "--face", "test-head", "--url", server, "--tts-url", tts_url, "--stream"]
         )
-    assert streamed.exit_code == 0 and "done: 44 frames, 1.45s" in streamed.output
+    assert streamed.exit_code == 0 and re.search(r"(?<![\d.])1\.45s", streamed.output)
 
 
 def test_sentences_split_where_a_pause_belongs() -> None:
@@ -207,6 +234,18 @@ def test_sentences_split_where_a_pause_belongs() -> None:
     assert client.sentences("One.\n\nTwo. Three.\n") == [("One.", 2), ("Two.", 1), ("Three.", 0)]
     assert client.sentences("No full stop at the end") == [("No full stop at the end", 0)]
     assert client.sentences("Version 2.5 is out. Yes.") == [("Version 2.5 is out.", 1), ("Yes.", 0)]
+
+
+def test_say_duration_assertions_are_anchored() -> None:
+    """Unanchored `"4.35s" in output` also matches `14.35s`, so a wrong total could pass."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    marker = "\ndef test_say_sends_one_sentence_at_a_time_with_pauses_between"
+    body = src.split(marker, 1)[1]
+    body = body.split("\ndef ", 1)[0]
+    assert not re.search(r"""["']4\.35s["']\s+in\s+result\.output""", body)
+    assert not re.search(r"""["']1\.45s["']\s+in\s+whole\.output""", body)
+    assert not re.search(r"""["']2\.75s["']\s+in\s+streamed\.output""", body)
+    assert r"(?<![\d.])4\.35s" in body
 
 
 def test_say_sends_one_sentence_at_a_time_with_pauses_between(server) -> None:
@@ -231,7 +270,9 @@ def test_say_sends_one_sentence_at_a_time_with_pauses_between(server) -> None:
     assert [b["text"] for b in seen] == ["One.", "Two!", "Three?"] and all(b["x"] == 1 for b in seen)
     assert "sentence 1/3" in result.output and "sentence 3/3" in result.output
     # 3 x 1.0 s of speech, 0.3 s after the first sentence, 0.6 s after the paragraph, 0.15 + 0.3 s either side.
-    assert "speech: 3.00s, playing" in result.output and "4.35s" in result.output
+    assert re.search(r"(?<![\d.])speech: 3\.00s, playing", result.output) and re.search(
+        r"(?<![\d.])4\.35s", result.output
+    )
     with fake_tts(tone(1.0, 24000), 24000) as (tts_url, seen):
         whole = runner.invoke(
             app,
@@ -249,13 +290,21 @@ def test_say_sends_one_sentence_at_a_time_with_pauses_between(server) -> None:
                 "--as-is",
             ],
         )
-    assert whole.exit_code == 0 and [b["text"] for b in seen] == ["One. Two!"] and "1.45s" in whole.output
+    assert (
+        whole.exit_code == 0
+        and [b["text"] for b in seen] == ["One. Two!"]
+        and re.search(r"(?<![\d.])1\.45s", whole.output)
+    )
     with fake_tts(tone(1.0, 24000), 24000) as (tts_url, seen):
         streamed = runner.invoke(
             app,
             ["say", "One. Two!", "--face", "test-head", "--url", server, "--tts-url", tts_url, "--stream", "--as-is"],
         )
-    assert streamed.exit_code == 0 and [b["text"] for b in seen] == ["One.", "Two!"] and "2.75s" in streamed.output
+    assert (
+        streamed.exit_code == 0
+        and [b["text"] for b in seen] == ["One.", "Two!"]
+        and re.search(r"(?<![\d.])2\.75s", streamed.output)
+    )
 
 
 def test_say_tidies_the_text_unless_told_not_to(server) -> None:
@@ -377,7 +426,7 @@ def test_say_speaks_through_a_wyoming_server(server) -> None:
             app, ["say", "Hello there.", "--face", "test-head", "--url", server, "--tts-url", tts_url, "-p", "voice=0"]
         )
     assert result.exit_code == 0, result.output
-    assert "speech: 1.00s, playing" in result.output and "done: 44 frames, 1.45s" in result.output
+    assert "speech: 1.00s, playing" in result.output and re.search(r"(?<![\d.])1\.45s", result.output)
     assert seen == [{"text": "Hello there.", "voice": {"name": "0"}}]
     with fake_wyoming(tone(0.5), error="no such voice") as (tts_url, _):
         failed = runner.invoke(app, ["say", "Hello.", "--face", "test-head", "--url", server, "--tts-url", tts_url])

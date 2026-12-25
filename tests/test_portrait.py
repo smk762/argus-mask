@@ -277,8 +277,8 @@ def fake_curator_http(reasons: dict[str, str]) -> Iterator[str]:
     @app.post("/upload")
     async def upload(files: list[UploadFile] = File(...), folder: str = Form(...)) -> dict:
         for item in files:
-            name = (item.filename or "x.png").rsplit(".", 1)[0]
-            state["images"][name] = await item.read()
+            filename = item.filename or "x.png"
+            state["images"][filename] = await item.read()
         state["folder"] = folder
         return {"folder": folder, "count": len(files)}
 
@@ -289,14 +289,16 @@ def fake_curator_http(reasons: dict[str, str]) -> Iterator[str]:
     @app.post("/scan/{scan_id}/select")
     def select(scan_id: str, body: dict) -> dict:
         rows = []
-        for i, name in enumerate(state["images"]):
+        for i, filename in enumerate(state["images"]):
+            stem = filename.rsplit(".", 1)[0]
+            keep_reason = reasons.get(filename, reasons.get(stem, ""))
             rows.append(
                 {
-                    "rel_path": f"{state.get('folder', '')}/{name}.png",
+                    "rel_path": f"{state.get('folder', '')}/{filename}",
                     # Where the curator holds it, on its own disk: mask never opens it.
-                    "abs_path": f"/data/curator/{state.get('folder', '')}/{name}.png",
-                    "keep_reason": reasons.get(name, ""),
-                    "rank": i + 1 if not reasons.get(name) else None,
+                    "abs_path": f"/data/curator/{state.get('folder', '')}/{filename}",
+                    "keep_reason": keep_reason,
+                    "rank": i + 1 if not keep_reason else None,
                 }
             )
         return {
@@ -530,7 +532,7 @@ def test_a_reply_that_is_no_object_is_curators_error(reply: object) -> None:
         with pytest.raises(CuratorError, match="not an object"):
             _ask(Opener(**{where: reply}), "c1")
     with pytest.raises(CuratorError, match="not an object"):
-        CuratorClient("http://c", opener=Opener(faces=reply)).age(b"png")
+        CuratorClient("http://c", opener=Opener(faces=reply)).age(b"\x89PNG\r\n\x1a\n")
 
 
 def test_the_uploaded_portraits_are_taken_off_curator_again() -> None:
@@ -598,7 +600,7 @@ def test_a_reply_cut_short_is_curators_error_and_the_clean_up_still_runs() -> No
     assert _ask(deleting, "c1")[0].keep_reason == "face-source:yaw"  # the scan's DELETE broke: the check stands
     assert ("DELETE", "/scan/s1") in [(m, p) for m, p, _ in deleting.asked]
     with pytest.raises(CuratorError, match="IncompleteRead"):
-        CuratorClient("http://c", opener=CutShort("POST")).age(b"png")
+        CuratorClient("http://c", opener=CutShort("POST")).age(b"\x89PNG\r\n\x1a\n")
 
 
 @pytest.mark.parametrize("fails", ["upload", "folder"], ids=["upload", "scan"])

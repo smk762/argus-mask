@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import spz
+from argus_cortex.fs import safe_name
 
 from argus_mask.faces import MANIFEST_NAME, FaceStore, glb_parts, read_glb, sha256_file
 from argus_mask.models import BoundSplats, Credit, FaceManifest, SplatPart
@@ -108,20 +109,22 @@ def main() -> None:
         ],
     )
     manifest = FaceManifest.model_validate(manifest.model_dump())  # the validators, on the whole manifest
+    # Each a plain file name in the face's folder (the stem is the manifest's model file, checked by its model).
     outputs = {
-        names[0]: splat_bytes,
-        names[1]: binding_bytes,
+        safe_name(names[0], max_len=255, label="splats file"): splat_bytes,
+        safe_name(names[1], max_len=255, label="binding file"): binding_bytes,
         MANIFEST_NAME: (manifest.model_dump_json(indent=2) + "\n").encode(),
     }
     # Load the result as the server will, from a copy, before the face itself changes: a re-bake that is refused
     # (raising with the reason) leaves the face as it was, still matching the manifest it has.
     with tempfile.TemporaryDirectory() as staging:
-        staged = Path(staging) / manifest.id
+        staged = Path(staging) / safe_name(manifest.id, label="face id")
         shutil.copytree(face, staged)
         for name, data in outputs.items():
-            (staged / name).write_bytes(data)
+            (staged / safe_name(name, max_len=255)).write_bytes(data)
         FaceStore(staged.parent).load(manifest.id)
     for name, data in outputs.items():  # each written aside and moved in whole; the manifest last
+        name = safe_name(name, max_len=255)
         part = face / f".{name}.part"
         part.write_bytes(data)
         os.replace(part, face / name)

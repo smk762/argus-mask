@@ -99,7 +99,7 @@ def extract_offset_ply(zip_path: Path) -> tuple[str, bytes, list[str]]:
         ply_name = next((n for n in members if n.endswith("offset.ply") and not n.endswith("/")), None)
         if ply_name is None:
             raise ValueError(f"{zip_path}: no offset.ply")
-        return ply_name, archive.read(ply_name), members
+        return ply_name, _read_member(archive, archive.getinfo(ply_name)), members
 
 
 # One member, unpacked. The same ceiling as a head the server will serve (faces.SPLAT_MAX_MEMBER). The
@@ -280,7 +280,7 @@ def render_gaussians(
         image_width=size,
         tanfovx=cam["tanfovx"],
         tanfovy=cam["tanfovy"],
-        bg=torch.tensor(bg, dtype=torch.float32, device="cuda"),
+        bg=torch.tensor(bg, dtype=torch.float32, device=means3D.device),
         scale_modifier=1.0,
         viewmatrix=cam["view"],
         projmatrix=cam["full"],

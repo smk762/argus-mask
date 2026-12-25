@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import http.client
 import json
+import os
 import shutil
 import ssl
 import struct
 import subprocess
 import urllib.error
 import urllib.request
+import uuid
 import wave
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -54,6 +56,10 @@ WEBGL_RENDERER = """(() => {
 
 class RecordError(Exception):
     """A clip that cannot be made."""
+
+
+class NoBrowserError(RecordError):
+    """No browser started on this machine, so no face was tried."""
 
 
 @dataclass
@@ -164,12 +170,14 @@ async def render_frames(
     names = list(recording.header.blendshapes)
     async with async_playwright() as p:
         browser = page = None
+        launched = False
         failures = []
         # The machine's GPU through EGL is about ten times faster than SwiftShader on a head this size.
         # A host with no usable GPU fails to load the face on the first try and falls through.
         for backend, args in BACKENDS:
             try:
                 browser = await p.chromium.launch(args=args)
+                launched = True
                 page = await browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
                 await page.goto(page_url)
                 await page.wait_for_function(
@@ -191,7 +199,8 @@ async def render_frames(
                     browser = page = None
                     failures.append(f"{backend}: {(str(exc).splitlines() or [type(exc).__name__])[0]}")
         if page is None or browser is None:
-            raise RecordError("no browser could render the face: " + "; ".join(failures))
+            why = "no browser could render the face: " + "; ".join(failures)
+            raise RecordError(why) if launched else NoBrowserError(why)
         try:
             total = len(recording.frames)
             # The cues, before any pose: a body framing gestures by them (the viewer ignores them otherwise).
@@ -225,6 +234,7 @@ def find_ffmpeg() -> str:
 def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
     """Frames and audio into one H.264/AAC MP4 (or VP9/Opus WebM, by the output's suffix)."""
     webm = out.suffix.lower() == ".webm"
+    tmp = out.with_name(f".{out.stem}.{uuid.uuid4().hex}{out.suffix}")
     command = [
         find_ffmpeg(),
         "-nostdin",
@@ -246,16 +256,20 @@ def mux(frames_dir: Path, wav: Path, out: Path, fps: int) -> None:
         "yuv420p",
         *(["-c:a", "libopus", "-b:a", "128k"] if webm else ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]),
         "-shortest",
-        str(out),
+        str(tmp),
     ]
     try:
-        result = subprocess.run(
-            command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=MUX_TIMEOUT_S
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise RecordError(f"ffmpeg did not finish in {MUX_TIMEOUT_S} s") from exc
-    if result.returncode != 0:
-        raise RecordError(f"ffmpeg failed: {result.stderr.strip() or result.returncode}")
+        try:
+            result = subprocess.run(
+                command, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=MUX_TIMEOUT_S
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RecordError(f"ffmpeg did not finish in {MUX_TIMEOUT_S} s") from exc
+        if result.returncode != 0:
+            raise RecordError(f"ffmpeg failed: {result.stderr.strip() or result.returncode}")
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _http(base: str) -> str:
@@ -327,14 +341,19 @@ def video_refusal(base: str, face_id: str) -> str | None:
     try:
         reply = open_http(url, timeout=5)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404 and _no_such_face(exc, face_id):
-            return None  # no such face: capture says so in its own words
-        if exc.code == 404:  # a proxy, a wrong path, or a server without the check: not an answer about the face
-            return (
-                f"{face_id} may not be recorded: {url} has no consent check (HTTP 404): give the address of an "
-                "argus-mask server new enough to check consent"
-            )
-        return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
+        try:
+            if exc.code == 404 and _no_such_face(exc, face_id):
+                return None  # no such face: capture says so in its own words
+            if exc.code == 404:  # a proxy, a wrong path, or a server without the check: not an answer about the face
+                return (
+                    f"{face_id} may not be recorded: {url} has no consent check (HTTP 404): give the address of an "
+                    "argus-mask server new enough to check consent"
+                )
+            return f"{face_id} may not be recorded: the server could not check its consent (HTTP {exc.code})"
+        finally:
+            exc.close()
+    except http.client.RemoteDisconnected:
+        return None  # closed before any status line: unreachable, as a reset on the same path is
     except http.client.HTTPException as exc:  # something answered, but not in HTTP: not "unreachable"
         return f"{face_id} may not be recorded: the server's consent answer was not HTTP ({exc!r}): check the address"
     except (urllib.error.URLError, OSError) as exc:
@@ -394,7 +413,8 @@ async def record(
     out = Path(out)
     stem = out.with_suffix("")
     wav, take, frames_dir = Path(f"{stem}.wav"), Path(f"{stem}.take.ndjson"), Path(f"{stem}.frames")
-    if out.resolve() in {p.resolve() for p in (wav, take, frames_dir)}:
+    # Compared case-folded: on a case-insensitive file system (macOS, Windows) clip.WAV is clip.wav.
+    if str(out.resolve()).casefold() in {str(p.resolve()).casefold() for p in (wav, take, frames_dir)}:
         raise RecordError(f"{out.name}: the clip would overwrite its own WAV, take or frames; name it .mp4 or .webm")
     # No scene: the face's own default, as on a screen; `none`: a plain background whatever the default.
     if scene and scene not in (*SCENES, NO_SCENE) and (why := await asyncio.to_thread(scene_refusal, base, scene)):

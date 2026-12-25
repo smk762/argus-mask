@@ -45,6 +45,7 @@ from typing import Any
 import structlog
 from argus_cortex.fs import PathRefused, safe_join
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
+from argus_cortex.hashing import sha256_hex
 
 from argus_mask.config import LamSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
@@ -66,6 +67,8 @@ CLEANER_IMAGE = "alpine:3.21"  # as make_heads.sh: scratch the host user cannot 
 # What a head's likeness is scored on (lam/likeness.py, #169), left by make_head.py beside the head: the portrait as
 # LAM was given it (the tracker's crop, matted on white) and the head as the portrait's own camera sees it.
 PICTURES = (("portrait-crop", "portrait.png"), ("render", "render.png"))
+# What the shape fit leaves beside them, when it ran (lam/fit_shape.py): kept with the head if there.
+FIT_FILES = (("shape-fit", "fit.json"), ("shape-fit-start", "start.png"), ("shape-fit-best", "best.png"))
 PNG = b"\x89PNG\r\n\x1a\n"
 PICTURE_MAX_BYTES = 16 << 20
 
@@ -113,7 +116,7 @@ def _tree_sha256(directory: Path) -> str:
 
 
 def _sha256(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return sha256_hex(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -488,6 +491,8 @@ class LamBuilds:
                 await asyncio.wait_for(proc.wait(), timeout)
             except TimeoutError:
                 proc.kill()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(proc.wait(), ASK_TIMEOUT_S)
                 raise
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
@@ -567,7 +572,8 @@ class LamBuilds:
         for name, file in PICTURES:
             path = pictures / file
             try:
-                sound = path.stat().st_size <= PICTURE_MAX_BYTES and path.open("rb").read(len(PNG)) == PNG
+                with path.open("rb") as picture:
+                    sound = path.stat().st_size <= PICTURE_MAX_BYTES and picture.read(len(PNG)) == PNG
             except OSError:
                 sound = False
             if not sound:
@@ -578,7 +584,7 @@ class LamBuilds:
             files[name] = (path, f"likeness/{file}")
         checks.append(Check(name="pictures", verdict="passed"))
         fit = work / f"out-{HEAD}" / "fit"
-        for name, file in (("shape-fit", "fit.json"), ("shape-fit-start", "start.png"), ("shape-fit-best", "best.png")):
+        for name, file in FIT_FILES:
             if (fit / file).is_file():
                 files[name] = (fit / file, f"fit/{file}")
         if fitted := re.search(r"^FIT (\{.*\})\s*$", text, re.M):

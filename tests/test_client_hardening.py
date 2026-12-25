@@ -32,10 +32,10 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
 
     def run() -> None:
         try:
-            conn, _ = listener.accept()
-        except OSError:
-            return
-        try:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
             with conn:
                 conn.settimeout(5)
                 with contextlib.suppress(OSError):
@@ -64,9 +64,10 @@ def one_shot_server(serve: Callable[[socket.socket], None]) -> Iterator[tuple[in
 def test_a_server_no_client_reaches_stops_at_once() -> None:
     """Leaving the server unused releases its accept() at once, not after the 5 s join."""
     started = time.monotonic()
-    with one_shot_server(lambda _conn: None):
+    with one_shot_server(lambda _conn: None) as (_, done):
         pass
     assert time.monotonic() - started < 2
+    assert done.is_set()
 
 
 def test_a_failure_in_the_servers_own_code_fails_the_test_and_releases_its_waiters() -> None:
@@ -220,7 +221,9 @@ def test_an_error_reply_is_read_no_further_than_its_detail_needs() -> None:
 
     def serve(conn: socket.socket) -> None:
         conn.recv(65536)
-        conn.sendall(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1000000000\r\n\r\n" + b"x" * 600)
+        conn.sendall(
+            b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 1000000000\r\n\r\n" + b"x" * 500 + b"y" * 100
+        )
         release.wait(5)
 
     with one_shot_server(serve) as (port, _):
@@ -230,7 +233,7 @@ def test_an_error_reply_is_read_no_further_than_its_detail_needs() -> None:
         finally:
             release.set()
     assert refused.value.status == 500
-    assert str(refused.value).endswith("x" * 500)
+    assert str(refused.value) == f"the TTS service answered 500: {'x' * 500}"
 
 
 def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed() -> None:
@@ -239,7 +242,10 @@ def test_a_reply_in_a_format_it_does_not_take_is_refused_and_the_socket_closed()
     def serve(conn: socket.socket) -> None:
         request = b""
         while not request.endswith(b"}"):  # the headers and the JSON body, which may come apart
-            request += conn.recv(65536)
+            chunk = conn.recv(65536)
+            if not chunk:
+                return
+            request += chunk
         conn.sendall(
             b"HTTP/1.1 200 OK\r\nConnection: close\r\nX-Sample-Rate: 24000\r\nX-Audio-Format: mp3\r\n"
             b"Content-Length: 100\r\n\r\nab"
@@ -490,10 +496,13 @@ def test_the_clone_routes_carry_the_clone_token_and_nothing_else_does(monkeypatc
         _clone_and_delete(url)
         client.tts_health(f"{url}/synthesise/stream")
         client.tts_voices(f"{url}/synthesise/stream")
-    sent = {path: headers.get("Authorization") for path, headers in seen}
-    assert sent.pop("/clone-voice") == sent.pop("/clones/v") == f"Bearer {CLONE_TOKEN}"
-    assert sent
-    assert set(sent.values()) == {None}, sent
+    clone_paths = {"/clone-voice", "/clones/v"}
+    clone_reqs = [(path, headers.get("Authorization")) for path, headers in seen if path in clone_paths]
+    other_reqs = [(path, headers.get("Authorization")) for path, headers in seen if path not in clone_paths]
+    assert {path for path, _ in clone_reqs} == clone_paths
+    assert all(auth == f"Bearer {CLONE_TOKEN}" for _, auth in clone_reqs), clone_reqs
+    assert other_reqs
+    assert all(auth is None for _, auth in other_reqs), other_reqs
 
 
 def test_no_clone_token_means_no_authorization_header(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -550,6 +559,52 @@ def test_the_clone_token_never_goes_to_a_plain_http_host_nobody_allowed(monkeypa
 def test_a_plain_http_host_gets_the_calls_without_a_token_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(client.CLONE_TOKEN_VAR, raising=False)
     assert client._clone_auth("http://morpheus:8031") == {}
+
+
+def _speech(req) -> None:  # noqa: ANN001
+    """argus-echo's stream for an owned clone: anyone but the owner is told there is no such clone."""
+    asked = json.loads(req.rfile.read(int(req.headers["Content-Length"])))
+    owner = req.headers.get("Authorization") == f"Bearer {CLONE_TOKEN}"
+    refused = asked.get("voice_clone_id") == "owned" and not owner
+    body = b'{"detail": "Voice clone not found"}' if refused else b"\x00" * 8
+    req.send_response(422 if refused else 200)
+    for name, value in (("X-Sample-Rate", "24000"), ("X-Audio-Format", "pcm_f32le"), ("X-Channels", "1")):
+        req.send_header(name, value)
+    req.send_header("Content-Length", str(len(body)))
+    req.end_headers()
+    req.wfile.write(body)
+
+
+def test_speech_in_a_stored_clone_carries_the_clone_token_and_other_speech_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    bodies = ({"voice_clone_id": "owned"}, {"speaker": "0"}, {})
+    with http_server(_speech) as (url, seen):
+        for body in bodies:
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", **body}).close()
+        # agent-composer's rag-chat: a bearer there is its own user's key
+        client.open_tts(f"{url}/synthesise/pcm", {"text": "hello", "voice_clone_id": "open"}).close()
+        client.open_tts(f"{url}/tts", {"text": "hello", "voice_clone_id": "open"}).close()  # not echo's contract
+    assert [headers.get("Authorization") for _, headers in seen] == [f"Bearer {CLONE_TOKEN}", None, None, None, None]
+
+
+def test_speech_goes_without_the_token_where_it_may_not_go_and_a_refusal_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from argus_cortex import net  # noqa: PLC0415
+
+    monkeypatch.setenv(client.CLONE_TOKEN_VAR, CLONE_TOKEN)
+    monkeypatch.setattr(net, "plaintext_credential_host", lambda url: "morpheus:8031")
+    with http_server(_speech) as (url, seen):
+        client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "open"}).close()
+        with pytest.raises(
+            client.ServiceRefused, match="Voice clone not found.*morpheus:8031 over plain http"
+        ) as refused:
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello", "voice_clone_id": "owned"})
+    assert refused.value.status == 422
+    assert CLONE_TOKEN not in str(refused.value)
+    assert all("Authorization" not in headers for _, headers in seen)
 
 
 def test_a_refused_clone_token_says_whose_token_it_is(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -676,14 +731,18 @@ def test_clones_still_loading_have_their_own_wait_after_speakers_used_theirs(mon
     )
     monkeypatch.setattr(client, "VOICES_LOADING_WAIT_S", 3.0)
     busy = {"/speakers": 3, "/clones": 1}
+    calls: list[str] = []
 
     def get(url: str, **_: object):  # noqa: ANN202
         path = "/" + url.rsplit("/", 1)[1]
+        calls.append(path)
         if busy[path]:
             busy[path] -= 1
             raise urllib.error.HTTPError(url, 503, "loading", None, None)
-        body = {"speakers": [{"id": "Ana"}]} if path == "/speakers" else {"clones": []}
+        body = {"speakers": [{"id": "Ana"}]} if path == "/speakers" else {"clones": [{"companion_id": "Sam"}]}
         return io.BytesIO(json.dumps(body).encode())
 
     monkeypatch.setattr(client, "open_http", get)
-    assert [v["name"] for v in client._http_voices("http://tts.test/synthesise") or []] == ["speaker:Ana"]
+    assert [v["name"] for v in client._http_voices("http://tts.test/synthesise") or []] == ["speaker:Ana", "clone:Sam"]
+    assert busy == {"/speakers": 0, "/clones": 0}
+    assert calls.count("/clones") == 2

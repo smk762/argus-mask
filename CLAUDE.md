@@ -47,7 +47,7 @@ builds every fixture in code.
 
 - **`src/` layout, `py.typed`, Pydantic v2, `structlog`.** Ruff line-length 120; `make lint` before committing.
 - **Any endpoint that does something is a boundary.** There is no auth by default: reaching the port is host access. State-changing routes sit behind `WriteGuard` (origin, read-only); fence any caller-supplied path under a configured root.
-- **WebSockets are outside `WriteGuard` and CORS.** Each socket calls `cross_site()` (the same `cross_site_refuse` predicate) by hand.
+- **WebSockets are outside `WriteGuard` and CORS.** Each socket calls `cross_site()` (the same `cross_site_refuse` predicate) by hand; `tests/test_must_never.py::test_every_socket_refuses_another_site` walks every registered WebSocket route to catch any route that omits it.
 - **Two tiers of faces** (README § Personal and cleared): `personal` is served but never cleared; `stock`, `synthetic` and `consented` are cleared. Don't gate personal use on copyright or likeness. Keep `synthetic` honest: a face from a character LoRA is `personal`. The floor is the law: what argus-darkroom refuses is not a face here either. Voices mirror this.
 - **The disclosure label** (`Provenance.disclosure`, `StreamHeader.disclosure`) is fixed text from `models.py`, never a field anyone sets.
 - **The viewer has little automated test.** After touching `viewer/`, run the server, `argus-mask push` a WAV and watch a browser; `window.__mask` exposes what is drawn. Lip shaping and idle life live in the viewer, never in takes. The look finds parts by name (`head`, `eyes`, `hair`, `wetline`): a recipe change that renames them silently loses skin, catch-lights or soft hair.
@@ -59,7 +59,7 @@ builds every fixture in code.
 
 ## Branches
 
-`dev` is the default branch and the base for every PR. Cut feature branches from `origin/dev` and bring them up to date by merging `origin/dev`, never `main`. Never open a PR against `main` or push work to it directly: `main` must never be ahead of `dev`. A release fast-forwards `main` to a `dev` commit that passed CI (`git push origin origin/dev:main`), then tags it. If `main` is protected and needs a PR, merge the release PR, then immediately merge `main` back into `dev` so the merge commit is not left on `main` alone.
+`dev` is the default branch and the base for every PR. Cut feature branches from `origin/dev` and bring them up to date by merging `origin/dev`, never `main`. Never push work to `main` or open a PR against it (the one exception is the release PR below): `main` must never be ahead of `dev`. A release fast-forwards `main` to a `dev` commit that passed CI (`git push origin origin/dev:main`), then tags it. If `main` is protected and needs a PR, merge the release PR, then immediately merge `main` back into `dev` so the merge commit is not left on `main` alone.
 
 ## CI / release
 

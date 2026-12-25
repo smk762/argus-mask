@@ -13,11 +13,14 @@
   "compose-loopback",
   "cortex-copy",
   "cortex-fs-copy",
+  "cortex-private-import",
+  "cortex-util-copy",
   "data-path-join",
   "dockerfile-user-copy",
   "entrypoints-on-top",
   "handler-scans-all",
   "handrolled-health",
+  "inter-path-join",
   "missing-timeout",
   "model-call-bypass",
   "peer-url-fallback",
@@ -27,26 +30,28 @@
   "service-peer-label",
   "sibling-checkout-read",
   "silent-except",
+  "subprocess-timeout",
   "token-compare",
+  "unbounded-read",
   "urllib-scheme-allowlist"
  ],
  "entries": [
   {
-   "rule": "agent-instruction-owners",
-   "path": ".cursor/rules/agent-coding-packs.mdc",
-   "text": "---",
+   "rule": "cortex-util-copy",
+   "path": "lam/preflight.py",
+   "text": "def _sha256(path: Path) -> str:",
    "count": 1
   },
   {
-   "rule": "agent-instruction-owners",
-   "path": "AGENTS.md",
-   "text": "<!-- ai-audit:agent-packs:start -->",
+   "rule": "cortex-util-copy",
+   "path": "scripts/fetch_stock_head.py",
+   "text": "def sha256_file(path: Path) -> str:",
    "count": 1
   },
   {
-   "rule": "data-path-join",
-   "path": "demo/make_clips.py",
-   "text": "index = [c[\"id\"] for c in spec[\"clips\"] if (HERE / \"clips\" / c[\"id\"] / \"clip.json\").is_file()]",
+   "rule": "cortex-util-copy",
+   "path": "scripts/make_asset_catalogue.py",
+   "text": "def sha256_of(url: str) -> tuple[str, int]:",
    "count": 1
   },
   {
@@ -65,12 +70,6 @@
    "rule": "data-path-join",
    "path": "src/argus_mask/editor/guided.py",
    "text": "os.replace(held, path)",
-   "count": 1
-  },
-  {
-   "rule": "data-path-join",
-   "path": "src/argus_mask/editor/lam_build.py",
-   "text": "data[name] = (listed[\"file\"], (entry / listed[\"file\"]).read_bytes())",
    "count": 1
   },
   {
@@ -107,6 +106,90 @@
    "rule": "entrypoints-on-top",
    "path": "src/argus_mask/editor/scripts.py",
    "text": "from argus_mask.server.app import create_app",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/backgrounds.py",
+   "text": "(built / name).write_bytes(data)",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/backgrounds.py",
+   "text": "data = (directory / file).read_bytes()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/app.py",
+   "text": "return manifest, builder.assets_dir / THUMBS_DIR / manifest.id / f\"{where}-{key}.jpg\"",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/builder.py",
+   "text": "if (self.assets_dir / preset.id).exists() and not self.owned(preset.id):",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/builder.py",
+   "text": "target = self.preview_dir / preset.id",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/lam_build.py",
+   "text": "work = (self.store.root / \".work\" / job.id).resolve()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/likeness.py",
+   "text": "work = (self.store.root / \".work\" / f\"likeness-{job.id}\").resolve()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/packs.py",
+   "text": "out = staging / rel",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/packs.py",
+   "text": "target = root / rel",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/rest_fit.py",
+   "text": "work = (self.store.root / \".work\" / f\"rest-{job.id}\").resolve()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/speech.py",
+   "text": "work = (self.store.root / \".work\" / f\"speech-{job.id}\").resolve()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/editor/turns.py",
+   "text": "work = (self.store.root / \".work\" / f\"turns-{job.id}\").resolve()",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/faces.py",
+   "text": "companion = directory / name",
+   "count": 1
+  },
+  {
+   "rule": "inter-path-join",
+   "path": "src/argus_mask/faces.py",
+   "text": "path = directory / name",
    "count": 1
   }
  ]

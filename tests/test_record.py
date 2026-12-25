@@ -112,10 +112,8 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
         async with _pushing(server, 0.5, 0.2):
             try:
                 rec = await record.record(server, "test-head", out, width=160, height=120, keep=True)
-            except record.RecordError as exc:
-                if "no browser" in str(exc):
-                    pytest.skip(str(exc))
-                raise
+            except record.NoBrowserError as exc:
+                pytest.skip(str(exc))
         return rec
 
     rec = asyncio.run(run())
@@ -127,6 +125,13 @@ def test_record_renders_a_clip(server, tmp_path: Path) -> None:
     listed = subprocess.run([record.find_ffmpeg(), "-hide_banner", "-i", str(out)], capture_output=True, text=True)
     streams = re.findall(r"Stream #\d+:\d+.*?: (Video|Audio):", listed.stderr)
     assert sorted(streams) == ["Audio", "Video"], listed.stderr
+
+
+@pytest.mark.parametrize("name", ["clip.wav", "clip.WAV", "Clip.Wav"])
+def test_a_clip_that_could_alias_its_own_wav_or_take_is_refused_before_waiting(tmp_path: Path, name: str) -> None:
+    # clip.WAV is clip.wav on a case-insensitive file system, where the video would replace the audio.
+    with pytest.raises(record.RecordError, match="overwrite its own WAV"):
+        asyncio.run(record.record("http://127.0.0.1:9", "x", tmp_path / name))
 
 
 def test_an_unknown_quality_is_refused_before_waiting(tmp_path: Path) -> None:
@@ -329,10 +334,8 @@ def test_two_recordings_of_one_take_match_at_high(server, tmp_path: Path, scene:
         try:
             for n in ("a", "b"):
                 await record.render_frames(page, rec, tmp_path / n, width=160, height=120)
-        except record.RecordError as exc:
-            if "no browser" in str(exc):
-                pytest.skip(str(exc))
-            raise
+        except record.NoBrowserError as exc:
+            pytest.skip(str(exc))
         return rec
 
     rec = asyncio.run(run())
@@ -364,13 +367,21 @@ def test_the_viewer_is_asked_for_the_framing(server, tmp_path: Path, monkeypatch
 REAL_HEAD = Path(__file__).resolve().parent.parent / "assets" / "stock-01"
 
 
+def test_the_real_head_record_comment_matches_the_two_level_pixel_bound() -> None:
+    """The comment used to say GPU noise was one level while the assertion allowed two."""
+    src = Path(__file__).read_text(encoding="utf-8")
+    assert "up to two" in src and "levels apart between runs" in src
+    assert "diff.max() <= 2" in src
+    assert "one level" not in src.split("def test_a_real_head_records_the_same_twice", 1)[1].split("assets =", 1)[0]
+
+
 @pytest.mark.skipif(not _can_render(), reason="needs playwright with a browser, and ffmpeg")
 @pytest.mark.skipif(not (REAL_HEAD / "manifest.json").is_file(), reason="needs a real head: make head (stock-01)")
 @pytest.mark.parametrize("framing", ["head", "waist", "full"])
 def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> None:
     # The one-triangle fixture cannot show what a real head does: textures, alpha-tested and blended parts, a rig,
-    # a body (#108). The GPU still blends a few pixels of the blended layers (hair fringe, lashes, brows) one level
-    # apart between runs; anything more is a bug (a stale frame was hundreds of pixels, by up to 90).
+    # a body (#108). The GPU still blends a few pixels of the blended layers (hair fringe, lashes, brows) up to two
+    # levels apart between runs; anything more is a bug (a stale frame was hundreds of pixels, by up to 90).
     assets = tmp_path / "assets"
     shutil.copytree(REAL_HEAD, assets / "stock-01")
     manifest = json.loads((assets / "stock-01" / "manifest.json").read_text())
@@ -385,10 +396,8 @@ def test_a_real_head_records_the_same_twice(tmp_path: Path, framing: str) -> Non
             try:
                 for n in ("a", "b"):
                     await record.render_frames(page, rec, tmp_path / n, width=640, height=480)
-            except record.RecordError as exc:
-                if "no browser" in str(exc):
-                    pytest.skip(str(exc))
-                raise
+            except record.NoBrowserError as exc:
+                pytest.skip(str(exc))
             return rec
 
         rec = asyncio.run(run())
@@ -441,6 +450,8 @@ def test_a_timed_out_video_check_refuses(monkeypatch) -> None:
         assert "timed out" in record.video_refusal("http://127.0.0.1:9", "someone")
     monkeypatch.setattr(record, "open_http", raising(urllib.error.URLError(ConnectionRefusedError())))
     assert record.video_refusal("http://127.0.0.1:9", "someone") is None  # down: left for the capture
+    monkeypatch.setattr(record, "open_http", raising(http.client.RemoteDisconnected("closed")))
+    assert record.video_refusal("http://127.0.0.1:9", "someone") is None  # closed before any status line
 
 
 def test_ffmpeg_reads_no_stdin_and_cannot_hang(monkeypatch, tmp_path: Path) -> None:
@@ -519,9 +530,18 @@ def test_a_backend_failing_with_no_message_closes_its_browser_and_falls_through(
     api.async_playwright = Playwright
     monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
     monkeypatch.setitem(sys.modules, "playwright.async_api", api)
-    with pytest.raises(record.RecordError, match="gpu: TimeoutError; software: TimeoutError"):
+    with pytest.raises(record.RecordError, match="gpu: TimeoutError; software: TimeoutError") as failed:
         asyncio.run(record.render_frames("http://x/", _recording(), tmp_path / "frames"))
     assert len(closed) == len(record.BACKENDS)
+    # A browser started, so this is a failure to render: the tests above must not skip on it.
+    assert not isinstance(failed.value, record.NoBrowserError)
+
+    async def not_installed(self, args):  # noqa: ANN001, ANN202
+        raise RuntimeError("Executable doesn't exist")
+
+    monkeypatch.setattr(Chromium, "launch", not_installed)
+    with pytest.raises(record.NoBrowserError, match="Executable doesn't exist"):
+        asyncio.run(record.render_frames("http://x/", _recording(), tmp_path / "none"))
 
 
 def _raw_ssl_error(reason: str) -> ssl.SSLError:
@@ -588,3 +608,55 @@ def test_a_plate_list_with_names_that_are_not_text_refuses_with_a_reason(monkeyp
 
     monkeypatch.setattr(record, "open_http", lambda url, timeout: contextlib.nullcontext(io.BytesIO(listing)))
     assert why in (record.scene_refusal("http://127.0.0.1:9", "a-plate") or "")
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "expect_none"),
+    [
+        (404, b'{"detail": "no face \'alice\'"}', True),
+        (404, b'{"detail": "Not Found"}', False),
+        (500, b"boom", False),
+    ],
+    ids=["404-no-such-face", "404-generic", "500"],
+)
+def test_video_refusal_closes_http_error_body_on_all_error_branches(
+    monkeypatch, code: int, body: bytes, expect_none: bool
+) -> None:
+    import io  # noqa: PLC0415
+    import urllib.error  # noqa: PLC0415
+
+    fp = io.BytesIO(body)
+    held: list[urllib.error.HTTPError] = []
+
+    def fail(url: str, timeout: float):  # noqa: ANN202
+        exc = urllib.error.HTTPError(url, code, "err", None, fp)
+        held.append(exc)  # keep a ref so CPython's exc-clearing does not mask a missing close()
+        raise exc
+
+    monkeypatch.setattr(record, "open_http", fail)
+    result = record.video_refusal("http://127.0.0.1:9", "alice")
+    assert (result is None) is expect_none
+    assert fp.closed, f"HTTPError response body leaked on HTTP {code}"
+
+
+def test_mux_leaves_existing_output_untouched_on_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed mux writes to a sibling temp file and cleans it up instead of overwriting out."""
+    import subprocess
+
+    out = tmp_path / "clip.mp4"
+    out.write_bytes(b"good-previous-video")
+    wav = tmp_path / "audio.wav"
+    wav.write_bytes(b"")
+    frames = tmp_path / "frames"
+    frames.mkdir()
+
+    def fake_run(command, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        Path(command[-1]).write_bytes(b"partial-junk")
+        return subprocess.CompletedProcess(command, 1, "", "boom")
+
+    monkeypatch.setattr(record, "find_ffmpeg", lambda: "ffmpeg")
+    monkeypatch.setattr(record.subprocess, "run", fake_run)
+    with pytest.raises(record.RecordError, match="boom"):
+        record.mux(frames, wav, out, 30)
+    assert out.read_bytes() == b"good-previous-video"
+    assert [p.name for p in tmp_path.iterdir() if p.suffix == ".mp4"] == ["clip.mp4"]

@@ -18,7 +18,7 @@ TensorRT engine). The model itself runs in ``a2f-worker``, a child process that 
 loaded and is reset between streams. Nothing here imports CUDA.
 
 Config (environment): ``A2F_MODEL`` (mark | claire | james), ``A2F_GPU_SOLVER`` (0 | 1),
-``A2F_PORT`` (8110), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
+``A2F_PORT`` (8112), ``A2F_HOST`` (0.0.0.0), ``A2F_DATA`` (/data), ``A2F_FPS`` (the frame
 rate the worker is warmed for, 30), ``A2F_TOKEN`` (required: ``WS /drive`` needs
 ``Authorization: Bearer <token>``, mask's ``ARGUS_MASK_A2F_TOKEN``; unset, every stream is refused). For ``/health``: ``ARGUS_PEER`` (the container's ``argus.peer`` label),
 ``ARGUS_BUILD`` (the image's build id) and ``A2F_VERSION`` (the argus-mask version it was built from).
@@ -175,7 +175,7 @@ class Config:
             raise SystemExit(f"A2F_MODEL={self.model!r}: choose one of {', '.join(MODELS)}")
         self.repo, self.revision = MODELS[self.model]
         self.gpu_solver = env_flag("A2F_GPU_SOLVER")
-        self.port = env_int("A2F_PORT", 8110, 1, 65535)
+        self.port = env_int("A2F_PORT", 8112, 1, 65535)
         self.host = os.environ.get("A2F_HOST", "0.0.0.0").strip() or "0.0.0.0"  # noqa: S104 - a container
         self.fps = env_int("A2F_FPS", 30, 1, MAX_FPS)
         self.data = Path(os.environ.get("A2F_DATA", "/data"))
@@ -386,12 +386,17 @@ def prepare(config: Config, phase) -> Path:  # noqa: ANN001
         log(label)
         started = time.monotonic()
         with log_path.open("w") as out:
-            result = subprocess.run(  # noqa: S603
-                [config.trtexec, f"--onnx={model_dir / 'network.onnx'}", f"--saveEngine={part}", "--device=0", *args],
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
+            try:
+                result = subprocess.run(  # noqa: S603
+                    [config.trtexec, f"--onnx={model_dir / 'network.onnx'}", f"--saveEngine={part}", "--device=0", *args],
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                    timeout=900,
+                )
+            except subprocess.TimeoutExpired as exc:
+                part.unlink(missing_ok=True)
+                raise RuntimeError(f"trtexec timed out after 900 s (full log: {log_path})") from exc
         if result.returncode != 0 or not part.is_file():
             part.unlink(missing_ok=True)
             lines = log_path.read_text(errors="replace").splitlines()
@@ -401,22 +406,29 @@ def prepare(config: Config, phase) -> Path:  # noqa: ANN001
         log(f"engine built in {time.monotonic() - started:.0f} s: {engine}")
 
     model_json = model_dir / f"a2f-{key}.json"
-    model_json.write_text(
-        json.dumps(
-            {
-                "networkInfoPath": "network_info.json",
-                "networkPath": engine.name,
-                "emotionDatabasePath": "implicit_emo_db.npz",
-                "modelConfigPath": "model_config.json",
-                "modelDataPath": "model_data.npz",
-                "blendshapePaths": {
-                    "skin": {"config": "bs_skin_config.json", "data": "bs_skin.npz"},
-                    "tongue": {"config": "bs_tongue_config.json", "data": "bs_tongue.npz"},
+    # Written aside and renamed in, like the engine: a write cut short never leaves half a file under the name the
+    # worker loads.
+    json_part = model_json.with_name(model_json.name + ".part")
+    try:
+        json_part.write_text(
+            json.dumps(
+                {
+                    "networkInfoPath": "network_info.json",
+                    "networkPath": engine.name,
+                    "emotionDatabasePath": "implicit_emo_db.npz",
+                    "modelConfigPath": "model_config.json",
+                    "modelDataPath": "model_data.npz",
+                    "blendshapePaths": {
+                        "skin": {"config": "bs_skin_config.json", "data": "bs_skin.npz"},
+                        "tongue": {"config": "bs_tongue_config.json", "data": "bs_tongue.npz"},
+                    },
                 },
-            },
-            indent=2,
+                indent=2,
+            )
         )
-    )
+        json_part.replace(model_json)
+    finally:
+        json_part.unlink(missing_ok=True)
     return model_json
 
 
@@ -566,21 +578,11 @@ class Server:
         task.add_done_callback(self._watchers.discard)
 
     async def worker_for(self, fps: int) -> Worker:
-        """The loaded worker, reloaded first if the stream wants another frame rate."""
+        """The loaded worker. A stream asking for another frame rate is refused: a reload is about a second."""
         assert self.model_json is not None and self.worker is not None  # noqa: S101
-        if self.worker.fps == fps:
-            return self.worker
-        old, self.worker = self.worker, None
-        self.phase = f"loading the model at {fps} fps"
-        log(f"reloading the worker for {fps} fps (was {old.fps})")
-        await old.stop()
-        try:
-            worker = await Worker.start(self.config, self.model_json, fps)
-        except Exception as exc:  # noqa: BLE001 - any start-up failure recovers; CancelledError still propagates
-            self._recover(f"could not load the model at {fps} fps: {exc}")
-            raise WorkerDied(f"could not load the model at {fps} fps: {exc}") from exc
-        self._adopt(worker)
-        return worker
+        if self.worker.fps != fps:
+            raise WorkerDied(f"fps must be {self.worker.fps}: this server is warmed for that rate")
+        return self.worker
 
     def _recover(self, why: str) -> None:
         """Bring a fresh worker up in the background; ``/health`` is not ready until it is."""
@@ -647,6 +649,9 @@ class Server:
         fps = hello.get("fps") if isinstance(hello, dict) else None
         if not isinstance(fps, int) or isinstance(fps, bool) or not 1 <= fps <= MAX_FPS:
             await self._refuse(ws, f"fps must be a whole number from 1 to {MAX_FPS}")
+            return
+        if fps != self.config.fps:
+            await self._refuse(ws, f"fps must be {self.config.fps}: this server is warmed for that rate")
             return
         if hello.get("sample_rate") != SAMPLE_RATE:
             await self._refuse(ws, f"sample_rate must be {SAMPLE_RATE}: resample before sending")

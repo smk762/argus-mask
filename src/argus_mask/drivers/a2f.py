@@ -38,6 +38,8 @@ MAX_AHEAD_S = 2.0
 MAX_AHEAD_SAMPLES = int(MAX_AHEAD_S * DRIVER_RATE)
 # A model that sends no frame for this long while audio waits has stopped, not slowed.
 STALL_TIMEOUT_S = 10.0
+# What a closed socket still holds is already here: this only bounds a socket that never says it is closed.
+CLOSED_READ_TIMEOUT_S = 1.0
 
 
 def _ws_url(base: str) -> str:
@@ -107,13 +109,24 @@ class A2FSession:
             raise DriverError("a2f closed the stream") from exc
         return self._take(raw)
 
+    async def _why_closed(self) -> DriverError:
+        """A send found the stream closed. The server says why before it closes, so the reason may still be unread
+        behind the frames it had sent."""
+        while True:
+            try:
+                await self._recv(CLOSED_READ_TIMEOUT_S)
+            except DriverError as exc:  # the server's own error, or nothing left to read
+                return exc
+            except TimeoutError:
+                return DriverError("a2f closed the stream")
+
     async def feed(self, pcm: np.ndarray) -> list[np.ndarray]:
         import websockets  # noqa: PLC0415
 
         try:
             await self._ws.send(pcm.astype("<f4", copy=False).tobytes())
         except websockets.ConnectionClosed as exc:
-            raise DriverError("a2f closed the stream") from exc
+            raise await self._why_closed() from exc
         self._sent += pcm.size
         out: list[np.ndarray] = []
         while not self._ended:
@@ -135,7 +148,7 @@ class A2FSession:
         try:
             await self._ws.send(json.dumps({"end": True}))
         except websockets.ConnectionClosed as exc:
-            raise DriverError("a2f closed the stream") from exc
+            raise await self._why_closed() from exc
         out: list[np.ndarray] = []
         while not self._ended:
             try:

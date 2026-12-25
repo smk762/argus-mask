@@ -49,18 +49,65 @@ function renderFaces() {
     const thumb = el('button', { type: 'button', className: 'thumb', textContent: '…', title: `Enlarge ${f.name}` });
     showStill(f, thumb);
     thumb.onclick = (e) => { e.preventDefault(); peek(f); };
+    // An alias is not a face: it is removed on Saved faces.
+    const del = el('button', { type: 'button', className: 'small danger', title: `Delete ${f.name}`, hidden: f.kind === 'alias' });
+    del.setAttribute('aria-label', `Delete ${f.name}`);
+    del.append(icon(BIN));
+    const fav = el('button', { type: 'button', className: `small star${f.favourite ? ' on' : ''}`, hidden: f.kind === 'alias',
+      title: f.favourite ? `Remove ${f.name} from favourites` : `Add ${f.name} to favourites` });
+    fav.setAttribute('aria-label', `Favourite ${f.name}`);
+    fav.setAttribute('aria-pressed', String(Boolean(f.favourite)));
+    fav.append(icon(STAR, f.favourite));
+    fav.onclick = (e) => { e.preventDefault(); e.stopPropagation(); star(f); };
+    del.disabled = (state.live || []).includes(f.id);
+    del.onclick = (e) => { e.preventDefault(); e.stopPropagation(); remove(f); };
     const row = el('label', { className: `face${f.id === face ? ' on' : ''}` },
       radio, thumb,
       el('span', { className: 'name', textContent: f.name }),
       el('span', { className: 'id', textContent: f.id }),
       el('span', { className: 'badges' },
         el('span', { className: `badge ${r.cls}`, textContent: r.text }),
-        ...(f.cleared === false ? [el('span', { className: 'badge', textContent: 'personal', title: 'Your own screens only: not cleared to show or share' })] : [])),
+        ...(f.cleared === false ? [el('span', { className: 'badge', textContent: 'personal', title: 'Your own screens only: not cleared to show or share' })] : []),
+        el('span', { className: 'icons' }, fav, del)),
       el('span', { className: 'tools' }, onScreen));
     radio.onchange = () => choose(f.id);
     return row;
   }));
   updateTarget();
+}
+
+// Drawn, not emoji: a machine with no emoji font shows those as empty boxes.
+function icon(shape, filled = false) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 16 16', width: 14, height: 14, fill: filled ? 'currentColor' : 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', shape);
+  svg.append(path);
+  return svg;
+}
+
+const BIN = 'M2 4h12M6 4V2h4v2M4 4l1 10h6l1-10M6.5 7v4M9.5 7v4';
+const STAR = 'M8 1.5l2 4.2 4.5.6-3.3 3.1.8 4.5L8 11.7l-4 2.2.8-4.5L1.5 6.3l4.5-.6z';
+
+async function star(f) {
+  try {
+    await json(`/favourites/${encodeURIComponent(f.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: !f.favourite }) });
+  } catch (err) {
+    window.alert(`${f.id} was not changed: ${err.message}`);
+  }
+  await refresh();
+}
+
+// Any face may be cleared from here, the editor's own or not: it goes to the trash, never away.
+async function remove(f) {
+  if (!window.confirm(`Delete ${f.name} (${f.id})? It moves to assets/.trash/; move it back to restore it.`)) return;
+  try {
+    await json(`/saved/${encodeURIComponent(f.id)}?from=export&any=1`, { method: 'DELETE' });
+  } catch (err) {
+    window.alert(`${f.id} was not deleted: ${err.message}`);
+  }
+  await refresh();
 }
 
 function choose(id) {
@@ -72,7 +119,7 @@ function choose(id) {
 // ---- stills: a face's picture beside its name, enlarged on a click --------------------------------
 // The list is redrawn on every refresh, so each still is asked for once and kept by face id while the face's
 // `look` (its model and framing, from /broadcast/state) stays the same: a re-exported face is taken again.
-// An alias shows the face it names. Taken big enough to enlarge; the list shows it small.
+// An alias shows the face it names. The editor keeps the picture (thumbs.js).
 
 const stills = new Map();   // face id -> { look, url, error, ready: Promise }
 function stillOf(f) {
@@ -80,7 +127,7 @@ function stillOf(f) {
   const look = f.look ?? null;
   if (stills.get(id)?.look !== look) {
     const s = { look };
-    s.ready = still(id, 'export', 480, 576).then((url) => { s.url = url; }, (err) => { s.error = err.message; });
+    s.ready = still(id, 'export').then((url) => { s.url = url; }, (err) => { s.error = err.message; });
     stills.set(id, s);
   }
   return stills.get(id);
@@ -196,7 +243,7 @@ async function loadVoices(again = false) {
   let typed = null;
   if (tts && !all.some((s) => s.tts_url === tts)) {
     typed = { tts_url: tts, engine: null, listed: false, voices: [] };
-    try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`)); } catch (err) { typed.reason = err.message; }
+    try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`, { headers: { 'X-Argus-Mask': '1' } })); } catch (err) { typed.reason = err.message; }
     if (!Array.isArray(typed.voices)) typed.voices = [];
   }
   if (voicesFor !== tts) return;   // the TTS changed while this list was asked for: the latest call fills the select
@@ -445,7 +492,7 @@ $('push').addEventListener('submit', (e) => {
   const file = $('file').files[0];
   if (!file) return;
   const rec = recording();
-  const also = rec ? `&record=1&record_size=${rec.size}&record_quality=${rec.quality}` : '';
+  const also = rec ? `&record=1&record_size=${encodeURIComponent(rec.size)}&record_quality=${encodeURIComponent(rec.quality)}` : '';
   start(() => json(`/broadcast/push?face=${encodeURIComponent(face)}&seed=${Number($('push-seed').value) || 0}&name=${encodeURIComponent(file.name)}${also}`,
     { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: file }));
 });

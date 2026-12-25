@@ -345,3 +345,57 @@ async def test_a_stop_while_the_result_is_written_reports_what_was_stored(rig: R
     await asyncio.sleep(0)
     found = rig.store.load("guide").get("likeness", "c1")
     assert found is not None and (job.state, job.status) == ("done", "passed")
+
+
+def test_state_reports_dinov2_false_when_checkpoint_file_missing(rig: Rig, tmp_path: Path) -> None:
+    dinov2_dir = tmp_path / "missing-dinov2"
+    dinov2_dir.mkdir()
+    settings = LikenessSettings(
+        script=rig.settings.script,
+        image=rig.settings.image,
+        docker=rig.settings.docker,
+        dinov2=dinov2_dir,
+    )
+    jobs = LikenessJobs(rig.store, settings)
+    assert jobs.state()["dinov2"] is False
+    (dinov2_dir / "model.safetensors").write_bytes(b"weights")
+    assert jobs.state()["dinov2"] is True
+
+
+async def test_a_dinov2_folder_without_its_checkpoint_is_an_advisory_not_a_skip(rig: Rig, tmp_path: Path) -> None:
+    """A mistyped folder or a half download must not read as "no checkpoint configured"."""
+    empty = tmp_path / "half-downloaded"
+    empty.mkdir()
+    (rig.fake / "scores.json").write_text(json.dumps({"scores": {"colour_mean": 1.875}}))
+    rig.built()
+    _job, found = await score(rig, dinov2=empty)
+    identity = next(c for c in found.checks if c.name == "identity")
+    assert (identity.verdict, identity.required) == ("not_checked", False)
+    assert str(empty) in (identity.reason or "") and "model.safetensors" in (identity.reason or "")
+    assert "identity" not in found.run
+
+
+def test_state_survives_a_dinov2_folder_that_cannot_be_read(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The guided page lists every face through state(): an unreadable checkpoint must not take it down."""
+    real = Path.is_file
+
+    def refused(self: Path, *args: object, **kwargs: object) -> bool:
+        if self.name == "model.safetensors":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "is_file", refused)
+    assert LikenessJobs(rig.store, rig.settings).state()["dinov2"] is False
+
+
+def test_non_object_likeness_json_records_failed_check(rig: Rig) -> None:
+    """Valid JSON with the wrong shape produces a clean failed likeness check instead of an AttributeError."""
+    rig.built()
+    for payload in ("[1, 2, 3]", '{"scores": [1, 2]}'):
+        (rig.fake / "scores.json").write_text(payload)
+        job, found = asyncio.run(score(rig))
+        assert job.state == "failed"
+        assert found is not None and found.standing == "failed"
+        assert found.checks[0].name == "likeness" and found.checks[0].verdict == "failed"
+        assert "JSON object" in (found.checks[0].reason or "")
+        assert "AttributeError" not in (job.error or "")

@@ -28,22 +28,67 @@ def test_the_image_is_checked_before_any_tag_is_pushed() -> None:
     build = steps[builds[0]]["with"]
     assert build.get("load") is True and not build.get("push"), "the build pushes before the check"
     check = next(i for i, s in enumerate(steps) if "/health" in str(s.get("run", "")))
-    pushes = [i for i, s in enumerate(steps) if "docker push" in str(s.get("run", ""))]
+    pushes = [
+        i
+        for i, s in enumerate(steps)
+        if "docker push" in str(s.get("run", ""))
+        or "--push" in str(s.get("run", ""))
+        or "buildx" in str(s.get("run", ""))
+        or (str(s.get("uses", "")).startswith("docker/build-push-action@") and s.get("with", {}).get("push"))
+    ]
+    detector = (
+        Path(__file__).read_text(encoding="utf-8").split("def test_the_image_is_checked_before_any_tag_is_pushed", 1)[1]
+    )
+    detector = detector.split("\ndef ", 1)[0]
+    assert "build-push-action@" in detector and "--push" in detector and "buildx" in detector
     assert pushes and all(builds[0] < check < i for i in pushes)
     assert all("if" not in steps[i] for i in pushes)  # a failed check stops the job: no always() past it
     # ...and the check can fail it: it is not skipped or forgiven, and a wrong version or an error reply fails it.
-    job = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))["jobs"]["publish-image"]
+    workflow = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["publish-image"]
     assert "continue-on-error" not in job and not ({"if", "continue-on-error"} & set(steps[check])), steps[check]
     run = steps[check]["run"]
     assert "curl -f" in run, "an HTTP error from /health must not read as a reply"
     last = run.strip().splitlines()
     assert "exit(V(os.environ['GOT']) != V(os.environ['WANT']))" in last[-1], "the version comparison is not last"
-    assert steps[check].get("shell", "bash") == "bash"  # the runner's bash -e: a failed command fails the step
+    assert (
+        _effective_shell(workflow, job, steps[check]) == "bash"
+    )  # the runner's bash -e: a failed command fails the step
+
+
+def _effective_shell(workflow: dict, job: dict, step: dict) -> str:
+    """The shell GitHub Actions runs *step* with: the step, else the job, else the workflow, else bash."""
+    return (
+        step.get("shell")
+        or job.get("defaults", {}).get("run", {}).get("shell")
+        or workflow.get("defaults", {}).get("run", {}).get("shell")
+        or "bash"
+    )
+
+
+def test_a_job_default_shell_without_errexit_is_not_bash() -> None:
+    workflow = {"defaults": {"run": {"shell": "sh"}}}
+    job = {"defaults": {"run": {"shell": "python"}}}
+    assert _effective_shell(workflow, {}, {}) == "sh"
+    assert _effective_shell({}, job, {}) == "python"
+    assert _effective_shell({}, {}, {"shell": "bash"}) == "bash"
+
+
+_FROM = re.compile(r"(?im)^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
 
 
 def _stages(dockerfile: str) -> list[str]:
     """Each stage, from its FROM (instructions are case-insensitive, may be indented or tab-separated) to the next."""
     return re.split(r"(?im)^[ \t]*FROM[ \t]+", dockerfile)[1:]
+
+
+def _from_images(dockerfile: str) -> list[str]:
+    """The image (or stage) each FROM names, skipping ``--platform`` and other flags."""
+    return [m.group(1) for m in _FROM.finditer(dockerfile)]
+
+
+def _from_stages(dockerfile: str) -> set[str]:
+    return {m.group(2) for m in _FROM.finditer(dockerfile) if m.group(2)}
 
 
 def _bind_mounts(stage: str) -> list[dict[str, str]]:
@@ -73,17 +118,17 @@ def test_a_stage_named_like_build_is_not_the_build_stage() -> None:
 
 
 def _copies_more_than_the_wheel(stage: str) -> list[str]:
-    """The COPY and ADD lines of *stage* that take from the build stage anything but one path under its /dist.
+    """The COPY and ADD lines of *stage* that take from the build stage anything but wheels straight under its /dist.
 
-    /dist itself is the whole build output (the wheel and the sdist). A path under it is one file, which is
-    how the wheel is copied. The build stage holds the whole context, .git and all."""
+    /dist itself is the whole build output (the wheel and the sdist), and so are ``/dist/.`` and ``/dist/*``. Only a
+    name ending ``.whl`` there is the wheel alone. The build stage holds the whole context, .git and all."""
     bad = []
     for line in re.findall(r"(?im)^[ \t]*(?:COPY|ADD)[ \t].*$", stage.replace("\\\n", " ")):
         words = line.split()[1:]
         if "--from=build" not in words:
             continue
         sources = [w for w in words if not w.startswith("--")][:-1]  # the last operand is where they go
-        if not sources or not all(re.fullmatch(r"/dist/(?!\.\.(/|$))[^/\[\]\s\"]+", s) for s in sources):
+        if not sources or not all(re.fullmatch(r"/dist/[^/\[\]\s\"]*\.whl", s) for s in sources):
             bad.append(line.strip())
     return bad
 
@@ -95,6 +140,10 @@ def _copies_more_than_the_wheel(stage: str) -> list[str]:
         "COPY --from=build . .",
         "copy --chown=1:1 --from=build /dist /src /app/",
         "COPY --from=build /dist/../src /app",
+        "COPY --from=build /dist/. /app/",  # the directory itself, by another name
+        "COPY --from=build /dist/* /app/",  # everything in it: the sdist too
+        "COPY --from=build /dist/*.whl /dist/*.tar.gz /app/",
+        "COPY --from=build /dist/.. /app",
         "COPY --from=build \\\n  /src /app",
         'COPY --from=build ["/src", "/app"]',
         "ADD --from=build / /app",
@@ -106,10 +155,24 @@ def test_a_copy_of_the_build_stage_s_tree_is_seen(line: str) -> None:
 
 def test_a_copy_of_the_wheel_alone_passes() -> None:
     assert not _copies_more_than_the_wheel("COPY --from=build /dist/*.whl /tmp/")
+    assert not _copies_more_than_the_wheel("COPY --from=build /dist/argus_mask-0.7.0-py3-none-any.whl /tmp/")
 
 
 def test_a_copy_of_the_whole_dist_directory_is_flagged() -> None:
     assert _copies_more_than_the_wheel("COPY --from=build /dist /dist")
+
+
+def _copies_context(stage: str) -> bool:
+    """Whether *stage* runs a literal ``COPY . .`` instruction (not a comment, ``COPY . ./sub``, or ``COPY . ./.``)."""
+    return bool(re.search(r"(?im)^[ \t]*COPY[ \t]+\.[ \t]+\.[ \t]*$", stage))
+
+
+def test_context_copy_check_matches_only_the_instruction() -> None:
+    assert _copies_context("WORKDIR /src\nCOPY . .\n")
+    assert _copies_context("  copy\t.\t.\n")
+    assert not _copies_context("# COPY . .\n")
+    assert not _copies_context("COPY . ./subdir\n")
+    assert not _copies_context("COPY . ./.\n")
 
 
 def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
@@ -132,31 +195,53 @@ def test_the_runtime_image_carries_no_source_tree_or_git_history() -> None:
     assert binds and all(b.get("from") == "build" and b.get("source") == "/dist" for b in binds), binds
     build = [st for st in stages if _BUILD_STAGE.match(st)]
     assert len(build) == 1 and build[0] is not runtime, "no single stage named build"
-    assert "COPY . ." in build[0]
+    assert _copies_context(build[0])
 
 
 def test_every_image_the_release_builds_from_is_pinned_by_digest() -> None:
     """A tag moves: the base and the uv binary copied into the published image are what the digest says, and change
     only by a commit (dependabot proposes one)."""
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    stages = set(re.findall(r"(?im)^\s*FROM\s+\S+\s+AS\s+(\S+)", dockerfile))
-    images = re.findall(r"(?im)^\s*FROM\s+(\S+)", dockerfile) + re.findall(r"(?i)--from=(\S+)", dockerfile)
+    stages = _from_stages(dockerfile)
+    images = _from_images(dockerfile) + re.findall(r"(?i)--from=(\S+)", dockerfile)
     outside = [i for i in images if i not in stages]
     assert outside and all(re.search(r":[^/@]+@sha256:[0-9a-f]{64}$", i) for i in outside), outside
+
+
+def test_from_platform_is_not_taken_as_the_image() -> None:
+    digest = "a" * 64
+    dockerfile = (
+        f"FROM --platform=linux/amd64 python:3.13-slim@sha256:{digest} AS build\n"
+        f"FROM --platform=$BUILDPLATFORM python:3.13-slim@sha256:{digest}\n"
+    )
+    assert _from_stages(dockerfile) == {"build"}
+    assert _from_images(dockerfile) == [
+        f"python:3.13-slim@sha256:{digest}",
+        f"python:3.13-slim@sha256:{digest}",
+    ]
     ecosystems = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
     assert any(u["package-ecosystem"] == "docker" and u["directory"] == "/" for u in ecosystems)
 
 
-def _requirements() -> dict[str, str]:
-    text = (ROOT / "demo" / "requirements.txt").read_text(encoding="utf-8")
+def _requirements(text: str | None = None) -> dict[str, str]:
+    if text is None:
+        text = (ROOT / "demo" / "requirements.txt").read_text(encoding="utf-8")
     pins: dict[str, str] = {}
     for block in re.split(r"\n(?=\S)", text):
         if block.startswith("#") or not block.strip():
             continue
-        name, version = re.match(r"([A-Za-z0-9_.-]+)==(\S+)", block).groups()
+        match = re.match(r"([A-Za-z0-9_.-]+)==(\S+)", block)
+        assert match, f"unparseable requirement block (expected name==version): {block!r}"
+        name, version = match.groups()
         assert "--hash=sha256:" in block, f"{name} has no hash"
         pins[name.lower()] = version
     return pins
+
+
+@pytest.mark.parametrize("bad", ["-r other.txt\n", "pkg>=1.0\n", "pkg[extra]==1.0 --hash=sha256:00\n"])
+def test_requirements_parser_fails_cleanly_on_unpinned_or_option_block(bad: str) -> None:
+    with pytest.raises(AssertionError, match="unparseable requirement block"):
+        _requirements(bad)
 
 
 def test_the_demo_deploy_installs_only_hashed_pins() -> None:

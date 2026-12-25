@@ -61,6 +61,14 @@ def test_get_reads_a_json_body() -> None:
         assert check.get(base + "/health") == (200, {"ready": True})
 
 
+def test_get_refuses_a_reply_over_the_size_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(check, "MAX_REPLY_BYTES", 32)
+    with http(200, b'{"ready": true, "pad": "' + b"x" * 64 + b'"}') as base:
+        status, body = check.get(base + "/health")
+    assert status == 0
+    assert "more than" in body["error"]
+
+
 @contextmanager
 def raw(reply: bytes) -> Iterator[str]:
     """A TCP server that answers every connection with *reply*, then closes it."""
@@ -100,8 +108,8 @@ def test_get_reports_a_reply_that_is_not_http_as_status_0(reply: bytes) -> None:
 
 
 async def _drive(handler) -> tuple[Server, str]:  # noqa: ANN001
-    port = free_port()
-    server = await serve(handler, "127.0.0.1", port)
+    server = await serve(handler, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
     return server, f"ws://127.0.0.1:{port}/drive"
 
 
@@ -166,3 +174,9 @@ async def test_a_whole_stream_returns_its_frames() -> None:
         result = await check.stream(url, PCM)
     assert result["names"] == ["jawOpen"]
     assert result["frames"] == [[0.5]]
+
+
+def test_a_malformed_address_is_a_status_zero_not_an_exception() -> None:
+    url = "http://[::1"
+    status, body = check.get(url)
+    assert status == 0 and "give the server's address" in body["error"]

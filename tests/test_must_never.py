@@ -91,7 +91,10 @@ def test_no_route_serves_a_consent_record(apps, tmp_path) -> None:
     record_only = ("B. Collector", "cd" * 32, "ef" * 32, "collected_by", "reference_images", "notice_days")
     # The face routes that may refuse the consented face, and why; every other one must serve it, so an error
     # reply (which cannot leak) never stands in for a route that was really asked.
-    may_refuse = {"/saved/{face_id}/preset": "the editor did not make it, so it has no preset"}
+    may_refuse = {
+        "/saved/{face_id}/preset": "the editor did not make it, so it has no preset",
+        "/thumb/{face_id}": "no page has rendered a picture of it yet",
+    }
     served = 0
     for app in apps:
         with TestClient(app) as client:
@@ -251,7 +254,10 @@ def _unwrap_at_rules(css: str) -> str:
             out.append(_unwrap_at_rules(css[stop + 1 : close]))
             i = close + 1
             continue
-        depth += {"{": 1, "}": -1}.get(c, 0)
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth = max(0, depth - 1)
         out.append(c)
         i += 1
     return "".join(out)
@@ -339,11 +345,15 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
         head = css[i:brace]
         # a nested rule follows its parent's declarations: not its selector (a ";" in a quoted selector is text)
         head = head[_last_outside_strings(head, 0, len(head), ";") + 1 :]
-        selector, body = f"{outer} {head.strip()}".strip(), css[brace + 1 : close]
+        selector, body = head.strip(), css[brace + 1 : close]
+        is_at_rule = selector.startswith("@")
+        if not is_at_rule and outer:  # "&" stands for the parent; a selector without it is the parent's descendant
+            selector = selector.replace("&", outer) if "&" in selector else f"{outer} {selector}"
         if _next_outside_strings(body, 0, "{") >= 0:
-            found.extend(_rules(body, selector))
+            found.extend(_rules(body, outer if is_at_rule else selector))
             body = _own_declarations(body)
-        found.append((selector, body))
+        if not is_at_rule:
+            found.append((selector, body))
         i = close + 1
     return found
 
@@ -352,10 +362,26 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     """A nested child that hides itself does not make its parent hide: each rule keeps only its own declarations."""
     css = '.disclosure { color: red; .x { display: none; } &:hover { opacity: 0 } content: "}"; }'
     rules = dict(_rules(css))
-    assert set(rules) == {".disclosure", ".disclosure .x", ".disclosure &:hover"}
+    assert set(rules) == {".disclosure", ".disclosure .x", ".disclosure:hover"}
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]
+
+
+def test_a_stray_closing_brace_does_not_hide_a_later_at_rule() -> None:
+    """An unmatched '}' must not drive depth below 0: a later @media is still unwrapped, so its selector is read."""
+    css = "} @media print { .disclosure { display: none } }"
+    unwrapped = _unwrap_at_rules(css)
+    assert "@media" not in unwrapped
+    assert ".disclosure" in unwrapped
+
+
+def test_rules_inside_at_rule_do_not_inherit_at_rule_as_selector() -> None:
+    """An @media head is context, not a parent CSS selector."""
+    css = "@media screen { .a { color: red; } }"
+    rules = dict(_rules(css))
+    assert set(rules) == {".a"}
+    assert "color: red" in rules[".a"]
 
 
 def test_a_semicolon_in_a_quoted_selector_does_not_split_it() -> None:

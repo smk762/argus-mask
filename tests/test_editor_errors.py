@@ -132,3 +132,32 @@ def test_server_get_opens_only_http(tmp_path) -> None:  # noqa: ANN001
     (tmp_path / "faces").write_text('{"leaked": true}')
     status, body, why = server_get(tmp_path.as_uri(), "/faces")
     assert status is None and body is None and "not an http(s) address" in why
+
+
+def test_server_get_strips_a_trailing_slash_from_the_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`--server-url http://host:8000/` used to request `//health`, which many servers answer with 404.
+
+    Python's own handler folds `//health` back to `/health`, so the request URL is checked before it is opened.
+    """
+    seen: list[str] = []
+
+    class Reply:
+        status = 200
+
+        def read(self) -> bytes:
+            return b'{"ok": true}'
+
+        def __enter__(self) -> Reply:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+    def fake_open(url: str, timeout: float) -> Reply:  # noqa: ARG001 - stands in for open_http
+        seen.append(url)
+        return Reply()
+
+    monkeypatch.setattr("argus_mask.editor.app.open_http", fake_open)
+    status, body, why = server_get("http://127.0.0.1:8000/", "/health")
+    assert (status, body, why) == (200, {"ok": True}, None)
+    assert seen == ["http://127.0.0.1:8000/health"]

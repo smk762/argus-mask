@@ -6,7 +6,7 @@ whole utterance becomes a take through the driver (``performance.perform``, as `
 audio is encoded to AAC for the page. ``clip.json`` records the text, the times and what made it.
 
     ARGUS_MASK_TTS_URL=http://<tts-host>:9150/api/voice/synthesise/pcm \\
-        uv run --no-sync python demo/make_clips.py --a2f-url http://127.0.0.1:8110 [--only hello]
+        uv run --no-sync python demo/make_clips.py --a2f-url http://127.0.0.1:8112 [--only hello]
 
 Needs the TTS service (``--tts-url``, or ``ARGUS_MASK_TTS_URL`` as for ``say``; it stays out of clips.json, which
 is public), the Audio2Face server with its token in ``ARGUS_MASK_A2F_TOKEN`` (or ``--driver energy`` for a quick
@@ -82,6 +82,10 @@ async def speak(tts_url: str, voice: str, sentences: list[str]) -> tuple[np.ndar
     return np.concatenate(pieces), rate, captions
 
 
+GIT_TIMEOUT_S = 15
+ENCODE_TIMEOUT_S = 120
+
+
 def made_by() -> str:
     """The code that made the clips: git's description of the checkout (an editable install's version file can be
     stale), else the package's version. Long, so it always names the commit, and marked ``-dirty`` if the checkout
@@ -93,8 +97,9 @@ def made_by() -> str:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GIT_TIMEOUT_S,
         ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return __version__
 
 
@@ -133,6 +138,7 @@ def encode(wav: Path, out: Path) -> None:
             str(out),
         ],
         check=True,
+        timeout=ENCODE_TIMEOUT_S,
     )
 
 
@@ -176,7 +182,7 @@ async def make(spec: dict, clip: dict, driver_name: str, a2f_url: str, tts_url: 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--driver", default="a2f", help="a2f (the demo's) or energy (a quick local try)")
-    parser.add_argument("--a2f-url", default="http://127.0.0.1:8110")
+    parser.add_argument("--a2f-url", default="http://127.0.0.1:8112")
     parser.add_argument("--tts-url", default="", help="the TTS stream endpoint; default: ARGUS_MASK_TTS_URL")
     parser.add_argument("--only", action="append", help="make only this clip (repeatable)")
     args = parser.parse_args()
