@@ -103,10 +103,13 @@ A2F_TOKEN = _mask(
     _A2F,
     secret=True,
 )
+# drivers/a2f.py reads this from os.environ itself: a change to that file makes the demo's clips stale
+# (demo/docs_page.py, ENGINE), so moving it to Setting.get() waits for the next time they are re-recorded.
 A2F_INSECURE_TOKEN = _mask(
     "A2F_INSECURE_TOKEN",
     "1 lets that token go over plain http:// to another machine, where anything on the path can read it. Only for a\n"
-    "link that is already encrypted (a2f/README.md). Any other value refuses.",
+    "link that is already encrypted (a2f/README.md). Any other value refuses. Read from the environment only, never the\n"
+    "suite file.",
     _A2F,
 )
 

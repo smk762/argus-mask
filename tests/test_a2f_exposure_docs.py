@@ -10,8 +10,6 @@ from pathlib import Path
 import pytest
 from argus_cortex.service import ServiceHealth
 
-from argus_mask.declared import A2F_INSECURE_TOKEN
-
 ROOT = Path(__file__).resolve().parents[1]
 
 # A sentence is about the a2f Origin check when it names both, in any case ("origin", "A2F").
@@ -84,7 +82,7 @@ def test_the_docs_say_how_to_reach_a2f_from_another_machine_without_a_token_in_t
     TLS in front as the way, and the switch by the name the driver reads."""
     driver = (ROOT / "src" / "argus_mask" / "drivers" / "a2f.py").read_text(encoding="utf-8")
     switch = "ARGUS_MASK_A2F_INSECURE_TOKEN"
-    assert A2F_INSECURE_TOKEN.name == switch and 'A2F_INSECURE_TOKEN.get() == "1"' in driver
+    assert f'os.environ.get("{switch}") == "1"' in driver
     readme = (ROOT / "a2f" / "README.md").read_text(encoding="utf-8")
     remote = readme.split("### From another machine", 1)[1].split("\n## ", 1)[0]
     assert "it has no TLS of its own" in remote and "reverse proxy" in remote and "https://" in remote

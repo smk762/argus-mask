@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,7 +26,6 @@ import numpy as np
 
 from argus_mask.arkit import ARKIT_52, INDEX
 from argus_mask.audio import DRIVER_RATE
-from argus_mask.declared import A2F_INSECURE_TOKEN
 from argus_mask.drivers import DriverError
 
 HEALTH_TIMEOUT_S = 3.0
@@ -185,7 +185,7 @@ class A2FDriver:
         host = (parts.hostname or "").lower()
         if host in {"localhost", "127.0.0.1", "::1"}:
             return None
-        if A2F_INSECURE_TOKEN.get() == "1":
+        if os.environ.get("ARGUS_MASK_A2F_INSECURE_TOKEN") == "1":
             return None
         return (
             f"ARGUS_MASK_A2F_TOKEN would be sent in clear to {self.url}: use https, or set "
