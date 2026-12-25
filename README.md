@@ -351,7 +351,7 @@ Portrait tips and the by-hand CLI recipe stay in [docs/synthetic-faces.md § For
 | `ARGUS_MASK_DINOV2` | unset | DINOv2-base checkpoint folder for a guided likeness identity score (#169). Unset, a cached copy is used if one is there; otherwise identity is skipped |
 | `ARGUS_MASK_LIKENESS_IMAGE` | `ARGUS_MASK_LAM_IMAGE` | Image that runs `lam/likeness.py` (MediaPipe + torch) |
 | `ARGUS_MASK_LIKENESS_TIMEOUT_S` | `300` | The editor stops a likeness job that takes longer |
-| `ARGUS_MASK_LANDMARKER` | unset | MediaPipe Face Landmarker task file for a guided rest fit. Unset, a cached copy is used if one is there |
+| `ARGUS_MASK_LANDMARKER` | unset | MediaPipe Face Landmarker task file for a guided rest fit. Unset, a cached copy is used if one is there. On Linux the rest fit and the speech check also need `libGLESv2` (`apt install libgles2`) |
 | `ARGUS_MASK_REST_TIMEOUT_S` | `600` | The editor stops a rest fit that takes longer |
 | `ARGUS_MASK_REST_GENERATIONS` | `20` | Evolution generations for `lam/fit_rest.py` |
 | `ARGUS_MASK_TURNS_SCRIPT` | the checkout's `lam/measure_turns.py` | Playwright script that draws turn poses and scores hairline gaps (#170). `lam/` is not part of the package |

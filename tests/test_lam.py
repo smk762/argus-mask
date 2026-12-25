@@ -7,6 +7,8 @@ build and sets ``ARGUS_MASK_LAM_TESTS=1``, so there a missing torch fails instea
 
 from __future__ import annotations
 
+import argparse
+import asyncio
 import hashlib
 import itertools
 import os
@@ -663,6 +665,30 @@ def test_the_search_is_seeded_finds_a_better_shape_and_never_returns_a_worse_one
         return [0.0 if np.array_equal(s, start) else 1.0 for s in shapes]
 
     assert np.array_equal(fit_shape.search(start, worse_everywhere, log=lambda _: None)[0], start)
+
+
+def test_a_failed_rest_fit_closes_its_detector(lam, monkeypatch, tmp_path):
+    """MediaPipe left open prints a traceback at exit, which would bury the reason the editor shows."""
+    playwright = types.ModuleType("playwright.async_api")
+    playwright.async_playwright = None  # never reached: the portrait has no face
+    monkeypatch.setitem(sys.modules, "playwright", types.ModuleType("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.async_api", playwright)
+    import fit_rest  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    closed = []
+
+    class NoFace:
+        def __init__(self, model: str) -> None: ...
+        def __call__(self, rgb: np.ndarray) -> None: ...
+        def close(self) -> None:
+            closed.append(True)
+
+    monkeypatch.setattr(fit_rest, "Detector", NoFace)
+    Image.new("RGB", (4, 4)).save(tmp_path / "p.png")
+    with pytest.raises(SystemExit, match="no face"):
+        asyncio.run(fit_rest.fit(argparse.Namespace(model="m", portrait=str(tmp_path / "p.png"))))
+    assert closed == [True]
 
 
 def test_a_rest_fit_is_scored_after_aligning_the_face_and_reads_the_lids_and_lips(lam) -> None:
