@@ -41,7 +41,7 @@ jobs:
       cancel-in-progress: true
     steps:
       - id: plan
-        uses: smk762/argus-ci/.github/actions/pages-deploy@41c2b0b53ceed69e4d24b586ae4e5ec2cd32af50 # v1.5.1
+        uses: smk762/argus-ci/.github/actions/pages-deploy@dd40808a3533b9936005c0c75af4246aadee5c59 # v1.5.1
         with:
           step: check
           prod-from: tag
@@ -114,7 +114,7 @@ jobs:
           OPSEC_DENYLIST: ${{ secrets.OPSEC_DENYLIST }}
 
       - if: steps.plan.outputs.go == 'true' && steps.tip.outputs.stale != 'true'
-        uses: smk762/argus-ci/.github/actions/pages-deploy@41c2b0b53ceed69e4d24b586ae4e5ec2cd32af50 # v1.5.1
+        uses: smk762/argus-ci/.github/actions/pages-deploy@dd40808a3533b9936005c0c75af4246aadee5c59 # v1.5.1
         with:
           step: deploy
           environment: ${{ steps.plan.outputs.environment }}

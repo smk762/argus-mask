@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   port is not on loopback, so a built-in voice stopped too. Set the same value as echo's, in the environment or the suite
   file, **before updating echo**. It goes only to the TTS services in argus-mask's own settings.
 
+### Changed
+
+- **argus-ci v1.5.1.** The workflows are pinned to the released commit. They were pinned to an untagged commit from just
+  before the release.
+
 ### Fixed
 
 - `argus-mask schema` prints the write failure for the editor OpenAPI instead of a success line when that write did not succeed.
