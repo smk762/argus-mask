@@ -7,23 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Added
 
+- **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
+  the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
+- **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
+- **Delete on the Broadcast page**, for any face, the editor's own or not. It calls
+  `DELETE /saved/{id}?from=export&any=1` (behind the `WriteGuard` origin and read-only checks) and moves the face to
+  `assets/.trash/`. A face an alias points at is refused, and so is a folder the editor did not make that has no
+  `manifest.json`. Without `any=1`, as on the Saved faces page, only a face the editor made (its `preset.json`, or a
+  guided head's `build.json`) can be deleted.
 - **The editor's HTTP API is a published contract** (#216, step 1): `schema/editor-api.openapi.json`, written by
   `argus-mask schema` and checked in CI. It has its own version (`EDITOR_API_VERSION`, 1.0), which the editor
   reports on `/health` as `wire.editor_api` and as the version of its `/openapi.json` (was the package's).
-  
-### Security
 
-- **A script that names an unconfigured TTS service on a `GET` must send `X-Argus-Mask: 1`** (`GET /voices?tts=…`
-  on the editor). Without it, and without a browser's same-origin mark, the request is refused (403), so another
-  site's page cannot make the editor call a service you never configured. The editor's own page sends it.
-- **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
-  assets root. The other joins the suite's `inter-path-join` rule named (a recording's name, a framing's model, a
-  saved face's model file, a pack's download, a bake's outputs, the shape fit's files) check the segment where it is
-  joined, and leave the baseline (51 hits to 38).
+
+### Changed
+
+- **argus-cortex 0.23 and argus-ci v1.4.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.4.0,
+  and `faces.sha256_file` is cortex's own. The suite rules' new findings are in the baseline.
+- **The Audio2Face server's port is 8112** (#312), the port SUITE.md gives it. It was 8110, which SUITE.md gives to
+  argus-realms. Recreate the a2f container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that
+  names 8110.
+- **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
+  and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
+  configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.
+- `lam/Dockerfile.base` names its CUDA image by digest as well as tag, so a tag pushed again changes nothing.
+- `record` raises `NoBrowserError` (a `RecordError`) when no browser starts at all, apart from one that starts and
+  cannot render the face.
+
 ### Fixed
 
+- **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
+- The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
+- **The hosted demo serves `/favicon.ico`**, the Dragonhound icon, where browsers asking for it got a 404.
+- Deleting a voice on the Voices page asks the TTS service that holds the clone, whatever service the page names. A
+  voice whose service is not an HTTP one is refused with a 409 and kept, not trashed.
+- `record` refuses a clip name that differs only in case from its own WAV, take or frames, which on a case-insensitive
+  file system (macOS, Windows) would overwrite them.
+- `lam/refine_gaussians.py` reads `offset.ply` up to the same size limit as other archive members, and `a2f/check.py`
+  reports a malformed URL instead of raising.
 - The editor sends a recording's WAV as `audio/wav` and its take as `application/x-ndjson`, where the type was
   guessed from the file name. `argus-mask schema` no longer ends in a traceback on a malformed setting.
 - **Speech in a cloned voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo speaks in an
@@ -80,47 +105,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its header is read.
 - A failed alias reload on Saved faces is reported, not left as an unhandled rejection.
 
-### Changed
+### Security
 
-- **`a2f/README.md` says how to reach the Audio2Face server from another machine**: TLS in front (a reverse proxy
-  and an `https://` URL), or `ARGUS_MASK_A2F_INSECURE_TOKEN=1` only on a link that is already encrypted. The README's
-  configuration table lists that switch. The changelog's own entries now agree on where the demo deploys from.
-- `lam/Dockerfile.base` names its CUDA image by digest as well as tag, so a tag pushed again changes nothing.
-- `record` raises `NoBrowserError` (a `RecordError`) when no browser starts at all, apart from one that starts and
-  cannot render the face.
-
-## [0.7.0] - 2026-12-21
-
-### Changed
-
-- **argus-cortex 0.23 and argus-ci v1.4.0.** The cortex pin is `>=0.23.0,<0.24`, the argus-ci workflows are pinned to v1.4.0,
-  and `faces.sha256_file` is cortex's own. The suite rules' new findings are in the baseline.
-- **The Audio2Face server's port is 8112** (#312), the port SUITE.md gives it. It was 8110, which SUITE.md gives to
-  argus-realms. Recreate the a2f container, and change any `A2F_URL`, `ARGUS_MASK_A2F_URL` or `A2F_PUBLISH` that
-  names 8110.
-
-### Added
-
-- **The editor keeps a picture of each face** (`assets/.thumbs/`). The first page to need one renders it; after that
-  the Broadcast and Saved faces pages load an image, where each LAM head could take a minute or show none.
-- **Favourites on the Broadcast page.** A star on each face lists it first, on every device.
-- **Delete on the Broadcast page**, for any face, the editor's own or not. It calls
-  `DELETE /saved/{id}?from=export&any=1` (behind the `WriteGuard` origin and read-only checks) and moves the face to
-  `assets/.trash/`. A face an alias points at is refused, and so is a folder the editor did not make that has no
-  `manifest.json`. Without `any=1`, as on the Saved faces page, only a face the editor made (its `preset.json`, or a
-  guided head's `build.json`) can be deleted.
-
-### Fixed
-
-- **A browser no longer runs an old editor script after an update**: the pages and scripts are checked on each load.
-- The hosted demo serves `robots.txt`, which names its `sitemap.xml`.
-- **The hosted demo serves `/favicon.ico`**, the Dragonhound icon, where browsers asking for it got a 404.
-- Deleting a voice on the Voices page asks the TTS service that holds the clone, whatever service the page names. A
-  voice whose service is not an HTTP one is refused with a 409 and kept, not trashed.
-- `record` refuses a clip name that differs only in case from its own WAV, take or frames, which on a case-insensitive
-  file system (macOS, Windows) would overwrite them.
-- `lam/refine_gaussians.py` reads `offset.ply` up to the same size limit as other archive members, and `a2f/check.py`
-  reports a malformed URL instead of raising.
+- **A script that names an unconfigured TTS service on a `GET` must send `X-Argus-Mask: 1`** (`GET /voices?tts=…`
+  on the editor). Without it, and without a browser's same-origin mark, the request is refused (403), so another
+  site's page cannot make the editor call a service you never configured. The editor's own page sends it.
+- **A name or target in `aliases.json` that is a path is never looked up on disk**: only a face id is joined to the
+  assets root. The other joins the suite's `inter-path-join` rule named (a recording's name, a framing's model, a
+  saved face's model file, a pack's download, a bake's outputs, the shape fit's files) check the segment where it is
+  joined, and leave the baseline (51 hits to 38).
 
 ## [0.6.0] - 2026-12-18
 
