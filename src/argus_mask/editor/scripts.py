@@ -91,18 +91,23 @@ class HeadServer:
 async def run_script(argv: list[str], *, cwd: Path, timeout_s: float, env: dict[str, str]) -> tuple[int, str]:
     """Run *argv* to its end: its status, and what it said. ``TimeoutError`` past *timeout_s*. Timed out or cancelled,
     it is killed with everything it started, and reaped."""
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        stdin=asyncio.subprocess.DEVNULL,
-        env=env,
-        cwd=str(cwd),
-        start_new_session=True,  # its own process group: killed whole
+    starting = asyncio.ensure_future(
+        asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            stdin=asyncio.subprocess.DEVNULL,
+            env=env,
+            cwd=str(cwd),
+            start_new_session=True,  # its own process group: killed whole
+        )
     )
     try:
+        # Shielded: cancelled while it starts, asyncio would kill the process alone and leave what it had started.
+        proc = await asyncio.shield(starting)
         said, _ = await asyncio.wait_for(proc.communicate(), timeout_s)
     except BaseException:
+        proc = await starting  # at once, but for a cancel while it starts; one that never started raises its own error
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(proc.pid, signal.SIGKILL)
         with contextlib.suppress(TimeoutError):  # what left the group may hold the pipe open: not waited for

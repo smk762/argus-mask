@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-27
+
 ### Added
 
 - **Speech in any Grok voice carries `ARGUS_MASK_TTS_CLONE_TOKEN`.** After 0.4.0, argus-echo's Grok engine speaks only
@@ -38,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A job stopped while its script was starting no longer leaves a browser running.** Rest fits, speech checks and
+  turn measurements are affected; only the script's own process was stopped, not what it had already started.
+- Stopping a splat head build finishes its cleanup when it is stopped twice, and asks Docker again when the first stop
+  times out. A changed LAM checkout or model folder is no longer served from the head cache, whose
+  key changed: each head is built again the first time after the upgrade.
+- The a2f check gives up at its deadline when a reply trickles in.
+- The editor keeps the selected face when a refused alias reloads the list.
 - **A splat head no longer fails with "did not load in 60 s" when it had in fact loaded.** The renderer never clears its
   loading flag when a head's file arrives in one piece, and the viewer waited for that flag. It hit about half of the
   loads from a local server, and failed rest fits and speech checks.
@@ -1029,7 +1038,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is given. The server now holds each audio chunk until frames reach its end. The stream ends only as #2 above says:
   when the model sends no frame for 10 s while audio waits on it.
 
-[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/smk762/argus-mask/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/smk762/argus-mask/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/smk762/argus-mask/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/smk762/argus-mask/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/smk762/argus-mask/compare/v0.4.0...v0.5.0
