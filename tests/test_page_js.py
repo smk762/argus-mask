@@ -809,7 +809,9 @@ def _guided(*names: str) -> str:
     state = "".join(
         line + "\n"
         for line in GUIDED.splitlines()
-        if line.startswith(("let record", "let activeCandidate", "const pending", "let previews"))
+        if line.startswith(
+            ("let record", "let activeCandidate", "const pending", "let previews", "let workspaceRender")
+        )
     )
     functions = "\n".join(_function(GUIDED, f"function {n}(") for n in names)
     return GUIDED_DOM + el + state + functions
@@ -907,6 +909,128 @@ await tick(); await tick();
 console.log(JSON.stringify(shown));
 """)
     assert (out == []) is switched, out
+
+
+def test_a_stale_scene_preview_never_steals_the_stage_from_a_newer_render() -> None:
+    """A re-render of the same build (candidate switch, refresh, reload) replaces the scene panel: an earlier panel's
+    late /scenes reply, in-flight showHead, or stale onchange must never attach the shared stage to a detached host or
+    apply stale backdrop/shot settings."""
+    out = _node(f"""
+{_guided("scenePanel", "stepShell", "renderWorkspace", "resultOf", "restOf")}
+{_function(GUIDED, "async function showHead(")}
+const setConnected = (node, on) => {{
+  if (!(node instanceof Node)) return;
+  node.isConnected = on;
+  for (const c of node.children) setConnected(c, on);
+}};
+const rawAppend = Node.prototype.append;
+Node.prototype.append = function (...kids) {{
+  rawAppend.call(this, ...kids);
+  if (this.isConnected) for (const k of kids) setConnected(k, true);
+}};
+const rawReplace = Node.prototype.replaceChildren;
+Node.prototype.replaceChildren = function (...kids) {{
+  for (const c of this.children) setConnected(c, false);
+  rawReplace.call(this, ...kids);
+  if (this.isConnected) for (const k of kids) setConnected(k, true);
+}};
+$('steps').isConnected = true;
+
+const stepMeta = () => ({{ about: '' }});
+const checksList = () => null; const scoresLine = () => null;
+const EVAL_STEPS = []; const renderCandidateTabs = () => {{}};
+const stubPanel = () => el('p');
+const sourcePanel = stubPanel; const portraitPanel = stubPanel; const buildPanel = stubPanel;
+const evalPanel = stubPanel; const pickPanel = stubPanel; const savePanel = stubPanel;
+
+const talkReady = Promise.resolve();
+const loads = [];
+const events = [];
+class Stage {{
+  attach(host) {{ this.host = host; events.push(['attach', host.tag, host.isConnected]); }}
+  setRest() {{}}
+  load(url) {{
+    const done = later();
+    loads.push(done);
+    return done;
+  }}
+  poseButtons(bar) {{ events.push(['pose', bar.tag]); }}
+  async setScene(name) {{ events.push(['scene', name]); }}
+  setShot(name) {{ events.push(['shot', name]); }}
+}}
+
+const sceneReplies = [];
+const json = () => {{ const p = later(); sceneReplies.push(p); return p; }};
+const sceneList = [{{ name: 'ftl', title: 'F', built_in: true }}, {{ name: 'garden', title: 'G', built_in: true }}];
+const makeRecord = (scene, shot, sha = 'aa') => ({{
+  id: 'guide', name: 'Guide', picked: 'c1', face: {{}}, candidates: {{ c1: {{}} }},
+  results: [
+    {{ step: 'build', candidate: 'c1', outputs: [{{ name: 'head', sha256: sha }}] }},
+    {{ step: 'scene', candidate: null, data: {{ scene, shot }} }},
+  ],
+}});
+const tagCurrent = (label) => {{
+  const host = $('steps').all((n) => n.className === 'stage')[0];
+  const poses = $('steps').all((n) => n.className === 'poses')[0];
+  const sel = $('steps').all((n) => n.id === 'scene-name')[0];
+  host.tag = label; poses.tag = label;
+  return {{ host, poses, sel }};
+}};
+
+// Case 1: two renders for the same build; render 2 finishes /scenes and showHead first, then render 1's /scenes arrives.
+record = makeRecord('ftl', 'close');
+renderWorkspace();
+const r1 = tagCurrent('r1');
+record = makeRecord('garden', 'wide');
+renderWorkspace();
+const r2 = tagCurrent('r2');
+
+sceneReplies[1].resolve(sceneList);
+await tick(); await tick();
+loads[0].resolve(true);
+await tick(); await tick();
+const afterR2 = {{ host: stages.get('scene:guide/c1')?.host?.tag, events: events.splice(0) }};
+
+sceneReplies[0].resolve(sceneList);
+await tick(); await tick();
+const afterStaleScenes = {{ host: stages.get('scene:guide/c1')?.host?.tag, events: events.splice(0) }};
+
+// Case 2: render 3 starts a new head load (in flight); render 4 starts while render 3 awaits showHead;
+// render 3's load resolves before render 4's /scenes arrives.
+record = makeRecord('ftl', 'close', 'bb');
+renderWorkspace();
+const r3 = tagCurrent('r3');
+sceneReplies[2].resolve(sceneList);
+await tick(); await tick();
+record = makeRecord('garden', 'wide', 'bb');
+renderWorkspace();
+const r4 = tagCurrent('r4');
+events.splice(0);
+loads[1].resolve(true);
+await tick(); await tick();
+const afterStaleLoad = {{ events: events.splice(0) }};
+
+// Finish render 4, then fire a stale onchange from render 2's detached select.
+sceneReplies[3].resolve(sceneList);
+await tick(); await tick();
+const afterR4 = {{ host: stages.get('scene:guide/c1')?.host?.tag, events: events.splice(0) }};
+r2.sel.onchange?.();
+await tick();
+const afterStaleOnchange = {{ events: events.splice(0) }};
+
+console.log(JSON.stringify({{ afterR2, afterStaleScenes, afterStaleLoad, afterR4, afterStaleOnchange }}));
+""")
+    assert out["afterR2"] == {
+        "host": "r2",
+        "events": [["attach", "r2", True], ["pose", "r2"], ["scene", "garden"], ["shot", "wide"]],
+    }
+    assert out["afterStaleScenes"] == {"host": "r2", "events": []}
+    assert out["afterStaleLoad"] == {"events": []}
+    assert out["afterR4"] == {
+        "host": "r4",
+        "events": [["attach", "r4", True], ["pose", "r4"], ["scene", "garden"], ["shot", "wide"]],
+    }
+    assert out["afterStaleOnchange"] == {"events": []}
 
 
 @pytest.mark.parametrize(
@@ -1055,6 +1179,40 @@ await tick();
 console.log(JSON.stringify({{ old: o, now: n, why, loads: loads.length }}));
 """)
     assert out == {"old": None, "now": "host-2", "why": "no head.zip", "loads": 4}
+
+
+def test_a_disconnected_host_never_becomes_the_latest_show_head_caller() -> None:
+    """A disconnected host calling showHead must not attach the stage or supersede a connected caller, and a host
+    disconnected while the load is in flight gets nothing back."""
+    out = _node(f"""
+{_show_head()}
+record = {{ results: [head('aa')] }};
+const live = {{ id: 'live', isConnected: true }};
+const detached = {{ id: 'detached', isConnected: false }};
+const liveCall = showHead('scene:guide/c1', 'c1', live);
+await tick();
+const staleCall = showHead('scene:guide/c1', 'c1', detached);
+loads[0].done.resolve(true);
+const [gotLive, gotStale] = [await liveCall, await staleCall];
+const liveHost = gotLive?.host?.id ?? null;
+const hostAfterStale = stages.get('scene:guide/c1')?.host?.id ?? null;
+
+record = {{ results: [head('bb')] }};
+const going = {{ id: 'going', isConnected: true }};
+const goingCall = showHead('scene:guide/c1', 'c1', going);
+await tick();
+going.isConnected = false;
+loads[1].done.resolve(true);
+const gotGoing = await goingCall;
+
+console.log(JSON.stringify({{
+  liveHost,
+  hostAfterStale,
+  staleOwns: gotStale !== null,
+  goingOwns: gotGoing !== null,
+}}));
+""")
+    assert out == {"liveHost": "live", "hostAfterStale": "live", "staleOwns": False, "goingOwns": False}
 
 
 def test_a_build_opened_first_never_shows_under_the_one_opened_after() -> None:
