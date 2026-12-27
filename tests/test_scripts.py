@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import itertools
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -32,9 +33,9 @@ wait
 
 
 def _alive(pid: int) -> bool:
-    """Running: not gone, and not a zombie."""
+    """Running: not gone, not a zombie (Z), and not one being reaped at this moment (X)."""
     try:
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"
     except OSError:
         return False
 
@@ -111,6 +112,41 @@ async def test_a_script_ends_with_everything_it_started(
     finally:
         # Whatever it started, even if the test stopped before reading both. Only what still runs: a pid found gone
         # may be another process's by now.
+        for name in ("child", "pid"):
+            if _written(tmp_path / name) and _alive(pid := int((tmp_path / name).read_text())):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, 9)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+async def test_a_script_cancelled_while_it_starts_ends_with_everything_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script runs before asyncio hands its process over. Cancelled in between, asyncio kills that process alone."""
+    monkeypatch.setenv("FAKE", str(tmp_path))
+    popen = subprocess.Popen
+    coro, _ = _run("rest", tmp_path, 30)
+    task = asyncio.create_task(coro)
+
+    def started(*args: object, **kwargs: object) -> subprocess.Popen:
+        proc = popen(*args, **kwargs)
+        deadline = time.monotonic() + 10
+        while not all(_written(tmp_path / n) for n in ("child", "pid")) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        task.cancel()
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", started)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=20)
+        assert done and task.cancelled()
+        pids = [int((tmp_path / n).read_text()) for n in ("child", "pid")]
+        for _ in range(100):
+            if not any(map(_alive, pids)):
+                break
+            await asyncio.sleep(0.02)
+        assert not any(map(_alive, pids))
+    finally:
         for name in ("child", "pid"):
             if _written(tmp_path / name) and _alive(pid := int((tmp_path / name).read_text())):
                 with contextlib.suppress(ProcessLookupError):
