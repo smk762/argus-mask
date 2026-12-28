@@ -527,7 +527,7 @@ console.log(JSON.stringify(why));
 
 
 def test_a_failed_alias_reload_is_reported_not_unhandled() -> None:
-    """setAlias's catch reloads the list: if that reload fails too, the error is shown and setAlias returns false."""
+    """setAlias's catch reloads the list: if that reload fails too, both errors are shown and setAlias returns false."""
     source = (PAGE / "faces.js").read_text(encoding="utf-8")
     out = _node(f"""
 {EL}
@@ -540,7 +540,29 @@ const load = async () => {{ throw new Error('saved unreachable'); }};
 const ok = await setAlias('holly', 'f1');
 console.log(JSON.stringify({{ ok, said }}));
 """)
-    assert out == {"ok": False, "said": [["alias refused", True], ["saved unreachable", True]]}
+    assert out == {"ok": False, "said": [["alias refused (and the list did not reload: saved unreachable)", True]]}
+
+
+def test_a_refused_alias_still_says_why_after_the_list_reloads() -> None:
+    """load() ends with how many faces there are: the refusal must be what is left on the page, marked as an error."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _node(f"""
+{EL}
+const said = [];
+const status = (text, bad) => said.push([text, Boolean(bad)]);
+const enc = encodeURIComponent;
+let rows = []; let aliases = {{}};
+const render = () => {{}}; const renderAliases = () => {{}}; const watchScreens = () => {{}};
+const json = async (url, opts) => {{
+  if (opts?.method === 'PUT') throw new Error('alias refused');
+  return url === '/aliases' ? {{ aliases: {{}} }} : [{{ id: 'f1' }}];
+}};
+{_function(source, "async function setAlias(")}
+{_function(source, "async function load(")}
+const ok = await setAlias('holly', 'f1');
+console.log(JSON.stringify({{ ok, last: said.at(-1), reloaded: said.some(([text]) => text === '1 face.') }}));
+""")
+    assert out == {"ok": False, "last": ["alias refused", True], "reloaded": True}
 
 
 def test_a_pack_page_that_is_not_a_web_page_is_not_a_link() -> None:
