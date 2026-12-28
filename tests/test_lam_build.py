@@ -398,6 +398,15 @@ echo 'FIT {"start": {"total": 0.0334, "eyes": 0.02}, "best": {"total": 0.0261, "
     assert fitted.data["fit_shape"] is True and fitted.data["key"] != plain.data["key"]
 
 
+async def test_a_head_whose_shape_fit_gave_no_score_is_built_with_an_advisory(rig: Rig) -> None:
+    """The head is there to use once a person has looked at the advisory: the job is done, not failed without a word."""
+    rig.candidate()
+    job, found = await build(rig, fit_shape=True)  # the stand-in prints no FIT line
+    assert [(c.name, c.verdict) for c in found.checks][-1] == ("shape-fit", "advisory")
+    assert "head" in [a.name for a in found.outputs]
+    assert (job.state, job.stage, job.status, job.error) == ("done", "done", "advisory", None)
+
+
 # ── It starts only on settled ground, with the portrait its source kept ───────────────────────────────────────
 
 

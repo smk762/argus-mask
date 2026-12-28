@@ -319,7 +319,7 @@ class LamBuilds:
                 # the head the record already has keeps its files.
                 kept = await written(self.store.put, job.build_id, result, files)
             job.status = kept.standing
-            if kept.standing == "passed":
+            if kept.standing in ("passed", "advisory"):  # an advisory is for a person to overrule: the head is made
                 job.state, job.stage = "done", "done"
             else:
                 job.state, job.stage = "failed", kept.standing
