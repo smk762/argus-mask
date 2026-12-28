@@ -121,7 +121,21 @@ async function addFiles(files) {
   }
 }
 
+// A press on the page: from the button going down until its click has been handled. Leaving a transcript commits it as
+// the next control is pressed: a repaint then would replace that control before it is released, and its click be lost.
+let pressed = false; let pressEnds = 0; let paintAfterPress = false;
+function pressStarts(e) { if (e.button === 0) { clearTimeout(pressEnds); pressed = true; } }
+function pressStops() {
+  clearTimeout(pressEnds);
+  pressEnds = setTimeout(() => {   // after the click, which follows the release at once
+    pressed = false;
+    if (paintAfterPress) paintClips();
+  }, 0);
+}
+
 function paintClips() {
+  paintAfterPress = pressed;
+  if (pressed) return;
   // A repaint (another clip's check ending, say) keeps a transcript being typed, and where the caret was in it.
   const typing = document.activeElement;
   const focus = typing?.dataset?.clip ? { key: typing.dataset.clip, start: typing.selectionStart, end: typing.selectionEnd } : null;
@@ -357,6 +371,10 @@ for (const b of document.querySelectorAll('.tabs button')) {
     $('tab-upload').hidden = b.dataset.tab !== 'upload'; $('tab-generate').hidden = b.dataset.tab !== 'generate';
   };
 }
+// The mouse's events too: a tap's come after its pointerup, and it is they that move the focus and click.
+for (const down of ['pointerdown', 'mousedown']) document.addEventListener(down, pressStarts, true);
+for (const up of ['pointerup', 'pointercancel', 'mouseup']) document.addEventListener(up, pressStops, true);
+window.addEventListener('blur', pressStops);   // released elsewhere: never seen here
 $('files').addEventListener('change', (e) => { addFiles([...e.target.files]); e.target.value = ''; });
 $('gen-go').onclick = generate;
 $('v-make').onclick = make;
