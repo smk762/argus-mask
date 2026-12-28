@@ -12,6 +12,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from argus_mask.arkit import ARKIT_52
 from argus_mask.config import Settings
+from argus_mask.drivers import DriverError
 from argus_mask.drivers.energy import EnergyDriver, EnergySession
 from argus_mask.models import Health, Screen, StreamHeader
 from argus_mask.server.app import Stage, _DriverProbe, create_app
@@ -135,46 +136,48 @@ def test_a_second_source_for_a_face_is_refused(client) -> None:
         assert third.receive_json()["type"] == "ready"
 
 
-def test_a_late_cleanup_never_frees_a_source_that_claimed_the_face_since(assets) -> None:
+def test_a_face_is_taken_until_its_drivers_session_has_closed(assets) -> None:
+    """Audio2Face runs one stream at a time: a source let in while the last session closed would be refused as busy."""
     import asyncio
     import threading
 
     closing, let_close = threading.Event(), threading.Event()
 
     class SlowToClose(EnergySession):
-        first = True
-
         async def close(self) -> None:
-            if SlowToClose.first:  # the first source's performer is still closing when the next one claims the face
-                SlowToClose.first = False
-                closing.set()
-                while not let_close.is_set():
-                    await asyncio.sleep(0.01)
+            closing.set()
+            while not let_close.is_set():
+                await asyncio.sleep(0.01)
+            Driver.open_sessions -= 1
             await super().close()
 
     class Driver(EnergyDriver):
+        open_sessions = 0
+
         async def open(self, fps: int) -> EnergySession:
+            if Driver.open_sessions:
+                raise DriverError("busy: this server runs one stream at a time")
+            Driver.open_sessions += 1
             return SlowToClose(fps)
 
     app = create_app(Settings(assets_dir=assets), driver=Driver())
-    with TestClient(app) as client, client.websocket_connect("/session/test-head/source") as first:
-        first.send_text(HELLO)
-        assert first.receive_json()["type"] == "ready"
-        first.send_bytes(pcm(0.1))
-        first.send_text(json.dumps({"type": "end"}))
-        assert closing.wait(5)  # the face is free, the first performer not yet closed
-        with client.websocket_connect("/session/test-head/source") as second:
-            second.send_text(HELLO)
-            session = second.receive_json()["session_id"]
+    with TestClient(app) as client:
+        with client.websocket_connect("/session/test-head/source") as first:
+            first.send_text(HELLO)
+            assert first.receive_json()["type"] == "ready"
+            first.send_bytes(pcm(0.1))
+            first.send_text(json.dumps({"type": "end"}))
+            assert closing.wait(5)  # every frame is out, the session not yet closed
+            with client.websocket_connect("/session/test-head/source") as second:
+                assert second.receive_json() == {"type": "error", "detail": "face 'test-head' already has a source"}
+            assert client.get("/health").json()["live"] == ["test-head"]
             let_close.set()
             assert first.receive_json()["type"] == "done"
-            stage = app.state.stages["test-head"]
-            assert stage.claimed and stage.header is not None and stage.header.session_id == session
-            assert client.get("/health").json()["live"] == ["test-head"]
-            with client.websocket_connect("/session/test-head/source") as third:
-                assert third.receive_json() == {"type": "error", "detail": "face 'test-head' already has a source"}
-            second.send_text(json.dumps({"type": "end"}))
-            assert second.receive_json()["type"] == "done"
+            with client.websocket_connect("/session/test-head/source") as third:  # free the moment "done" is read
+                third.send_text(HELLO)
+                assert third.receive_json()["type"] == "ready"
+                third.send_text(json.dumps({"type": "end"}))
+                assert third.receive_json()["type"] == "done"
         assert client.get("/health").json()["live"] == []
 
 
