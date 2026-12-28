@@ -335,6 +335,15 @@ def test_the_contract_binds_a_consented_voice_to_its_release() -> None:
     assert confirmed["then"]["properties"]["confirmed"] == {"const": True}
 
 
+@pytest.mark.parametrize(
+    ("route", "name"), [("/guided/{build_id}/file/{file_path}", "file_path"), ("/face/{face_id}/model/{file}", "file")]
+)
+def test_the_contract_says_which_files_a_file_route_gives(route: str, name: str) -> None:
+    parameters = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"][route]["get"]["parameters"]
+    described = next(p for p in parameters if p["name"] == name)["description"]
+    assert "names" in described and "404" in described
+
+
 def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     operation = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]["/voices"]["get"]
     headers = {p["name"] for p in operation["parameters"] if p.get("in") == "header"}

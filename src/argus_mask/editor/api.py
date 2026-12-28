@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-EDITOR_API_VERSION = "1.2"
+EDITOR_API_VERSION = "1.3"
 SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
