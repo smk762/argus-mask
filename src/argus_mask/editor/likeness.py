@@ -40,6 +40,7 @@ PORTRAIT = "portrait-crop"  # the build step's name for the portrait as LAM was 
 RENDER = "render"  # the head at the portrait's own camera
 JOBS_KEEP = 20
 KILL_S = 30.0
+SAID_MAX_BYTES = 4 << 20  # what the script may print: a run prints a few KB
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -49,6 +50,29 @@ class LikenessError(GuidedError):
 
 class Busy(GuidedError):
     """This candidate's likeness is already being scored."""
+
+
+async def _said(proc: asyncio.subprocess.Process) -> bytes:
+    """What the script prints, to its end; :class:`LikenessError` past :data:`SAID_MAX_BYTES`, so a script that will
+    not stop talking cannot fill the host's memory."""
+    assert proc.stdout is not None  # noqa: S101 - a pipe
+    said = bytearray()
+    while block := await proc.stdout.read(1 << 16):
+        said += block
+        if len(said) > SAID_MAX_BYTES:
+            tail = said[-300:].decode(errors="replace").strip()
+            raise LikenessError(
+                f"likeness printed more than {SAID_MAX_BYTES >> 20} MiB and was stopped: check lam/likeness.py and its "
+                f"image. It ended with: {tail}"
+            )
+    await proc.wait()
+    return bytes(said)
+
+
+async def _discard(proc: asyncio.subprocess.Process) -> None:
+    assert proc.stdout is not None  # noqa: S101 - a pipe
+    while await proc.stdout.read(1 << 16):
+        pass
 
 
 @dataclass
@@ -309,7 +333,7 @@ class LikenessJobs:
             stdin=asyncio.subprocess.DEVNULL,
         )
         try:
-            said, _ = await asyncio.wait_for(proc.communicate(), s.timeout_s)
+            said = await asyncio.wait_for(_said(proc), s.timeout_s)
         except BaseException as exc:
             await self._halt(container, proc)
             if isinstance(exc, TimeoutError):
@@ -328,6 +352,8 @@ class LikenessJobs:
         await self._kill(container)
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
+        with contextlib.suppress(TimeoutError):  # what it had still to say, unread, would keep wait() from returning
+            await asyncio.wait_for(_discard(proc), KILL_S)
         await proc.wait()
         await self._kill(container)  # the client may have started it after the first kill
 
