@@ -288,9 +288,14 @@ async function make() {
       clips: used.map((c) => ({ sha: c.sha, name: c.name, transcript: c.transcript, generated: Boolean(c.generated),
         ...(c.generated && c.generator ? { generator: c.generator } : {}) })),
     });
-    $('v-note').textContent = `Made ${done.id}: ${done.check.speech_seconds}s of speech, ${done.check.verdict}. Try it on the left, or pick it on the Broadcast page.`;
-    await refresh();
-    $('try-voice').value = done.id;
+    const made = `Made ${done.id}: ${done.check.speech_seconds}s of speech, ${done.check.verdict}.`;
+    // The voice is made, whatever the reload says. refresh() repaints this form, so the note is written after it.
+    try {
+      await refresh();
+      $('try-voice').value = done.id;
+      $('v-note').textContent = `${made} Try it on the left, or pick it on the Broadcast page.`;
+    } catch (err) { $('v-note').textContent = `${made} The list of voices did not reload (${err.message}): reload the page to see it.`; }
+    $('v-make').disabled = true;   // not the same voice twice: a change to the form offers Make again
   } catch (err) { $('v-note').textContent = err.message; $('v-make').disabled = false; }
 }
 

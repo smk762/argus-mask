@@ -2010,6 +2010,30 @@ console.log(JSON.stringify({{ kept, clicked, left: clips.map((c) => [c.key, c.tr
     assert out == {"kept": True, "clicked": True, "left": [["b", "Hello there."]], "cards": 1, "waits": False}
 
 
+@pytest.mark.parametrize("reloads", [True, False])
+def test_a_voice_made_says_so_after_the_page_reloads_its_list(reloads: bool) -> None:
+    """refresh() repaints the form, note and all; and a reload that fails is not a voice that was not made."""
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}) => Object.assign(document.createElement(tag), props);
+const post = async (url, body) => ({{ id: body.id, check: {{ speech_seconds: 9, verdict: 'good' }} }});
+const refresh = async () => {{
+  if (!{json.dumps(reloads)}) throw new Error('HTTP 500');
+  $('v-note').textContent = ''; $('v-make').disabled = false;   // as its paintMake() leaves a form that is still valid
+}};
+const source = () => ({{ kind: 'own' }});
+const clips = [];
+{_function(VOICES, "async function make(")}
+$('v-id').value = 'v';
+await make();
+console.log(JSON.stringify({{ note: $('v-note').textContent, again: !$('v-make').disabled, pick: $('try-voice').value }}));
+""")
+    assert out["note"].startswith("Made v: 9s of speech, good.")
+    assert ("did not reload (HTTP 500)" in out["note"]) is not reloads
+    assert out["again"] is False  # the same id a second time
+    assert out["pick"] == ("v" if reloads else "")
+
+
 def test_making_a_voice_sends_each_generated_candidate_s_generator() -> None:
     """The record keeps what made each generated clip only if the page sends it (and sends none for a recorded one)."""
     source = (PAGE / "voices.js").read_text(encoding="utf-8")
