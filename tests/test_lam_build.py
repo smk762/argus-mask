@@ -1037,6 +1037,40 @@ exit 1
     assert (rig.fake / f"killed-argus-mask-lam-{job.id}").exists()
 
 
+@pytest.mark.parametrize("removed", [True, False], ids=["rm works", "rm fails too"])
+async def test_a_docker_kill_that_fails_falls_back_to_removing_the_container(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, removed: bool
+) -> None:
+    """A docker that answers at once with an error has killed nothing: the container still holds the GPU."""
+    monkeypatch.setattr(lam_build, "HALT_WAIT_S", 0.5)
+    refusing = tmp_path / "bin" / "docker-refuses"
+    refusing.write_text(
+        r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE/docker"
+case "$1" in
+  image) echo "sha256:$(cat "$FAKE/image")";;
+  kill) echo "Error response from daemon: cannot kill container" >&2; exit 1;;
+"""
+        + ('  rm) touch "$FAKE/killed-$3";;\n' if removed else "  rm) exit 1;;\n")
+        + "esac\n"
+    )
+    refusing.chmod(0o755)
+    rig.script(HANGS)
+    rig.candidate()
+    job = rig.builds(docker=str(refusing)).start("guide", "c1")
+    await loading(job)
+    rig.free = 1.4
+    await finished(job)
+    container = f"argus-mask-lam-{job.id}"
+    assert [line for line in rig.said("docker") if line.startswith(("kill", "rm"))] == [
+        f"kill {container}",
+        f"kill {container}",
+        f"rm -f {container}",
+    ]
+    out = capsys.readouterr()
+    assert ("lam_container_kill_failed" in out.out + out.err) is not removed
+
+
 async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig) -> None:
     """Changing LAM sources or model_zoo weights invalidates the cache key, and a dirty git tree skips caching."""
     lam_dir = rig.settings.lam_dir

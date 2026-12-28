@@ -541,6 +541,7 @@ class LamBuilds:
                 job.stage = f"building the head: {last[0][:120]}" if last else job.stage
 
     async def _docker(self, *argv: str, timeout: float) -> bool:
+        """Run docker and wait: whether it did what was asked, not only whether it ended in time."""
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.settings.docker,
@@ -558,7 +559,7 @@ class LamBuilds:
                 return False
         except OSError:
             return False
-        return True
+        return proc.returncode == 0
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
         """Kill LAM's container and the script's process group.
@@ -583,8 +584,9 @@ class LamBuilds:
             and not await self._docker("kill", container, timeout=ASK_TIMEOUT_S)
             and not await self._docker("rm", "-f", container, timeout=ASK_TIMEOUT_S)
         ):
-            # The script may have started the container after the first kill, or the first kill timed out:
-            # retry kill, then force-remove so a busy daemon never leaves the container holding the GPU.
+            # The script may have started the container after the first kill, or the first kill failed or timed out:
+            # retry kill, then force-remove so a busy daemon never leaves the container holding the GPU. A container
+            # that is not there cannot be killed, but `rm -f` of it succeeds: only one still there is warned of.
             log.warning("lam_container_kill_failed", container=container)
 
     async def _clear(self, work: Path) -> None:
