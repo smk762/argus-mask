@@ -779,6 +779,30 @@ def test_a_folder_revoking_cannot_read_is_reported_not_passed_over(tmp_path) -> 
     assert "garbled" in said and "voice.json could not be read" in said and "broken" not in said, again.output
 
 
+@pytest.mark.parametrize("held", ["null", "[]", '"a voice"', "3"])
+def test_a_record_that_is_no_json_object_is_reported_by_a_revocation(held: str, tmp_path) -> None:
+    """It parses, but says no more about its release than a file that does not: passed over, the revocation would
+    read as complete."""
+    voices = tmp_path / "voices"
+    (voices / "odd").mkdir(parents=True)
+    (voices / "odd" / "voice.json").write_text(held)
+    (tmp_path / "blank").mkdir()
+    (tmp_path / "blank" / "manifest.json").write_text(held)
+    write_consent(tmp_path)
+    done = withdraw(
+        tmp_path,
+        voices,
+        RELEASE,
+        Revocation(requested_on="2026-06-01", effective_on="2026-06-01", by="B"),
+        today=date(2026, 6, 1),
+        stamp="t",
+        delete_clone=lambda url, voice_id: None,
+    )
+    assert set(done.unreadable) == {str(voices / "odd"), str(tmp_path / "blank")}
+    assert all("not an object" in why for why in done.unreadable.values())
+    assert (voices / "odd" / "voice.json").is_file() and (tmp_path / "blank" / "manifest.json").is_file()
+
+
 def test_a_voice_the_service_renamed_is_checked_and_revoked_by_the_service_s_id(tmp_path) -> None:
     """A service may give a voice its own id (echo's grok engine: xAI's) and list it by that. The record is found by
     it, so the consent check still applies, and revoking deletes that id: ours would be a 404, read as "gone", and
