@@ -37,6 +37,7 @@ let buildId = null;
 let activeCandidate = null;
 const pending = new Set();  // candidates named here that the record does not have yet
 let previews = [];          // pick previews to start once their cards are in the document
+let workspaceRender = 0;    // bumped on each workspace/scene render so stale async panels stand down
 const stages = new Map();   // `${build}/${candidate}` (or `scene:` + that) -> its preview Stage
 
 function stepMeta(name) {
@@ -533,10 +534,12 @@ function scenePanel() {
   };
   body.push(form);
 
-  // Load scene list and preview the picked head over the chosen backdrop. Another build opened meanwhile owns the
-  // page (its record, its status, its scene stage): this one stops at the first await that finds it gone.
+  // Load scene list and preview the picked head over the chosen backdrop. A newer render (candidate switch, refresh,
+  // reload) or another build opened meanwhile owns the page (its record, its status, its scene stage): this one stops
+  // at the first check that finds it gone.
   const forBuild = buildId;
-  const moved = () => buildId !== forBuild;
+  const render = ++workspaceRender;
+  const moved = () => buildId !== forBuild || workspaceRender !== render || previewHost.isConnected === false;
   void (async () => {
     try {
       const scenes = await json('/scenes');
@@ -569,6 +572,7 @@ function scenePanel() {
       stage.pose = 'speak';
       stage.poseButtons(poses);
       const apply = () => {
+        if (moved()) return;
         stage.setScene(sceneSel.value || '').catch((err) => { if (!moved()) status(err.message, true); });
         stage.setShot(shotSel.value || '');
       };
@@ -678,6 +682,7 @@ function keepRecorded() {
 // head already shown, or on its way, with the same sha256 and limits is not fetched again; and only the latest
 // call goes on to pose it, since an earlier one's panel is gone.
 async function showHead(key, candidate, host) {
+  if (host?.isConnected === false) return null;
   let stage = stages.get(key);
   if (!stage) {
     stage = new Stage();
@@ -696,7 +701,7 @@ async function showHead(key, candidate, host) {
     stage.ready.catch(() => { if (stage.want === want) stage.want = null; });   // a failed load is tried again
   }
   const loaded = await stage.ready;
-  return loaded !== false && stage.call === call ? stage : null;
+  return loaded !== false && stage.call === call && host?.isConnected !== false ? stage : null;
 }
 
 async function previewCandidate(candidate, host, posesBar, ready) {
@@ -720,6 +725,7 @@ async function previewCandidate(candidate, host, posesBar, ready) {
 }
 
 function renderWorkspace() {
+  workspaceRender += 1;
   if (!record) {
     $('workspace').hidden = true;
     return;
