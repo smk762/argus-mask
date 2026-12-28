@@ -337,7 +337,8 @@ def _own_declarations(body: str) -> str:
 
 def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
     """Every rule in *css* as (selector, declarations), braces in strings read as text. A nested rule's selector
-    carries its parent's, as CSS nesting means; a parent's declarations are its own, without its nested rules'."""
+    carries its parent's, as CSS nesting means; a parent's declarations are its own, without its nested rules'. Those
+    written straight in a conditional at-rule nested in a rule are that rule's, when the condition holds."""
     found: list[tuple[str, str]] = []
     i = 0
     while (brace := _next_outside_strings(css, i, "{")) >= 0:
@@ -354,6 +355,8 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
             body = _own_declarations(body)
         if not is_at_rule:
             found.append((selector, body))
+        elif outer and body.strip() and re.match(r"@(media|supports|container|layer)\b", selector, re.I):
+            found.append((outer, body))
         i = close + 1
     return found
 
@@ -366,6 +369,16 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]
+
+
+@pytest.mark.parametrize("at", ["@media (max-width: 600px)", "@supports (display: grid)", "@container (width > 1px)"])
+def test_declarations_in_a_nested_at_rule_are_the_enclosing_rule_s(at: str) -> None:
+    """``.x { @media … { display: none } }`` hides .x as ``@media … { .x { display: none } }`` does."""
+    rules = _rules(f".x {{ color: red; {at} {{ display: none; .y {{ top: 0 }} }} }}")
+    assert [s for s, body in rules if "display: none" in body] == [".x"]
+    assert [s for s, body in rules if "top: 0" in body] == [".x .y"]
+    assert not any("@" in s for s, _ in rules)
+    assert _rules(".x { @font-face { src: none } }") == [(".x", " ")]  # no condition on .x: its own block
 
 
 def test_a_stray_closing_brace_does_not_hide_a_later_at_rule() -> None:
