@@ -639,9 +639,6 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 log.info(
                     "source_finished", face=face_id, session=header.session_id, frames=frames, duration_ms=duration_ms
                 )
-            # Free the face before telling the source it is over: a source that reconnects the moment
-            # it reads "done" must not be told the face is taken.
-            free(stage, claim)
             return Played(header.session_id, frames, duration_ms, failure)
         finally:
             try:
@@ -653,7 +650,10 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 releasing = asyncio.create_task(leases.aclose())
                 releases.add(releasing)
                 releasing.add_done_callback(releases.discard)
-            free(stage, claim)  # only if still ours: a source may have claimed the face while the performer closed
+                # Only now, with the driver's session closed: Audio2Face runs one stream at a time, so a source let in
+                # while this one closed would be refused as busy. Still before the caller says "done", so a source
+                # that reconnects the moment it reads that is not told the face is taken.
+                free(stage, claim)
 
     @app.websocket("/session/{face_id}/source")
     async def source(ws: WebSocket, face_id: str) -> None:
