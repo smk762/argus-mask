@@ -17,7 +17,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.api import EDITOR_API_VERSION, SUPPORTED_EDITOR_API_MAJORS, render_editor_api
 from argus_mask.editor.app import create_editor_app
-from argus_mask.models import Provenance
+from argus_mask.models import ModelFile, Provenance
 
 REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "schema" / "editor-api.openapi.json"
@@ -333,6 +333,36 @@ def test_the_contract_binds_a_consented_voice_to_its_release() -> None:
     wanted = ["generated", "own", "consented"]
     confirmed = next(c for c in clauses if c.get("if", {}).get("properties", {}).get("kind", {}).get("enum") == wanted)
     assert confirmed["then"]["properties"]["confirmed"] == {"const": True}
+
+
+def _fits(rule: dict, value: dict) -> bool:
+    """Whether *value* fits *rule*, for the few keywords ModelFile's rules use."""
+    if "if" in rule and not _fits(rule["then"] if _fits(rule["if"], value) else rule["else"], value):
+        return False
+    if any(name not in value for name in rule.get("required", [])):
+        return False
+    for name, field in rule.get("properties", {}).items():
+        if name in value and (
+            ("const" in field and value[name] != field["const"])
+            or ("pattern" in field and not re.search(field["pattern"], value[name]))
+            or (field.get("type") == "null" and value[name] is not None)
+        ):
+            return False
+    return True
+
+
+@pytest.mark.parametrize("file", ["head.glb", "head.zip", "a.zip.glb", "headzip"])
+@pytest.mark.parametrize("model_format", [None, "gltf", "lam-splat"])
+def test_the_contract_ties_a_model_s_format_to_its_file_as_the_model_does(file: str, model_format: str | None) -> None:
+    sent = {"file": file, "sha256": "0" * 64} | ({"format": model_format} if model_format else {})
+    try:
+        ModelFile(**sent)
+        taken = True
+    except ValueError:
+        taken = False
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["ModelFile"]
+    assert _fits(schema, sent) is taken
+    assert not _fits(schema, {**sent, "file": "head.zip", "format": "lam-splat", "splats": {}})  # a mesh's only
 
 
 @pytest.mark.parametrize(

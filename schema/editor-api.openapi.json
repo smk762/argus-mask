@@ -1015,6 +1015,23 @@
       },
       "ModelFile": {
         "description": "A face's model, in its directory: its file name, sha256 and format.\n\n- ``gltf``: a glTF 2.0 binary (``.glb``), morph targets named for the ARKit shapes. The default, so a\n  manifest from before 1.2 reads as it did.\n- ``lam-splat``: a LAM Gaussian-splat head (``.zip``): one folder holding ``skin.glb`` (the FLAME mesh and\n  its ARKit shapes), ``offset.ply`` (the splats), ``animation.glb``, ``vertex_order.json`` and optionally\n  ``iris_occlusion.json``.\n\nA ``gltf`` model may carry ``splats`` (:class:`BoundSplats`): files beside it that a screen able to draw\nthem shows riding the mesh; one that is not shows the mesh.",
+        "else": {
+          "properties": {
+            "file": {
+              "pattern": "\\.glb$"
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "format": {
+              "const": "lam-splat"
+            }
+          },
+          "required": [
+            "format"
+          ]
+        },
         "properties": {
           "file": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.(glb|zip)$",
@@ -1051,6 +1068,16 @@
           "file",
           "sha256"
         ],
+        "then": {
+          "properties": {
+            "file": {
+              "pattern": "\\.zip$"
+            },
+            "splats": {
+              "type": "null"
+            }
+          }
+        },
         "title": "ModelFile",
         "type": "object"
       },
