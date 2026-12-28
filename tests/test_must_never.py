@@ -335,6 +335,37 @@ def _own_declarations(body: str) -> str:
     return "".join(out)
 
 
+def _selector_list(selector: str) -> list[str]:
+    """The selectors of a list: split on its own commas, not on one in a string, ``:is(...)`` or ``[...]``."""
+    parts: list[str] = []
+    start = i = depth = 0
+    while (i := _next_outside_strings(selector, i, ",()[]")) >= 0:
+        if selector[i] in "([":
+            depth += 1
+        elif selector[i] in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            parts.append(selector[start:i].strip())
+            start = i + 1
+        i += 1
+    return [*parts, selector[start:].strip()]
+
+
+def _nested_selector(outer: str, selector: str) -> str:
+    """*selector*, nested in a rule for *outer*, on its own: each selector of its list is relative to every parent.
+    ``&`` stands for the parent (``:is(...)`` of a list); one without it is each parent's descendant."""
+    parents = _selector_list(outer)
+    parent = outer if len(parents) == 1 else f":is({outer})"
+    found: list[str] = []
+    for part in _selector_list(selector):
+        out, i = "", 0
+        while (amp := _next_outside_strings(part, i, "&")) >= 0:  # an "&" in a string is text
+            out += part[i:amp] + parent
+            i = amp + 1
+        found.extend([out + part[i:]] if i else [f"{p} {part}" for p in parents])
+    return ", ".join(found)
+
+
 def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
     """Every rule in *css* as (selector, declarations), braces in strings read as text. A nested rule's selector
     carries its parent's, as CSS nesting means; a parent's declarations are its own, without its nested rules'."""
@@ -348,7 +379,7 @@ def _rules(css: str, outer: str = "") -> list[tuple[str, str]]:
         selector, body = head.strip(), css[brace + 1 : close]
         is_at_rule = selector.startswith("@")
         if not is_at_rule and outer:  # "&" stands for the parent; a selector without it is the parent's descendant
-            selector = selector.replace("&", outer) if "&" in selector else f"{outer} {selector}"
+            selector = _nested_selector(outer, selector)
         if _next_outside_strings(body, 0, "{") >= 0:
             found.extend(_rules(body, outer if is_at_rule else selector))
             body = _own_declarations(body)
@@ -366,6 +397,24 @@ def test_a_parent_rule_s_declarations_are_its_own_not_its_nested_rules() -> None
     assert "display" not in rules[".disclosure"] and "opacity" not in rules[".disclosure"]
     assert "color: red" in rules[".disclosure"] and 'content: "}"' in rules[".disclosure"]
     assert "display: none" in rules[".disclosure .x"]
+
+
+@pytest.mark.parametrize(
+    ("css", "nested"),
+    [
+        (".foo { .a, .b { top: 0 } }", ".foo .a, .foo .b"),
+        (".foo, .bar { .a, .b { top: 0 } }", ".foo .a, .bar .a, .foo .b, .bar .b"),
+        (".foo { &:hover, .b { top: 0 } }", ".foo:hover, .foo .b"),
+        (".foo, .bar { &:hover, &:focus { top: 0 } }", ":is(.foo, .bar):hover, :is(.foo, .bar):focus"),
+        # a comma or an "&" that is not the list's own is text
+        (".foo { :is(.a, .b) { top: 0 } }", ".foo :is(.a, .b)"),
+        ('.foo { [title="x, y & z"] { top: 0 } }', '.foo [title="x, y & z"]'),
+        ('.foo, [title="x, y"] { .a { top: 0 } }', '.foo .a, [title="x, y"] .a'),
+    ],
+)
+def test_a_nested_selector_list_is_relative_to_every_parent(css: str, nested: str) -> None:
+    """No selector of a nested list escapes its parent, and none is read as the parent on its own."""
+    assert [sel for sel, body in _rules(css) if "top" in body] == [nested]
 
 
 def test_a_stray_closing_brace_does_not_hide_a_later_at_rule() -> None:
