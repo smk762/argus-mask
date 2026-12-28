@@ -31,6 +31,7 @@ DELETE_BATCH = 200  # curator's own cap on one delete
 TOKEN_VAR = CURATOR_API_TOKEN.name  # ARGUS_CURATOR_API_TOKEN: curator's server checks it, mask sends it
 _PNG = b"\x89PNG\r\n\x1a\n"
 _JPEG = b"\xff\xd8\xff"
+_EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 
 
 def _image_content_type(image: bytes) -> str:
@@ -41,7 +42,7 @@ def _image_content_type(image: bytes) -> str:
         return "image/jpeg"
     if len(image) >= 12 and image[:4] == b"RIFF" and image[8:12] == b"WEBP":
         return "image/webp"
-    raise CuratorError("age needs a PNG, JPEG or WEBP image")
+    raise CuratorError("curator needs a PNG, JPEG or WEBP image")
 
 
 class CuratorError(Exception):
@@ -143,12 +144,14 @@ class CuratorClient:
                 raise CuratorError(f"{name!r} is not a name to upload an image under")
         if folder is not None and not re.fullmatch(r"[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*", folder):
             raise CuratorError(f"{folder!r} is not a folder to upload to")
+        # Under the extension of what each holds, asked before anything is sent: an image of no known kind goes nowhere.
+        files = {name: f"{name}.{_EXTENSIONS[_image_content_type(data)]}" for name, data in images.items()}
         # A folder of this run's own: curator never overwrites, so a name uploaded before would be scored as it was.
         folder = f"{folder or 'mask-guided'}/{uuid.uuid4().hex[:12]}"
         scan_id: str | None = None
         rows: list[dict] = []
         try:
-            self._upload(folder, images)
+            self._upload(folder, {files[name]: data for name, data in images.items()})
             scan_id = self._scan(folder)
             rows = self._select(scan_id)
         except CuratorError as exc:
@@ -164,7 +167,7 @@ class CuratorClient:
             # Every image uploaded, by the path curator gave it; one curator did not list goes by the name it was
             # uploaded under, or it would stay there with no scan left to delete it by.
             listed = {Path_stem(r["rel_path"]) for r in rows}
-            paths = [r["rel_path"] for r in rows] + [f"{name}.png" for name in images if name not in listed]
+            paths = [r["rel_path"] for r in rows] + [file for name, file in files.items() if name not in listed]
             self._remove(scan_id, paths, folder)
         by_stem = {Path_stem(r["rel_path"]): r for r in rows}
         out: list[FaceSourceRow] = []
@@ -183,15 +186,15 @@ class CuratorClient:
         return out
 
     def _upload(self, folder: str, images: dict[str, bytes]) -> None:
+        """Send *images* (file name → bytes) into *folder*."""
         boundary = f"----mask{uuid.uuid4().hex}"
         parts: list[bytes] = []
-        for name, data in images.items():
-            filename = f"{name}.png"
+        for filename, data in images.items():
             parts.append(
                 (
                     f"--{boundary}\r\n"
                     f'Content-Disposition: form-data; name="files"; filename="{filename}"\r\n'
-                    f"Content-Type: image/png\r\n\r\n"
+                    f"Content-Type: {_image_content_type(data)}\r\n\r\n"
                 ).encode()
                 + data
                 + b"\r\n"

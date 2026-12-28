@@ -33,7 +33,7 @@ class Recorder:
 
 
 def _everything(client: CuratorClient) -> None:
-    client.face_source({"c1": b"png"}, folder="mask-guided")
+    client.face_source({"c1": b"\x89PNG\r\n\x1a\n"}, folder="mask-guided")
     client.age(b"\x89PNG\r\n\x1a\n")
 
 
