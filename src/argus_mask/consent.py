@@ -496,6 +496,15 @@ def _voice_files(voices: Path) -> list[Path]:
     return sorted(voices.glob("*/voice.json")) if voices.is_dir() else []
 
 
+def _json_object(path: Path) -> dict:
+    """The JSON object at *path*: ``OSError`` or ``ValueError`` if there is none to read. Any other JSON (``null``, a
+    list) is no record either, so what it was made under cannot be told."""
+    found = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(found, dict):
+        raise ValueError(f"it holds a JSON {type(found).__name__}, not an object")
+    return found
+
+
 def _release_of(voice: object) -> str | None:
     """The release a ``voice.json`` names, or None (no release, or not a voice's record at all)."""
     source = voice.get("source") if isinstance(voice, dict) else None
@@ -618,7 +627,7 @@ def withdraw(
     voices = Path(voices_dir)
     for path in _voice_files(voices):
         try:
-            voice = json.loads(path.read_text(encoding="utf-8"))
+            voice = _json_object(path)
         except (OSError, ValueError) as exc:
             done.unreadable[str(path.parent)] = f"voice.json could not be read ({exc})"
             continue
@@ -634,11 +643,11 @@ def withdraw(
         if path.parent.name.startswith("."):
             continue
         try:
-            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest = _json_object(path)
         except (OSError, ValueError) as exc:
             done.unreadable[str(path.parent)] = f"manifest.json could not be read ({exc})"
             continue
-        provenance = manifest.get("provenance") if isinstance(manifest, dict) else None
+        provenance = manifest.get("provenance")
         if isinstance(provenance, dict) and provenance.get("release_sha256") == record.release_sha256:
             try:
                 _trash(path.parent, assets / ".trash", stamp)
