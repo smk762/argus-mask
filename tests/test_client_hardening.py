@@ -626,12 +626,20 @@ def test_speech_carries_the_api_token_to_a_configured_service(monkeypatch: pytes
 
 
 def test_the_api_token_goes_to_the_other_configured_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Not only to the default one: each service in ARGUS_MASK_TTS_SERVICES, and no other on the same machine."""
     monkeypatch.setenv(client.API_TOKEN_VAR, API_TOKEN)
-    with http_server(_speech) as (url, seen):
-        monkeypatch.setenv("ARGUS_MASK_TTS_URL", "off")
-        monkeypatch.setenv("ARGUS_MASK_TTS_SERVICES", f"{url}/synthesise/stream")
-        client.open_tts(f"{url}/synthesise/stream", {"text": "hello"}).close()
-    assert [headers.get("Authorization") for _, headers in seen] == [f"Bearer {API_TOKEN}"]
+    with (
+        http_server(_speech) as (default, at_default),
+        http_server(_speech) as (other, at_other),
+        http_server(_speech) as (unnamed, at_unnamed),
+    ):
+        monkeypatch.setenv("ARGUS_MASK_TTS_URL", f"{default}/synthesise/stream")
+        monkeypatch.setenv("ARGUS_MASK_TTS_SERVICES", f"{other}/synthesise/stream")
+        for url in (other, unnamed):
+            client.open_tts(f"{url}/synthesise/stream", {"text": "hello"}).close()
+    assert at_default == []
+    assert [headers.get("Authorization") for _, headers in at_other] == [f"Bearer {API_TOKEN}"]
+    assert [headers.get("Authorization") for _, headers in at_unnamed] == [None]
 
 
 def test_every_grok_voice_carries_the_clone_token_and_never_the_api_token(monkeypatch: pytest.MonkeyPatch) -> None:
