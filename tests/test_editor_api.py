@@ -7,6 +7,7 @@ import json
 import os
 import re
 import typing
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -263,7 +264,47 @@ def test_the_contract_binds_a_consented_face_to_its_release() -> None:
     assert provenance["then"]["properties"]["release_sha256"]["type"] == "string"
 
 
-def test_the_contract_does_not_require_derived_provenance_on_a_request() -> None:
+def _required_in(schema: object, schemas: dict, where: str, seen: set[str]) -> Iterator[tuple[str, str]]:
+    """(where, property) for every property required in *schema*, inline or by ``$ref``, however deep."""
+    if isinstance(schema, list):
+        for item in schema:
+            yield from _required_in(item, schemas, where, seen)
+    elif isinstance(schema, dict):
+        if isinstance(ref := schema.get("$ref"), str):
+            name = ref.rsplit("/", 1)[1]
+            if name not in seen:
+                seen.add(name)
+                yield from _required_in(schemas[name], schemas, name, seen)
+        if isinstance(names := schema.get("required"), list):
+            yield from ((where, name) for name in names)
+        for value in schema.values():
+            yield from _required_in(value, schemas, where, seen)
+
+
+def _derived_required_by_a_request(document: dict) -> list[tuple[str, str]]:
+    found = []
+    for path, operations in document["paths"].items():
+        for method, operation in operations.items():
+            body = operation.get("requestBody") if isinstance(operation, dict) else None
+            required = _required_in(body, document["components"]["schemas"], f"{method} {path}", set())
+            found += [(where, name) for where, name in required if name in {"cleared", "disclosure", "demo_ready"}]
+    return found
+
+
+def test_no_request_requires_derived_provenance() -> None:
+    document = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    assert _derived_required_by_a_request(document) == []
+    # And it would be seen: by reference, and written inline.
+    schemas, paths = document["components"]["schemas"], document["paths"]
+    schemas["Provenance"]["required"].append("cleared")
+    body = {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/FaceManifest"}}}}
+    paths["/build"]["post"]["requestBody"] = body
+    inline = {"type": "object", "properties": {"provenance": {"type": "object", "required": ["disclosure"]}}}
+    paths["/guided"]["post"]["requestBody"] = {"content": {"application/json": {"schema": inline}}}
+    assert _derived_required_by_a_request(document) == [("Provenance", "cleared"), ("post /guided", "disclosure")]
+
+
+def test_the_contract_marks_derived_provenance_as_output_only() -> None:
     provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
     assert provenance["properties"]["cleared"]["readOnly"] is True
     assert set(provenance["required"]).isdisjoint({"cleared", "disclosure", "demo_ready"})
