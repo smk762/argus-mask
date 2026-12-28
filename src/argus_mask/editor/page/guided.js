@@ -517,18 +517,25 @@ function scenePanel() {
   const poses = el('div', { className: 'poses' });
   form.append(previewHost, poses);
 
+  const blocked = !!face.blockers?.length && face.status === 'missing';
+  const shotShown = !result?.data?.shot || shotSel.value === result.data.shot;
+  let shotPicked = false;
+  shotSel.onchange = () => { shotPicked = true; };
+  let scenesLoaded = false;
   const save = el('button', { type: 'submit', className: 'primary', textContent: 'Keep background' });
-  save.disabled = !!face.blockers?.length && face.status === 'missing';
+  save.disabled = true;
   form.append(save);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
+    const scene = (scenesLoaded ? sceneSel.value : sceneSel.value || result?.data?.scene) || null;
+    const shot = (shotShown || shotPicked ? shotSel.value : shotSel.value || result?.data?.shot) || null;
     try {
       await json(`/guided/${enc(buildId)}/scene`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene: sceneSel.value || null, shot: shotSel.value || null }),
+        body: JSON.stringify({ scene, shot }),
       });
-      status(`Scene set to ${sceneSel.value || 'plain'}${shotSel.value ? ` / ${shotSel.value}` : ''}.`);
+      status(`Scene set to ${scene || 'plain'}${shot ? ` / ${shot}` : ''}.`);
       await reload();
     } catch (err) { status(err.message, true); }
   };
@@ -554,6 +561,8 @@ function scenePanel() {
         ));
       }
       sceneSel.value = keep;
+      scenesLoaded = true;
+      save.disabled = blocked;
     } catch (err) { if (!moved()) status(err.message, true); }
     if (moved()) return;
     const picked = record?.picked;
@@ -577,7 +586,7 @@ function scenePanel() {
         stage.setShot(shotSel.value || '');
       };
       sceneSel.onchange = apply;
-      shotSel.onchange = apply;
+      shotSel.onchange = () => { shotPicked = true; apply(); };
       apply();
     } catch (err) {
       if (!moved()) previewHost.textContent = `Preview failed: ${err.message}`;

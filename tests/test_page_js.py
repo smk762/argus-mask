@@ -888,6 +888,96 @@ console.log(JSON.stringify({{ scene: find('scene-name').value, shot: find('scene
     assert out == {"scene": "garden", "shot": "wide"}
 
 
+def test_keep_background_waits_for_scenes_and_never_clears_a_recorded_scene() -> None:
+    """Keep background stays disabled while /scenes loads (and if /scenes fails), and submitting before the scene list
+    populates keeps the recorded scene instead of posting null; once /scenes finishes, a recorded scene is preserved,
+    plain background can still be chosen, an absent scene posts null, and a blocked step stays disabled."""
+    out = _node(f"""
+{_guided("scenePanel", "stepShell")}
+const stepMeta = () => ({{ about: '' }}); const checksList = () => null; const scoresLine = () => null;
+const reload = async () => {{}};
+let sceneResult = {{ data: {{ scene: 'garden', shot: 'wide' }} }};
+const resultOf = (step) => (step === 'scene' ? sceneResult : null);
+const posted = [];
+let scenesReply = later();
+let failScenes = false;
+const json = async (url, opts) => {{
+  if (url === '/scenes') {{
+    if (failScenes) throw new Error('scenes down');
+    return scenesReply;
+  }}
+  posted.push(JSON.parse(opts.body));
+  return {{}};
+}};
+const controls = (section) => ({{
+  form: section.all((n) => n.tagName === 'FORM')[0],
+  save: section.all((n) => n.tagName === 'BUTTON' && n.type === 'submit')[0],
+  scene: section.all((n) => n.id === 'scene-name')[0],
+  shot: section.all((n) => n.id === 'scene-shot')[0],
+}});
+
+// 1. /scenes in flight: submit is disabled; changing only shot and submitting still keeps the recorded scene.
+record = {{ face: {{ scene: {{ status: 'advisory', blockers: ['bright-floor'] }} }}, candidates: {{}} }};
+let c = controls(scenePanel());
+const disabledWhileLoading = c.save.disabled;
+c.shot.value = 'close';
+await c.form.onsubmit({{ preventDefault() {{}} }});
+const postedWhileLoading = posted.at(-1);
+
+// /scenes finishes with garden present: submit enables, garden is selected, and choosing plain afterwards posts null.
+scenesReply.resolve([{{ name: 'ftl', title: 'F', built_in: true }}, {{ name: 'garden', title: 'G', built_in: true }}]);
+await tick(); await tick();
+const enabledAfterLoad = !c.save.disabled;
+await c.form.onsubmit({{ preventDefault() {{}} }});
+const postedAfterLoad = posted.at(-1);
+c.scene.value = '';
+await c.form.onsubmit({{ preventDefault() {{}} }});
+const postedPlain = posted.at(-1);
+
+// 2. /scenes fails: submit stays disabled, and submitting still preserves the recorded scene / shot.
+failScenes = true;
+c = controls(scenePanel());
+await tick(); await tick();
+const disabledOnFailure = c.save.disabled;
+await c.form.onsubmit({{ preventDefault() {{}} }});
+const postedOnFailure = posted.at(-1);
+
+// 3. Recorded scene confirmed absent in /scenes, and missing-with-blockers stays disabled even after /scenes loads.
+failScenes = false;
+scenesReply = Promise.resolve([{{ name: 'ftl', title: 'F', built_in: true }}]);
+c = controls(scenePanel());
+await tick(); await tick();
+const enabledWhenAbsent = !c.save.disabled;
+await c.form.onsubmit({{ preventDefault() {{}} }});
+const postedWhenAbsent = posted.at(-1);
+
+record = {{ face: {{ scene: {{ status: 'missing', blockers: ['pick is missing'] }} }}, candidates: {{}} }};
+c = controls(scenePanel());
+await tick(); await tick();
+const disabledWhenBlocked = c.save.disabled;
+
+console.log(JSON.stringify({{
+  disabledWhileLoading, postedWhileLoading,
+  enabledAfterLoad, postedAfterLoad, postedPlain,
+  disabledOnFailure, postedOnFailure,
+  enabledWhenAbsent, postedWhenAbsent,
+  disabledWhenBlocked,
+}}));
+""")
+    assert out == {
+        "disabledWhileLoading": True,
+        "postedWhileLoading": {"scene": "garden", "shot": "close"},
+        "enabledAfterLoad": True,
+        "postedAfterLoad": {"scene": "garden", "shot": "close"},
+        "postedPlain": {"scene": None, "shot": "close"},
+        "disabledOnFailure": True,
+        "postedOnFailure": {"scene": "garden", "shot": "wide"},
+        "enabledWhenAbsent": True,
+        "postedWhenAbsent": {"scene": None, "shot": "wide"},
+        "disabledWhenBlocked": True,
+    }
+
+
 @pytest.mark.parametrize("switched", [True, False], ids=["another-build", "same-build"])
 def test_another_build_opened_while_the_scenes_load_gets_no_preview_from_this_one(switched: bool) -> None:
     """Build A's scene panel waits on /scenes; build B is opened: A's panel neither reads B's pick nor loads a head.
