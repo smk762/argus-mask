@@ -269,6 +269,7 @@ class CuratorClient:
                 return reply.read()
         except error.HTTPError as exc:
             detail = exc.read().decode(errors="replace")[:300]
+            exc.close()
             raise CuratorError(f"curator {method} {path}: {exc.code} {detail}{self._why(exc.code)}") from exc
         except (OSError, HTTPException) as exc:  # HTTPException: a reply cut short or malformed (IncompleteRead, ...)
             raise CuratorError(f"curator is unreachable at {self.url}: {type(exc).__name__}: {exc}") from exc
