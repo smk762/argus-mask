@@ -1057,6 +1057,36 @@ def test_a_put_cut_short_by_a_crash_is_finished_by_the_next_read(tmp_path: Path,
     assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
 
 
+def test_a_record_that_cannot_be_read_for_now_leaves_a_cut_short_put_as_it_is(tmp_path: Path, monkeypatch) -> None:
+    """The crash came after the new record: taken for "not kept" because the disk would not read it, the put would be
+    undone, and the files that record names lost."""
+    import errno
+
+    store = GuidedStore(tmp_path)
+    store.create("guide")
+    file = "candidates/c1/portrait.png"
+    store.put("guide", result("source", outputs=[store.artifact("portrait", file, b"old")]), {file: b"old"})
+    second = result("source", outputs=[store.artifact("portrait", file, b"new")])
+    _crash_during_put(store, second, {file: b"new"}, after_record=True)
+    home = store.directory("guide")
+    left = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+    read = Path.read_bytes
+
+    def broken(path: Path) -> bytes:
+        if path.name == "build.json":
+            raise OSError(errno.EIO, "Input/output error")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", broken)
+    with pytest.raises(GuidedError, match=r"build\.json cannot be read \(Input/output error\): nothing was changed"):
+        store.load("guide")
+    monkeypatch.undo()
+    assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == left
+    store.load("guide")  # readable again: the put stands
+    assert store.path("guide", file).read_bytes() == b"new"
+    assert not list(home.rglob("*.was")) and not (home / ".put.journal").exists()
+
+
 def test_a_crash_between_holding_a_file_and_swapping_it_leaves_nothing_held(tmp_path: Path) -> None:
     """The put died with the old file held (a link to the file still in place) and the new one not yet swapped in:
     the next read keeps the old file and removes the held name, which a rename onto its own file would leave."""
