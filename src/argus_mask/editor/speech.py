@@ -204,7 +204,8 @@ class SpeechJobs:
             report = await asyncio.to_thread(self.analyze, job.build_id, job.candidate, head_path)
             reference = {"face": None, "measured": False, "why": "a stand-in analysis scored it"}
             return await asyncio.to_thread(self._collect, job, head_art, report, None, started, reference)
-        work = (self.store.root / ".work" / f"speech-{job.id}").resolve()
+        # job.id is our own uuid4.
+        work = (self.store.root / ".work" / f"speech-{job.id}").resolve()  # nosemgrep: inter-path-join
         serve = work / "serve"
         face_dir = serve / FACE
         out = work / "speech.json"

@@ -222,7 +222,8 @@ class RestFits:
         (portrait_art, portrait_path), (head_art, head_path) = await asyncio.to_thread(
             self._inputs, record, job.build_id, job.candidate
         )
-        work = (self.store.root / ".work" / f"rest-{job.id}").resolve()
+        # job.id is our own uuid4.
+        work = (self.store.root / ".work" / f"rest-{job.id}").resolve()  # nosemgrep: inter-path-join
         serve = work / "serve"
         face_dir = serve / FACE
         out = work / "rest.json"

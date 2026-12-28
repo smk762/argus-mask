@@ -219,7 +219,8 @@ class LikenessJobs:
             raise NotReady("likeness cannot run: " + "; ".join(blocked))
         build = record.get("build", job.candidate)
         pictures = await asyncio.to_thread(self._pictures, build, job.build_id, job.candidate)
-        work = (self.store.root / ".work" / f"likeness-{job.id}").resolve()
+        # job.id is our own uuid4.
+        work = (self.store.root / ".work" / f"likeness-{job.id}").resolve()  # nosemgrep: inter-path-join
         work.mkdir(parents=True)
         try:
             portrait = work / "portrait.png"

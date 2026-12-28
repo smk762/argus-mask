@@ -290,7 +290,7 @@ def unpack(zip_path: Path, data_dir: Path, pack_id: str) -> dict:
                     shutil.copyfileobj(src, dst, 1 << 20)
         index = PurePosixPath("packs", f"{pack_id}.json")
         for _, rel in sorted(todo, key=lambda t: t[1] == index):
-            target = root / rel
+            target = root / rel  # nosemgrep: inter-path-join plan() held each member under root with safe_join
             target.parent.mkdir(parents=True, exist_ok=True)
             try:  # a link fails if the target exists, so a file that appeared since the plan is never replaced
                 os.link(staging / rel, target)

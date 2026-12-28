@@ -186,7 +186,8 @@ class TurnsJobs:
         if self.analyze is not None:
             report = await asyncio.to_thread(self.analyze, job.build_id, job.candidate, head_path)
             return await asyncio.to_thread(self._collect, job, head_art, report, None, started)
-        work = (self.store.root / ".work" / f"turns-{job.id}").resolve()
+        # job.id is our own uuid4.
+        work = (self.store.root / ".work" / f"turns-{job.id}").resolve()  # nosemgrep: inter-path-join
         serve = work / "serve"
         face_dir = serve / FACE
         out = work / "turns.json"
