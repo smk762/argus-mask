@@ -337,8 +337,12 @@ def test_the_contract_binds_a_consented_voice_to_its_release() -> None:
 
 def _fits(rule: dict, value: dict) -> bool:
     """Whether *value* fits *rule*, for the few keywords ModelFile's rules use."""
-    if "if" in rule and not _fits(rule["then"] if _fits(rule["if"], value) else rule["else"], value):
+    if "allOf" in rule and not all(_fits(clause, value) for clause in rule["allOf"]):
         return False
+    if "if" in rule:
+        branch = rule["then"] if _fits(rule["if"], value) else rule.get("else")
+        if branch is not None and not _fits(branch, value):
+            return False
     if any(name not in value for name in rule.get("required", [])):
         return False
     for name, field in rule.get("properties", {}).items():
@@ -363,6 +367,26 @@ def test_the_contract_ties_a_model_s_format_to_its_file_as_the_model_does(file: 
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["ModelFile"]
     assert _fits(schema, sent) is taken
     assert not _fits(schema, {**sent, "file": "head.zip", "format": "lam-splat", "splats": {}})  # a mesh's only
+
+
+def test_every_model_format_binds_to_its_own_suffix(monkeypatch: pytest.MonkeyPatch) -> None:
+    from argus_mask import models
+
+    monkeypatch.setitem(models.MODEL_SUFFIXES, "obj", ".obj")
+    model_schema = json.loads(render_editor_api())["components"]["schemas"]["ModelFile"]
+    rules = (
+        {"allOf": model_schema["allOf"]}
+        if "allOf" in model_schema
+        else {k: model_schema[k] for k in ("if", "then", "else") if k in model_schema}
+    )
+
+    assert _fits(rules, {"file": "head.obj", "format": "obj"})
+    assert not _fits(rules, {"file": "head.glb", "format": "obj"})
+    assert _fits(rules, {"file": "head.glb", "format": "gltf"})
+    assert _fits(rules, {"file": "head.glb"})
+    assert not _fits(rules, {"file": "head.obj"})
+    assert _fits(rules, {"file": "head.zip", "format": "lam-splat"})
+    assert not _fits(rules, {"file": "head.zip", "format": "lam-splat", "splats": {}})
 
 
 @pytest.mark.parametrize(

@@ -85,9 +85,16 @@ def _bind_model_format(model: dict) -> None:
     from argus_mask.models import MODEL_SUFFIXES
 
     ends = {name: {"pattern": re.escape(suffix) + "$"} for name, suffix in MODEL_SUFFIXES.items()}
-    model["if"] = {"properties": {"format": {"const": "lam-splat"}}, "required": ["format"]}
-    model["then"] = {"properties": {"file": ends["lam-splat"], "splats": {"type": "null"}}}
-    model["else"] = {"properties": {"file": ends["gltf"]}}
+    clauses = []
+    for name, end in ends.items():
+        condition: dict[str, object] = {"properties": {"format": {"const": name}}}
+        if name != "gltf":
+            condition["required"] = ["format"]
+        then_props: dict[str, object] = {"file": end}
+        if name == "lam-splat":
+            then_props["splats"] = {"type": "null"}
+        clauses.append({"if": condition, "then": {"properties": then_props}})
+    model["allOf"] = clauses
 
 
 def _derived_provenance_is_output_only(provenance: dict) -> None:
