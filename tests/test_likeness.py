@@ -300,6 +300,31 @@ exec sleep 60
 """
 
 
+@pytest.mark.parametrize("kind", ["link", "fifo", "folder", "huge"])
+async def test_only_a_plain_file_of_scores_is_read_from_the_container(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The container can put a link at likeness.json: followed, a file of the host's would go into the record."""
+    monkeypatch.setattr(likeness, "SCORES_MAX_BYTES", 1 << 12, raising=False)
+    secret = tmp_path / "host-secret.json"
+    secret.write_text(json.dumps({"scores": SCORES, "secret": "host only"}))
+    padded = json.dumps({"scores": SCORES, "pad": "x" * (1 << 12)})
+    (rig.fake / "huge.json").write_text(padded)
+    makes = {
+        "link": f'ln -s "{secret}" "$work/likeness.json"',
+        "fifo": 'mkfifo "$work/likeness.json"',
+        "folder": 'mkdir "$work/likeness.json"',
+        "huge": 'cp "$FAKE/huge.json" "$work/likeness.json"',
+    }
+    docker = Path(rig.settings.docker)
+    docker.write_text(DOCKER.replace('cp "$FAKE/scores.json" "$work/likeness.json"', makes[kind]))
+    rig.built()
+    job, found = await score(rig)
+    assert (job.state, job.status) == ("failed", "failed")
+    assert found.scores == {} and found.outputs == []
+    assert not list((rig.store.root / "guide").rglob("likeness.json"))
+
+
 async def test_a_script_that_will_not_stop_talking_is_stopped(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(likeness, "SAID_MAX_BYTES", 1 << 20, raising=False)
     docker = Path(rig.settings.docker)

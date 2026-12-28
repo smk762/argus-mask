@@ -20,7 +20,9 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 import shutil
+import stat
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -41,6 +43,7 @@ RENDER = "render"  # the head at the portrait's own camera
 JOBS_KEEP = 20
 KILL_S = 30.0
 SAID_MAX_BYTES = 4 << 20  # what the script may print: a run prints a few KB
+SCORES_MAX_BYTES = 4 << 20  # likeness.json: a run writes a few KB
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -73,6 +76,19 @@ async def _discard(proc: asyncio.subprocess.Process) -> None:
     assert proc.stdout is not None  # noqa: S101 - a pipe
     while await proc.stdout.read(1 << 16):
         pass
+
+
+def _written(path: Path) -> bytes:
+    """The scores the container wrote. It can put anything at *path*: a link is not followed (it would be read as this
+    user, outside the container), and what is no regular file, or is over the cap, is an ``OSError``."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a FIFO with no writer must not hang the open
+    with os.fdopen(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"{path.name} is not a regular file")
+        data = file.read(SCORES_MAX_BYTES + 1)
+    if len(data) > SCORES_MAX_BYTES:
+        raise OSError(f"{path.name} is over {SCORES_MAX_BYTES >> 20} MiB")
+    return data
 
 
 @dataclass
@@ -344,7 +360,7 @@ class LikenessJobs:
             "code": proc.returncode,
             "said": text,
             "seconds": round(time.monotonic() - began, 1),
-            "out": out if out.is_file() else None,
+            "out": out if os.path.lexists(out) else None,  # what it is, _collect finds as it opens it
         }
 
     async def _halt(self, container: str, proc: asyncio.subprocess.Process) -> None:
@@ -405,7 +421,8 @@ class LikenessJobs:
                 finished=self.store.clock(),
             )
         try:
-            raw = json.loads(out.read_text(encoding="utf-8"))
+            written_scores = _written(out)
+            raw = json.loads(written_scores)
         except (OSError, ValueError) as exc:
             checks.append(Check(name="likeness", verdict="failed", reason=f"likeness wrote no JSON: {exc}"))
             return StepResult(
@@ -487,7 +504,7 @@ class LikenessJobs:
             if shape := raw.get("shape"):
                 data["shape"] = shape
             kept = f"candidates/{job.candidate}/likeness.json"
-            job.files[kept] = out.read_bytes()
+            job.files[kept] = written_scores
             outputs.append(self.store.artifact("likeness", kept, job.files[kept]))
             checks.append(Check(name="likeness", verdict="passed"))
         return StepResult(
