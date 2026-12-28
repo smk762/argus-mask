@@ -107,21 +107,38 @@ def test_every_model_file_has_a_pinned_digest() -> None:
             assert re.fullmatch(r"[0-9a-f]{64}", sha256)
 
 
+# A body whose SHA-256 starts with "00": it can be written with a prefix in place of the zeros, the same number in 64
+# characters. A pin of any other digest would be refused as a plain mismatch, whatever its form.
+ZEROS = next(b for b in (b"%d" % n for n in range(10_000)) if hashlib.sha256(b).hexdigest().startswith("00"))
+ZEROS_SHA256 = hashlib.sha256(ZEROS).hexdigest()
+
+
 @pytest.mark.parametrize(
     "sha256",
-    ["0x" + "a" * 62, "+" + "a" * 63, "aa_" + "a" * 61, "A" * 64, "g" * 64, "a" * 63, " a" + "a" * 63],
+    [
+        "0x" + ZEROS_SHA256[2:],
+        "+" + ZEROS_SHA256[1:],
+        "0_" + ZEROS_SHA256[2:],
+        " " + ZEROS_SHA256[1:],
+        ZEROS_SHA256 + "\n",
+        ZEROS_SHA256[2:],
+        ZEROS_SHA256.upper(),
+    ],
+    ids=["0x", "sign", "underscore", "space", "newline", "short", "upper case"],
 )
 def test_a_digest_that_is_not_lowercase_hex_is_refused_as_a_pin(
     sha256: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """int(x, 16) accepts a 0x prefix, a sign, underscores and surrounding space: none of those is a SHA-256 hex,
     so a pin written that way cannot match the file and the download is refused."""
-    body = b"abc"
-    monkeypatch.setattr(server._MODEL_OPENER, "open", lambda *a, **k: io.BytesIO(body))
+    assert int(sha256, 16) == int(ZEROS_SHA256, 16) and sha256 != ZEROS_SHA256  # only the form is wrong
+    monkeypatch.setattr(server._MODEL_OPENER, "open", lambda *a, **k: io.BytesIO(ZEROS))
     dest = tmp_path / "model.onnx"
-    with pytest.raises(OSError, match="expected 3 bytes with sha256"):
-        server._download(MODEL, dest, lambda *_: None, (len(body), sha256))
+    with pytest.raises(OSError, match=f"expected {len(ZEROS)} bytes with sha256"):
+        server._download(MODEL, dest, lambda *_: None, (len(ZEROS), sha256))
     assert not dest.exists()
+    server._download(MODEL, dest, lambda *_: None, (len(ZEROS), ZEROS_SHA256))  # and the right form is taken
+    assert dest.read_bytes() == ZEROS
 
 
 def test_a_model_json_write_cut_short_leaves_the_one_the_worker_loads(tmp_path: Path, monkeypatch) -> None:

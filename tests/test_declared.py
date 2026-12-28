@@ -134,8 +134,22 @@ def test_compose_passes_every_server_setting_on() -> None:
     first_compose = next(i for i, s in enumerate(declared.SETTINGS) if s.section == declared.COMPOSE)
     server = {s.name for s in declared.SETTINGS[:first_compose]}
     assert server - set(services["mask"]["environment"]) == {"ARGUS_MASK_ASSETS_DIR", "ARGUS_MASK_VOICES_DIR"}
-    used = set(re.findall(r"\$\{([A-Z0-9_]+):-", (ROOT / "compose.yaml").read_text(encoding="utf-8")))
+    used = _named_in(services)
     assert {s.name for s in declared.SETTINGS if s.section == declared.COMPOSE} <= used
+
+
+def _named_in(node: object) -> set[str]:
+    """Every ``${NAME:-`` in the values under *node*: what compose fills in, not what a comment in the file says."""
+    if isinstance(node, dict):
+        return set().union(*map(_named_in, node.values()))
+    if isinstance(node, list):
+        return set().union(*map(_named_in, node))
+    return set(re.findall(r"\$\{([A-Z0-9_]+):-", str(node)))
+
+
+def test_a_setting_only_a_comment_names_is_not_one_compose_uses() -> None:
+    compose = "services:\n  mask:\n    # ${COMMENTED:-x}\n    ports: ['${PUBLISH:-1}:1']\n    environment: {A: '${B:-${C:-}}'}\n"
+    assert _named_in(yaml.safe_load(compose)) == {"PUBLISH", "B", "C"}
 
 
 def test_a_number_that_is_not_one_is_refused_by_name(monkeypatch) -> None:

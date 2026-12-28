@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import http.client
+import inspect
 import json
 import re
 import shutil
@@ -369,10 +370,11 @@ REAL_HEAD = Path(__file__).resolve().parent.parent / "assets" / "stock-01"
 
 def test_the_real_head_record_comment_matches_the_two_level_pixel_bound() -> None:
     """The comment used to say GPU noise was one level while the assertion allowed two."""
-    src = Path(__file__).read_text(encoding="utf-8")
-    assert "up to two" in src and "levels apart between runs" in src
+    src = inspect.getsource(test_a_real_head_records_the_same_twice)  # not the file: these lines would match themselves
+    comment = " ".join(src.split("assets =", 1)[0].replace("#", " ").split())  # however its lines are wrapped
+    assert "up to two levels apart between runs" in comment
     assert "diff.max() <= 2" in src
-    assert "one level" not in src.split("def test_a_real_head_records_the_same_twice", 1)[1].split("assets =", 1)[0]
+    assert "one level" not in comment
 
 
 @pytest.mark.skipif(not _can_render(), reason="needs playwright with a browser, and ffmpeg")

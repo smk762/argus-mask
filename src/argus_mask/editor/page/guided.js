@@ -37,6 +37,7 @@ let buildId = null;
 let activeCandidate = null;
 const pending = new Set();  // candidates named here that the record does not have yet
 let previews = [];          // pick previews to start once their cards are in the document
+let workspaceRender = 0;    // bumped on each workspace/scene render so stale async panels stand down
 const stages = new Map();   // `${build}/${candidate}` (or `scene:` + that) -> its preview Stage
 
 function stepMeta(name) {
@@ -516,27 +517,36 @@ function scenePanel() {
   const poses = el('div', { className: 'poses' });
   form.append(previewHost, poses);
 
+  const blocked = !!face.blockers?.length && face.status === 'missing';
+  const shotShown = !result?.data?.shot || shotSel.value === result.data.shot;
+  let shotPicked = false;
+  shotSel.onchange = () => { shotPicked = true; };
+  let scenesLoaded = false;
   const save = el('button', { type: 'submit', className: 'primary', textContent: 'Keep background' });
-  save.disabled = !!face.blockers?.length && face.status === 'missing';
+  save.disabled = true;
   form.append(save);
   form.onsubmit = async (ev) => {
     ev.preventDefault();
+    const scene = (scenesLoaded ? sceneSel.value : sceneSel.value || result?.data?.scene) || null;
+    const shot = (shotShown || shotPicked ? shotSel.value : shotSel.value || result?.data?.shot) || null;
     try {
       await json(`/guided/${enc(buildId)}/scene`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scene: sceneSel.value || null, shot: shotSel.value || null }),
+        body: JSON.stringify({ scene, shot }),
       });
-      status(`Scene set to ${sceneSel.value || 'plain'}${shotSel.value ? ` / ${shotSel.value}` : ''}.`);
+      status(`Scene set to ${scene || 'plain'}${shot ? ` / ${shot}` : ''}.`);
       await reload();
     } catch (err) { status(err.message, true); }
   };
   body.push(form);
 
-  // Load scene list and preview the picked head over the chosen backdrop. Another build opened meanwhile owns the
-  // page (its record, its status, its scene stage): this one stops at the first await that finds it gone.
+  // Load scene list and preview the picked head over the chosen backdrop. A newer render (candidate switch, refresh,
+  // reload) or another build opened meanwhile owns the page (its record, its status, its scene stage): this one stops
+  // at the first check that finds it gone.
   const forBuild = buildId;
-  const moved = () => buildId !== forBuild;
+  const render = ++workspaceRender;
+  const moved = () => buildId !== forBuild || workspaceRender !== render || previewHost.isConnected === false;
   void (async () => {
     try {
       const scenes = await json('/scenes');
@@ -551,6 +561,8 @@ function scenePanel() {
         ));
       }
       sceneSel.value = keep;
+      scenesLoaded = true;
+      save.disabled = blocked;
     } catch (err) { if (!moved()) status(err.message, true); }
     if (moved()) return;
     const picked = record?.picked;
@@ -569,11 +581,12 @@ function scenePanel() {
       stage.pose = 'speak';
       stage.poseButtons(poses);
       const apply = () => {
+        if (moved()) return;
         stage.setScene(sceneSel.value || '').catch((err) => { if (!moved()) status(err.message, true); });
         stage.setShot(shotSel.value || '');
       };
       sceneSel.onchange = apply;
-      shotSel.onchange = apply;
+      shotSel.onchange = () => { shotPicked = true; apply(); };
       apply();
     } catch (err) {
       if (!moved()) previewHost.textContent = `Preview failed: ${err.message}`;
@@ -678,6 +691,7 @@ function keepRecorded() {
 // head already shown, or on its way, with the same sha256 and limits is not fetched again; and only the latest
 // call goes on to pose it, since an earlier one's panel is gone.
 async function showHead(key, candidate, host) {
+  if (host?.isConnected === false) return null;
   let stage = stages.get(key);
   if (!stage) {
     stage = new Stage();
@@ -696,7 +710,7 @@ async function showHead(key, candidate, host) {
     stage.ready.catch(() => { if (stage.want === want) stage.want = null; });   // a failed load is tried again
   }
   const loaded = await stage.ready;
-  return loaded !== false && stage.call === call ? stage : null;
+  return loaded !== false && stage.call === call && host?.isConnected !== false ? stage : null;
 }
 
 async function previewCandidate(candidate, host, posesBar, ready) {
@@ -720,6 +734,7 @@ async function previewCandidate(candidate, host, posesBar, ready) {
 }
 
 function renderWorkspace() {
+  workspaceRender += 1;
   if (!record) {
     $('workspace').hidden = true;
     return;

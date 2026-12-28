@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from starlette.testclient import TestClient
 from typer.testing import CliRunner
 
+from argus_mask import client
 from argus_mask.cli import app as cli
 from argus_mask.config import Settings
 from argus_mask.consent import (
@@ -37,10 +38,10 @@ from argus_mask.consent import (
     withdraw,
 )
 from argus_mask.faces import FaceError, FaceStore
-from argus_mask.models import FACE_DISCLOSURE, VOICE_DISCLOSURE, Generator, Provenance, StreamHeader
+from argus_mask.models import FACE_DISCLOSURE, VOICE_DISCLOSURE, AudioFormat, Generator, Provenance, StreamHeader
 from argus_mask.server.app import create_app
 from argus_mask.take import line
-from tests.helpers import RELEASE, consent_record, make_face, write_consent
+from tests.helpers import RELEASE, consent_record, make_face, tone, write_consent
 
 AT = datetime(2026, 6, 1, 12, tzinfo=UTC)
 CONSENTED = Provenance(
@@ -402,6 +403,25 @@ def test_speak_refuses_a_revoked_voice_before_any_tts(tmp_path) -> None:
     with TestClient(create_app(settings)) as c:
         reply = c.post("/speak", json={"face": "test-head", "text": "Hello.", "voice": "clone:a-person-warm"})
     assert reply.status_code == 403 and "revoked" in reply.json()["detail"]
+
+
+def test_speak_refuses_a_voice_revoked_while_the_speech_was_made(tmp_path, monkeypatch) -> None:
+    make_face(tmp_path, "test-head")
+    make_voice(tmp_path / "voices")
+    write_consent(tmp_path)
+    settings = Settings(assets_dir=tmp_path, tts_url="http://127.0.0.1:9/synthesise", voices_dir=tmp_path / "voices")
+    app = create_app(settings)
+
+    async def synthesise(*args: object, **kwargs: object):
+        gone = Revocation(requested_on="2026-02-01", effective_on="2026-02-01", by="B")
+        ConsentStore(tmp_path).revoke(RELEASE, gone)
+        return tone(0.2).astype("<f4").tobytes(), AudioFormat(sample_rate=24000, channels=1, format="f32le"), 0.0
+
+    monkeypatch.setattr(client, "synthesise", synthesise)
+    with TestClient(app) as c:
+        reply = c.post("/speak", json={"face": "test-head", "text": "Hello.", "voice": "clone:a-person-warm"})
+    assert reply.status_code == 403 and "revoked" in reply.json()["detail"]
+    assert app.state.stages["test-head"].header is None  # nothing was announced to a screen
 
 
 def test_say_refuses_a_voice_out_of_scope(tmp_path, monkeypatch) -> None:

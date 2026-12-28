@@ -116,8 +116,11 @@ class Settings:
             from argus_cortex.server import env_flag  # noqa: PLC0415 - needs the [server] extra's starlette
 
             read_only = env_flag(declared.READ_ONLY)
-        except ImportError:
-            read_only = _env(declared.READ_ONLY).lower() in ("1", "true", "yes", "on")
+        except ImportError:  # the same rule by hand: a flag that is neither on nor off is refused, never read as off
+            raw = _env(declared.READ_ONLY).lower()
+            if raw not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
+                raise ConfigError(f"ARGUS_MASK_READ_ONLY must be 1 or 0: it is set to {raw!r}") from None
+            read_only = raw in ("1", "true", "yes", "on")
         except ValueError as exc:  # set, but not a flag value: cortex refuses it rather than leaving writes open
             raise ConfigError(f"ARGUS_MASK_READ_ONLY must be 1 or 0: {exc}") from exc
         raw_fps = _env(declared.FPS)

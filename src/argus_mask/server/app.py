@@ -639,9 +639,6 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 log.info(
                     "source_finished", face=face_id, session=header.session_id, frames=frames, duration_ms=duration_ms
                 )
-            # Free the face before telling the source it is over: a source that reconnects the moment
-            # it reads "done" must not be told the face is taken.
-            free(stage, claim)
             return Played(header.session_id, frames, duration_ms, failure)
         finally:
             try:
@@ -653,7 +650,10 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 releasing = asyncio.create_task(leases.aclose())
                 releases.add(releasing)
                 releasing.add_done_callback(releases.discard)
-            free(stage, claim)  # only if still ours: a source may have claimed the face while the performer closed
+                # Only now, with the driver's session closed: Audio2Face runs one stream at a time, so a source let in
+                # while this one closed would be refused as busy. Still before the caller says "done", so a source
+                # that reconnects the moment it reads that is not told the face is taken.
+                free(stage, claim)
 
     @app.websocket("/session/{face_id}/source")
     async def source(ws: WebSocket, face_id: str) -> None:
@@ -746,10 +746,11 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
             raise HTTPException(409, f"no screen watching {face_id!r} can be heard (see /health screens)")
         return stage
 
-    async def play_http(face_id: str, stage: Stage, hello: SourceHello, pcm: bytes) -> dict:
+    async def play_http(face_id: str, hello: SourceHello, pcm: bytes, *, require_screen: bool) -> dict:
         """Claim the face and play *pcm* into it at the pace of speech; the closing numbers, or the HTTP error."""
-        if taken(face_id, stage):  # someone started while this request was being read or synthesised
-            raise HTTPException(409, f"face {face_id!r} already has a source")
+        # Asked again: while the request was read or synthesised a source may have started, the last screen may have
+        # left, or the face may no longer be served (a consent withdrawn).
+        stage = http_claim(face_id, require_screen=require_screen)
         claim = take(face_id, stage)
         try:
             if (reason := await probe.reason()) is not None:
@@ -777,11 +778,11 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
         (``pcm_f32le`` or ``pcm_s16le``) and ``X-Channels``, the headers a TTS service's stream carries.
         It is played at the pace of speech: the request lasts as long as the audio.
         """
-        stage = http_claim(face, require_screen=require_screen)
+        http_claim(face, require_screen=require_screen)  # refused before the body is read
         data = await read_body(request)
         hello, pcm = audio_of(request, data, seed)
         log.info("push", face=face, bytes=len(pcm), sample_rate=hello.sample_rate)
-        return await play_http(face, stage, hello, pcm)
+        return await play_http(face, hello, pcm, require_screen=require_screen)
 
     @app.post("/speak")
     async def speak(req: Speak) -> dict:
@@ -794,9 +795,13 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
         if not tts_url.startswith(("http://", "https://", "wyoming://")):
             raise HTTPException(422, "no TTS service is set on this server (ARGUS_MASK_TTS_URL)")
         voice = req.voice or cfg.tts_voice
-        if why := voice_refusal(cfg.voices_dir, store.consents, voice, use="avatar", at=store.clock()):
-            raise HTTPException(403, why)
-        stage = http_claim(req.face, require_screen=req.require_screen)
+
+        def check_voice() -> None:
+            if why := voice_refusal(cfg.voices_dir, store.consents, voice, use="avatar", at=store.clock()):
+                raise HTTPException(403, why)
+
+        check_voice()
+        http_claim(req.face, require_screen=req.require_screen)
         body: dict = {"text": req.text}
         if req.temperature is not None:
             body["temperature"] = req.temperature
@@ -808,9 +813,10 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
             pcm, fmt, _ = await client.synthesise(tts_url, body, pause_ms=req.pause, tidy=req.tidy)
         except client.ClientError as exc:
             raise HTTPException(502, str(exc)) from exc
+        check_voice()  # its consent may have been withdrawn while the speech was made
         hello = SourceHello(**fmt.model_dump(), seed=req.seed, disclose=voice_disclosed(cfg.voices_dir, voice))
         pcm = client._silence(fmt, client.SAY_LEAD_MS) + pcm + client._silence(fmt, client.SAY_TAIL_MS)
-        return await play_http(req.face, stage, hello, pcm)
+        return await play_http(req.face, hello, pcm, require_screen=req.require_screen)
 
     @app.websocket("/session/{face_id}/view")
     async def view(ws: WebSocket, face_id: str) -> None:

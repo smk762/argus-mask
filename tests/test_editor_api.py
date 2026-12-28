@@ -7,6 +7,7 @@ import json
 import os
 import re
 import typing
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.api import EDITOR_API_VERSION, SUPPORTED_EDITOR_API_MAJORS, render_editor_api
 from argus_mask.editor.app import create_editor_app
+from argus_mask.models import ModelFile, Provenance
 
 REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "schema" / "editor-api.openapi.json"
@@ -263,7 +265,57 @@ def test_the_contract_binds_a_consented_face_to_its_release() -> None:
     assert provenance["then"]["properties"]["release_sha256"]["type"] == "string"
 
 
-def test_the_contract_does_not_require_derived_provenance_on_a_request() -> None:
+def _required_in(schema: object, schemas: dict, where: str, seen: set[str]) -> Iterator[tuple[str, str]]:
+    """(where, property) for every property required in *schema*, inline or by ``$ref``, however deep."""
+    if isinstance(schema, list):
+        for item in schema:
+            yield from _required_in(item, schemas, where, seen)
+    elif isinstance(schema, dict):
+        if isinstance(ref := schema.get("$ref"), str):
+            name = ref.rsplit("/", 1)[1]
+            if name not in seen:
+                seen.add(name)
+                yield from _required_in(schemas[name], schemas, name, seen)
+        if isinstance(names := schema.get("required"), list):
+            yield from ((where, name) for name in names)
+        for value in schema.values():
+            yield from _required_in(value, schemas, where, seen)
+
+
+def _derived_required_by_a_request(document: dict) -> list[tuple[str, str]]:
+    found = []
+    for path, operations in document["paths"].items():
+        for method, operation in operations.items():
+            body = operation.get("requestBody") if isinstance(operation, dict) else None
+            required = _required_in(body, document["components"]["schemas"], f"{method} {path}", set())
+            found += [(where, name) for where, name in required if name in {"cleared", "disclosure", "demo_ready"}]
+    return found
+
+
+def test_no_request_requires_derived_provenance() -> None:
+    document = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    assert _derived_required_by_a_request(document) == []
+    # And it would be seen: by reference, and written inline.
+    schemas, paths = document["components"]["schemas"], document["paths"]
+    schemas["Provenance"]["required"].append("cleared")
+    body = {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/FaceManifest"}}}}
+    paths["/build"]["post"]["requestBody"] = body
+    inline = {"type": "object", "properties": {"provenance": {"type": "object", "required": ["disclosure"]}}}
+    paths["/guided"]["post"]["requestBody"] = {"content": {"application/json": {"schema": inline}}}
+    assert _derived_required_by_a_request(document) == [("Provenance", "cleared"), ("post /guided", "disclosure")]
+
+
+@pytest.mark.parametrize("spelling", ["license", "licence"])
+def test_the_contract_takes_the_spellings_the_model_takes(spelling: str) -> None:
+    """The document refuses a property it does not list, so what the model reads must be listed."""
+    sent = {"kind": "stock", "source": "a kit", spelling: "CC0"}
+    assert Provenance(**sent).license == "CC0"
+    provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
+    assert provenance["additionalProperties"] is False
+    assert set(sent) <= set(provenance["properties"])
+
+
+def test_the_contract_marks_derived_provenance_as_output_only() -> None:
     provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
     assert provenance["properties"]["cleared"]["readOnly"] is True
     assert set(provenance["required"]).isdisjoint({"cleared", "disclosure", "demo_ready"})
@@ -281,6 +333,45 @@ def test_the_contract_binds_a_consented_voice_to_its_release() -> None:
     wanted = ["generated", "own", "consented"]
     confirmed = next(c for c in clauses if c.get("if", {}).get("properties", {}).get("kind", {}).get("enum") == wanted)
     assert confirmed["then"]["properties"]["confirmed"] == {"const": True}
+
+
+def _fits(rule: dict, value: dict) -> bool:
+    """Whether *value* fits *rule*, for the few keywords ModelFile's rules use."""
+    if "if" in rule and not _fits(rule["then"] if _fits(rule["if"], value) else rule["else"], value):
+        return False
+    if any(name not in value for name in rule.get("required", [])):
+        return False
+    for name, field in rule.get("properties", {}).items():
+        if name in value and (
+            ("const" in field and value[name] != field["const"])
+            or ("pattern" in field and not re.search(field["pattern"], value[name]))
+            or (field.get("type") == "null" and value[name] is not None)
+        ):
+            return False
+    return True
+
+
+@pytest.mark.parametrize("file", ["head.glb", "head.zip", "a.zip.glb", "headzip"])
+@pytest.mark.parametrize("model_format", [None, "gltf", "lam-splat"])
+def test_the_contract_ties_a_model_s_format_to_its_file_as_the_model_does(file: str, model_format: str | None) -> None:
+    sent = {"file": file, "sha256": "0" * 64} | ({"format": model_format} if model_format else {})
+    try:
+        ModelFile(**sent)
+        taken = True
+    except ValueError:
+        taken = False
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["ModelFile"]
+    assert _fits(schema, sent) is taken
+    assert not _fits(schema, {**sent, "file": "head.zip", "format": "lam-splat", "splats": {}})  # a mesh's only
+
+
+@pytest.mark.parametrize(
+    ("route", "name"), [("/guided/{build_id}/file/{file_path}", "file_path"), ("/face/{face_id}/model/{file}", "file")]
+)
+def test_the_contract_says_which_files_a_file_route_gives(route: str, name: str) -> None:
+    parameters = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"][route]["get"]["parameters"]
+    described = next(p for p in parameters if p["name"] == name)["description"]
+    assert "names" in described and "404" in described
 
 
 def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:

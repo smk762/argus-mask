@@ -423,6 +423,20 @@ def test_settings_reject_an_unknown_driver_and_read_the_environment(monkeypatch)
         Settings.from_env()
 
 
+@pytest.mark.parametrize(
+    ("value", "read_only"), [("1", True), ("On", True), ("0", False), ("off", False), ("", False), ("treu", None)]
+)
+def test_read_only_is_read_the_same_without_the_server_extra(monkeypatch, value: str, read_only: bool | None) -> None:
+    """A core install has no starlette, so cortex's flag parser cannot be imported: a typo is still refused."""
+    monkeypatch.setitem(sys.modules, "argus_cortex.server", None)  # what an import finds with the extra missing
+    monkeypatch.setenv("ARGUS_MASK_READ_ONLY", value)
+    if read_only is None:
+        with pytest.raises(ConfigError, match="ARGUS_MASK_READ_ONLY must be 1 or 0: .*'treu'"):
+            Settings.from_env()
+    else:
+        assert Settings.from_env().read_only is read_only
+
+
 async def test_cancelling_say_while_the_tts_thinks_returns_at_once(server) -> None:
     """Ctrl-C must not leave the process waiting on the TTS socket until the service gives up."""
     import time
