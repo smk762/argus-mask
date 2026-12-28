@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from unittest.mock import MagicMock
 from urllib import error
 
@@ -27,10 +28,8 @@ def test_httperror_close_called_on_error() -> None:
 
     client = CuratorClient(url="http://localhost:8000", opener=opener_side_effect)
 
-    try:
+    with contextlib.suppress(CuratorError):
         client._call("GET", "/test", b"")
-    except CuratorError:
-        pass
 
     # Verify that close() was called on the HTTPError's response
     mock_resp.close.assert_called_once()
