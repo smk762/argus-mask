@@ -91,6 +91,7 @@ from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Path as InPath
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -723,7 +724,11 @@ def create_editor_app(
         return model_response(found[0], path.parent / found[0].file)
 
     @app.get("/face/{face_id}/model/{file}", **sends(*MEDIA_TYPES.values()))
-    def face_model_named(face_id: str, file: str, where: str | None = Query(None, alias="from")) -> FileResponse:
+    def face_model_named(
+        face_id: str,
+        file: Annotated[str, InPath(description="a model file the face's manifest names; any other name is a 404")],
+        where: str | None = Query(None, alias="from"),
+    ) -> FileResponse:
         # A model under its own name (the splat renderer wants a URL ending .zip): only a file the manifest names.
         manifest, path = find_face(face_id, where)
         models = {m.file: m for m in (manifest.model, *(f.model for f in manifest.framings.values()))}
@@ -1077,7 +1082,12 @@ def create_editor_app(
         return known
 
     @app.get("/guided/{build_id}/file/{file_path:path}", **sends("image/png", "application/octet-stream"))
-    def guided_file(build_id: str, file_path: str) -> FileResponse:
+    def guided_file(
+        build_id: str,
+        file_path: Annotated[
+            str, InPath(description="a file the build's record names, by its path there; any other path is a 404")
+        ],
+    ) -> FileResponse:
         """A file a step kept under this build (portrait, render, rest shot, …)."""
         try:
             if file_path not in _guided_known_files(build_id):

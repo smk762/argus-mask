@@ -11,11 +11,12 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-EDITOR_API_VERSION = "1.2"
+EDITOR_API_VERSION = "1.3"
 SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
@@ -33,6 +34,7 @@ def render_editor_api() -> str:
         document = create_editor_app(settings, editor).openapi()
     schemas = document["components"]["schemas"]
     _bind_consent(schemas["Provenance"])
+    _bind_model_format(schemas["ModelFile"])
     _derived_provenance_is_output_only(schemas["Provenance"])
     _list_the_licence_spelling(schemas["Provenance"])
     _document_voices_origin(document)
@@ -75,6 +77,17 @@ def _bind_consent(provenance: dict) -> None:
         "properties": {"release_sha256": {"type": "string", "pattern": SHA256_PATTERN}, "subject": {"minLength": 1}},
         "required": ["release_sha256", "subject"],
     }
+
+
+def _bind_model_format(model: dict) -> None:
+    """What ``ModelFile`` requires of a format: its own file suffix, and bound splats on a mesh only. Added here as
+    :func:`_bind_consent`'s rule is, and for the same reason. No format is the default, ``gltf``."""
+    from argus_mask.models import MODEL_SUFFIXES
+
+    ends = {name: {"pattern": re.escape(suffix) + "$"} for name, suffix in MODEL_SUFFIXES.items()}
+    model["if"] = {"properties": {"format": {"const": "lam-splat"}}, "required": ["format"]}
+    model["then"] = {"properties": {"file": ends["lam-splat"], "splats": {"type": "null"}}}
+    model["else"] = {"properties": {"file": ends["gltf"]}}
 
 
 def _derived_provenance_is_output_only(provenance: dict) -> None:
