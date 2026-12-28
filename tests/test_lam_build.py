@@ -398,6 +398,15 @@ echo 'FIT {"start": {"total": 0.0334, "eyes": 0.02}, "best": {"total": 0.0261, "
     assert fitted.data["fit_shape"] is True and fitted.data["key"] != plain.data["key"]
 
 
+async def test_a_head_whose_shape_fit_gave_no_score_is_built_with_an_advisory(rig: Rig) -> None:
+    """The head is there to use once a person has looked at the advisory: the job is done, not failed without a word."""
+    rig.candidate()
+    job, found = await build(rig, fit_shape=True)  # the stand-in prints no FIT line
+    assert [(c.name, c.verdict) for c in found.checks][-1] == ("shape-fit", "advisory")
+    assert "head" in [a.name for a in found.outputs]
+    assert (job.state, job.stage, job.status, job.error) == ("done", "done", "advisory", None)
+
+
 # ── It starts only on settled ground, with the portrait its source kept ───────────────────────────────────────
 
 
@@ -1026,6 +1035,40 @@ exit 1
     await finished(job)
     assert rig.said("docker").count(f"kill argus-mask-lam-{job.id}") == 2
     assert (rig.fake / f"killed-argus-mask-lam-{job.id}").exists()
+
+
+@pytest.mark.parametrize("removed", [True, False], ids=["rm works", "rm fails too"])
+async def test_a_docker_kill_that_fails_falls_back_to_removing_the_container(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, removed: bool
+) -> None:
+    """A docker that answers at once with an error has killed nothing: the container still holds the GPU."""
+    monkeypatch.setattr(lam_build, "HALT_WAIT_S", 0.5)
+    refusing = tmp_path / "bin" / "docker-refuses"
+    refusing.write_text(
+        r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE/docker"
+case "$1" in
+  image) echo "sha256:$(cat "$FAKE/image")";;
+  kill) echo "Error response from daemon: cannot kill container" >&2; exit 1;;
+"""
+        + ('  rm) touch "$FAKE/killed-$3";;\n' if removed else "  rm) exit 1;;\n")
+        + "esac\n"
+    )
+    refusing.chmod(0o755)
+    rig.script(HANGS)
+    rig.candidate()
+    job = rig.builds(docker=str(refusing)).start("guide", "c1")
+    await loading(job)
+    rig.free = 1.4
+    await finished(job)
+    container = f"argus-mask-lam-{job.id}"
+    assert [line for line in rig.said("docker") if line.startswith(("kill", "rm"))] == [
+        f"kill {container}",
+        f"kill {container}",
+        f"rm -f {container}",
+    ]
+    out = capsys.readouterr()
+    assert ("lam_container_kill_failed" in out.out + out.err) is not removed
 
 
 async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig) -> None:

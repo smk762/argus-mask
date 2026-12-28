@@ -503,7 +503,7 @@ class Opener:
 
 
 def _ask(opener: Opener, *names: str, **over: object) -> list[FaceSourceRow]:
-    return CuratorClient("http://c", opener=opener).face_source({n: b"png" for n in names}, **over)
+    return CuratorClient("http://c", opener=opener).face_source({n: b"\x89PNG\r\n\x1a\n" for n in names}, **over)
 
 
 @pytest.mark.parametrize("name", ['a"; x="', "a\r\nX: y", "../a", "a/b", "", "a.b"])
@@ -633,6 +633,30 @@ def test_a_portrait_curator_did_not_list_is_taken_off_it_too() -> None:
     assert [r.keep_reason for r in _ask(opener, "c1", "c2", "c3")] == ["", "face-source:missing", "face-source:missing"]
     (deleted,) = [json.loads(data) for _, path, data in opener.asked if path.endswith("/delete")]
     assert deleted == {"rel_paths": ["f/c1.png", "c2.png", "c3.png"]}
+
+
+def test_an_image_is_uploaded_and_removed_as_the_kind_it_is() -> None:
+    """A JPEG sent as image/png under a .png name is misread by a strict curator, and deleted by a name it never had."""
+    import json
+
+    from argus_mask.editor.curator import CuratorError
+
+    images = {
+        "c1": b"\x89PNG\r\n\x1a\n-",
+        "c2": b"\xff\xd8\xff\xe0-",
+        "c3": b"RIFF\x04\x00\x00\x00WEBP-",
+    }
+    opener = Opener()  # lists none of them: each is deleted by the name it was uploaded under
+    CuratorClient("http://c", opener=opener).face_source(images)
+    upload = next(data for _, path, data in opener.asked if path == "/upload")
+    for name, kind in (("c1.png", "image/png"), ("c2.jpg", "image/jpeg"), ("c3.webp", "image/webp")):
+        assert f'filename="{name}"\r\nContent-Type: {kind}\r\n'.encode() in upload
+    (deleted,) = [json.loads(data) for _, path, data in opener.asked if path.endswith("/delete")]
+    assert deleted == {"rel_paths": ["c1.png", "c2.jpg", "c3.webp"]}
+    unknown = Opener()
+    with pytest.raises(CuratorError, match="PNG, JPEG or WEBP"):
+        CuratorClient("http://c", opener=unknown).face_source({"c1": b"GIF89a"})
+    assert unknown.asked == []
 
 
 def test_a_scan_id_is_one_segment_of_every_path_it_goes_into() -> None:

@@ -137,8 +137,10 @@ async function setAlias(name, face) {
     status(`${name} now points at ${face}.`);
     return true;
   } catch (err) {
-    status(err.message, true);
-    try { await load(); } catch (reload) { status(reload.message, true); }
+    // Reload first: load() ends by saying how many faces there are, which would replace the reason.
+    let why = err.message;
+    try { await load(); } catch (reload) { why += ` (and the list did not reload: ${reload.message})`; }
+    status(why, true);
     return false;
   }
 }
