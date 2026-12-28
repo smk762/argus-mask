@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import struct
 import wave
 
@@ -11,7 +12,9 @@ import numpy as np
 import pytest
 from starlette.testclient import TestClient
 
+import argus_mask.server.app as server
 from argus_mask.config import Settings
+from argus_mask.models import AudioFormat
 from argus_mask.server.app import create_app
 from tests.helpers import fake_tts, make_face, tone
 from tests.test_server import HELLO, _screens, drain
@@ -117,6 +120,42 @@ def test_a_screen_can_be_required(client) -> None:
         heard = client.post("/push", params={"face": "test-head", "require_screen": True}, content=wav(tone(0.2)))
         assert heard.status_code == 200
         drain(viewer)
+
+
+@pytest.mark.parametrize("route", ["/push", "/speak"])
+@pytest.mark.parametrize(("lost", "status", "why"), [("screen", 409, "no screen"), ("face", 404, "no face")])
+def test_a_screen_or_face_lost_while_the_audio_was_awaited_is_not_played_to(
+    assets, monkeypatch, route, lost, status, why
+) -> None:
+    """Both routes wait (the body, the synthesis) after they first ask: what they asked then is asked again."""
+    app = create_app(Settings(assets_dir=assets, tts_url="http://127.0.0.1:9/synthesise/stream"))
+
+    def lose() -> None:
+        if lost == "screen":
+            app.state.stages["test-head"].screens.clear()
+        else:  # no longer served, as a consented face is once its release is revoked
+            shutil.rmtree(assets / "test-head")
+
+    async def slow_body(request) -> bytes:
+        lose()
+        return wav(tone(0.2))
+
+    async def slow_speech(*args: object, **kwargs: object):
+        lose()
+        return tone(0.2).astype("<f4").tobytes(), AudioFormat(sample_rate=24000, channels=1, format="f32le"), 0.0
+
+    monkeypatch.setattr(server, "read_body", slow_body)
+    monkeypatch.setattr(server.client, "synthesise", slow_speech)
+    with TestClient(app) as c, c.websocket_connect("/session/test-head/view") as viewer:
+        viewer.send_text(json.dumps({"type": "status", "audio": True}))
+        assert _screens(c, want=[{"display": "flat", "audio_ready": True, "kiosk": False}])
+        if route == "/push":
+            reply = c.post(route, params={"face": "test-head", "require_screen": True}, content=b"-")
+        else:
+            reply = c.post(route, json={"face": "test-head", "text": "Hello.", "require_screen": True})
+        assert reply.status_code == status, reply.text
+        assert why in reply.json()["detail"]
+        assert not app.state.stages["test-head"].claimed
 
 
 def test_a_read_only_server_and_another_site_are_refused(assets) -> None:
