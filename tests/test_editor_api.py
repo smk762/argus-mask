@@ -17,6 +17,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from argus_mask.config import EditorSettings, Settings
 from argus_mask.editor.api import EDITOR_API_VERSION, SUPPORTED_EDITOR_API_MAJORS, render_editor_api
 from argus_mask.editor.app import create_editor_app
+from argus_mask.models import Provenance
 
 REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "schema" / "editor-api.openapi.json"
@@ -302,6 +303,16 @@ def test_no_request_requires_derived_provenance() -> None:
     inline = {"type": "object", "properties": {"provenance": {"type": "object", "required": ["disclosure"]}}}
     paths["/guided"]["post"]["requestBody"] = {"content": {"application/json": {"schema": inline}}}
     assert _derived_required_by_a_request(document) == [("Provenance", "cleared"), ("post /guided", "disclosure")]
+
+
+@pytest.mark.parametrize("spelling", ["license", "licence"])
+def test_the_contract_takes_the_spellings_the_model_takes(spelling: str) -> None:
+    """The document refuses a property it does not list, so what the model reads must be listed."""
+    sent = {"kind": "stock", "source": "a kit", spelling: "CC0"}
+    assert Provenance(**sent).license == "CC0"
+    provenance = json.loads(SCHEMA.read_text(encoding="utf-8"))["components"]["schemas"]["Provenance"]
+    assert provenance["additionalProperties"] is False
+    assert set(sent) <= set(provenance["properties"])
 
 
 def test_the_contract_marks_derived_provenance_as_output_only() -> None:
