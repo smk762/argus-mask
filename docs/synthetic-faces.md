@@ -20,6 +20,8 @@ There are two tiers ([README.md § Personal and cleared](../README.md#personal-a
 - **Personal:** a portrait for your own screens at home. Use whatever you may lawfully use privately: a character LoRA, a film still, a fan-art style. Record the inputs anyway (see [Recording provenance](#recording-provenance)) and build the face as `kind: personal`. Generate through [argus-darkroom](https://github.com/smk762/argus-darkroom), so the same legal floor applies as for any other image: what darkroom refuses is not a face either.
 - **Synthetic, and so cleared:** a face you may show, share, demo or ship. It is a person who does not exist, so it involves no consent, and it has to be synthetic all the way through. The rest of this section is the bar for it.
 
+**Either way, the person is 18 or over.** Write the age into the prompt ("a woman in her twenties", "a man in his forties"), and put "child, minor" in the negative prompt where the model takes one. Discard anything that reads as under 18, whoever or whatever it was made from: a LoRA or a film still of an adult can still come out reading younger. This is the same floor the head recipe uses ([spec.md § The stock head](../spec.md#the-stock-head)). Record the check with the face (see [Recording provenance](#recording-provenance)).
+
 The rule for showing a face is **no real person's face, and no owned character, without a release**. A synthetic face must meet all of these:
 
 - **Inputs:**
@@ -29,7 +31,6 @@ The rule for showing a face is **no real person's face, and no owned character, 
   
   A real person's face as an input makes the output *their* likeness, and a character as input makes it that character. Either can still be cleared, as `consented`, under a release (see [#19](https://github.com/smk762/argus-mask/issues/19)). Without one it is `personal`, never `synthetic`.
 - **Look-alike check:** image models sometimes reproduce famous faces anyway. Before using a portrait, run a reverse image search and look at it honestly. If it looks like someone you could name, throw it away and change the seed. This is a best-effort check. The real guarantee is that nothing real went in.
-- **18 and over.** Write the age into the prompt ("a woman in her twenties", "a man in his forties"), and put "child, minor" in the negative prompt. Discard anything that reads as under 18. This is the same floor the head recipe uses ([spec.md § The stock head](../spec.md#the-stock-head)).
 - **The generator's license**, for the model you actually used, recorded with its name and sha256:
   - FLUX.1 schnell, which `lam/portraits.py` and the guided editor use, is Apache-2.0. FLUX.1 dev is not: its licence is non-commercial.
   - SDXL base 1.0 is CreativeML Open RAIL++-M, which allows this use under its use restrictions.
@@ -214,9 +215,10 @@ Until the face has its `.glb` and `manifest.json`, the server lists `<face-id>` 
 - the seed, sampler, steps, CFG and size;
 - the tool versions;
 - every edit made afterwards;
+- the age the subject was given, and that the result reads as 18 or over;
 - the look-alike check you did, with its date.
 
-`lam/portraits.py` writes darkroom's own record of the generation as `<seed>.generation.json`. Start from that, and add what it lacks: the edits and the look-alike check at least.
+`lam/portraits.py` writes darkroom's own record of the generation as `<seed>.generation.json`. Start from that, and add what it lacks: the edits and the two checks at least.
 
 When the face is built, the provenance carries this through. Name the generator from the portrait's own `generation.json`, never from an example. For a portrait `lam/portraits.py` made:
 
@@ -225,16 +227,17 @@ argus-mask inspect assets/<face-id>/head.glb --write-manifest \
     --id <face-id> --name "…" --kind synthetic \
     --source "Built from assets/<face-id>/source/portrait.png: FLUX.1 schnell (sha256 …), argus-darkroom, seed …; see generation.json" \
     --license "<license you apply> (generator: Apache-2.0)" \
-    --notes "A generated character, not a real person. No real-person inputs. Look-alike check: <what, when>."
+    --notes "A generated character, not a real person. No real-person inputs. Subject given as <age>; reads as 18 or over. Look-alike check: <what, when>."
 ```
 
 For one made with SDXL base 1.0, the source says so (with ComfyUI or diffusers, and its version) and the license ends `(generator: CreativeML Open RAIL++-M)`.
 
-A personal face needs only its source; the licence is optional:
+A personal face needs only its source; the licence is optional. Note the age check here too:
 
 ```bash
 argus-mask inspect assets/<face-id>/head.glb --write-manifest --id <face-id> --name "…" \
-    --source "AureaNuance_XL (sha256 …) + a character LoRA (sha256 …), seed …; see generation.json"
+    --source "AureaNuance_XL (sha256 …) + a character LoRA (sha256 …), seed …; see generation.json" \
+    --notes "Subject given as <age>; reads as 18 or over."
 ```
 
 The model, its sha256, the seed and the prompt also have fields of their own, in the provenance's `generator`. Add them to either command with `--generator "<the model used>" --generator-sha256 <sha256> --generator-seed <seed> --prompt "…"`. Only a `synthetic` or `personal` face takes a generator.
@@ -243,7 +246,7 @@ The model, its sha256, the seed and the prompt also have fields of their own, in
 
 - [ ] Personal or synthetic decided, and `kind` set to match.
 - [ ] For synthetic: no real person or named character in the prompt, the image inputs, or the LoRAs.
-- [ ] The person reads as 18 or over.
+- [ ] Personal or synthetic: the person reads as 18 or over, and the check is recorded.
 - [ ] Look-alike check done and recorded.
 - [ ] Frontal, level, neutral, lips closed, eyes open to the lens.
 - [ ] Even light, plain background, nothing covering the face.
