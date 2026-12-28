@@ -718,8 +718,13 @@ class GuidedStore:
             ) from exc
         try:
             committed = hashlib.sha256((directory / RECORD_NAME).read_bytes()).hexdigest() == record
-        except OSError:
+        except FileNotFoundError:
             committed = False
+        except OSError as exc:  # it may well be the new one: undoing a put it names would lose the files it kept
+            raise GuidedError(
+                f"{build_id}: a step was cut short, and whether it was kept cannot be told while {RECORD_NAME} cannot be "
+                f"read ({exc.strerror or exc}): nothing was changed. Make {directory / RECORD_NAME} readable, then try again"
+            ) from exc
         for file, name in reversed(files):
             path = self.path(build_id, file)
             held = path.with_name(name) if name else None

@@ -202,6 +202,9 @@ console.log(JSON.stringify({{ refused, src: audio.src, revoked }}));
     assert out["revoked"] == ["blob:1"]
 
 
+# What holds a repaint back while the page is pressed: from its state to the function that reads it.
+_, _found, _rest = VOICES.partition("let pressed = false;")
+PRESS = _found + _rest.partition("function paintClips(")[0]
 CLIPS = f"""
 {VOICES_HELPERS}
 let setReport = null;
@@ -210,6 +213,7 @@ const clips = [
   {{ key: 'b', name: 'b.wav', transcript: '', use: true, url: 'blob:b', report: null }},
 ];
 const assessSet = () => {{}}; let check = () => {{}}; const paintMake = () => {{}}; const drawWave = () => {{}};
+{PRESS}
 {_function(VOICES, "function paintClips(")}
 const areas = () => $('clips').querySelectorAll('textarea');
 """
@@ -1980,6 +1984,54 @@ console.log(JSON.stringify({{ options, noRecord }}));
 """)
     assert out["options"] == ["kept", "clone:other"]
     assert out["noRecord"] == 1
+
+
+def test_the_press_that_leaves_a_transcript_still_clicks_what_it_pressed() -> None:
+    """The press takes the focus, which commits the transcript and repaints: the button pressed must still be on the
+    page when it is released, or the browser sends it no click."""
+    out = _node(f"""
+{CLIPS}
+check = () => paintClips();   // as the page's does, before it asks the server
+const removes = () => $('clips').all((n) => n.textContent === 'Remove');
+paintClips();
+const typing = areas()[1];
+typing.focus(); typing.value = 'Hello there.'; typing.dispatch('input');
+const button = removes()[0];
+pressStarts({{ button: 0 }});
+typing.dispatch('change'); typing.dispatch('blur');
+const kept = removes()[0] === button;
+pressStops(); pressStarts({{ button: 0 }}); pressStops();   // a tap: its mouse events come after its pointer ones
+await Promise.resolve();
+const clicked = removes()[0] === button;
+if (clicked) button.onclick();
+await new Promise((r) => setTimeout(r, 5));
+console.log(JSON.stringify({{ kept, clicked, left: clips.map((c) => [c.key, c.transcript]), cards: areas().length, waits: pressed }}));
+""")
+    assert out == {"kept": True, "clicked": True, "left": [["b", "Hello there."]], "cards": 1, "waits": False}
+
+
+@pytest.mark.parametrize("reloads", [True, False])
+def test_a_voice_made_says_so_after_the_page_reloads_its_list(reloads: bool) -> None:
+    """refresh() repaints the form, note and all; and a reload that fails is not a voice that was not made."""
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}) => Object.assign(document.createElement(tag), props);
+const post = async (url, body) => ({{ id: body.id, check: {{ speech_seconds: 9, verdict: 'good' }} }});
+const refresh = async () => {{
+  if (!{json.dumps(reloads)}) throw new Error('HTTP 500');
+  $('v-note').textContent = ''; $('v-make').disabled = false;   // as its paintMake() leaves a form that is still valid
+}};
+const source = () => ({{ kind: 'own' }});
+const clips = [];
+{_function(VOICES, "async function make(")}
+$('v-id').value = 'v';
+await make();
+console.log(JSON.stringify({{ note: $('v-note').textContent, again: !$('v-make').disabled, pick: $('try-voice').value }}));
+""")
+    assert out["note"].startswith("Made v: 9s of speech, good.")
+    assert ("did not reload (HTTP 500)" in out["note"]) is not reloads
+    assert out["again"] is False  # the same id a second time
+    assert out["pick"] == ("v" if reloads else "")
 
 
 def test_making_a_voice_sends_each_generated_candidate_s_generator() -> None:
