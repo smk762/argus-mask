@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 from argus_mask.editor.scripts import MEDIAPIPE
@@ -60,13 +61,39 @@ def test_compose_does_not_override_the_image_user() -> None:
     assert "8120" in services["mask"]["group_add"], "mask must stay in the argus group to read the suite file"
 
 
+def _instructions(dockerfile: str) -> list[str]:
+    """Each instruction of *dockerfile* on one line: comments dropped, continued lines joined."""
+    lines = [line for line in dockerfile.splitlines() if not line.lstrip().startswith("#")]
+    return [line.strip() for line in re.sub(r"\\\n", " ", "\n".join(lines)).splitlines() if line.strip()]
+
+
+def _keeps_the_fbx_wheel(dockerfile: str) -> list[str]:
+    """The instructions that leave the FBX SDK wheel in a layer: any that names it (or its build context), but for a
+    RUN that mounts the context for itself and copies nothing out of it."""
+    naming = [i for i in _instructions(dockerfile) if re.search(r"\bfbx\b", i, re.I)]
+    mounted = re.compile(r"RUN --mount=type=bind,from=fbx,target=(/\S+) +pip install \1/fbx-\S+\.whl", re.I)
+    return [i for i in naming if not mounted.fullmatch(i)]
+
+
 def test_the_lam_base_does_not_keep_the_fbx_sdk_wheel() -> None:
-    """The FBX SDK is not redistributable: the wheel is installed and deleted in the same RUN, so it is not in a layer."""
+    """The FBX SDK is not redistributable: the wheel is mounted for the RUN that installs it, so no layer holds it."""
     base = (ROOT / "lam" / "Dockerfile.base").read_text()
-    install = next(line for line in base.splitlines() if "fbx-2020.3.4" in line and "pip install" in line)
-    assert "rm -f /tmp/fbx-" in install or "rm -f /tmp/fbx-2020.3.4" in base
-    run = base[base.index("pip install /tmp/fbx-") :]
-    assert "rm -f /tmp/fbx-" in run.split("WORKDIR", 1)[0]
+    assert any("pip install /fbx/fbx-" in i for i in _instructions(base)), "the FBX SDK is not installed"
+    assert _keeps_the_fbx_wheel(base) == []
+
+
+@pytest.mark.parametrize(
+    "dockerfile",
+    [
+        "COPY --from=fbx fbx-1.whl /tmp/\nRUN pip install /tmp/fbx-1.whl \\\n && rm -f /tmp/fbx-1.whl\n",
+        "RUN curl -O https://x/fbx-1.whl && pip install /tmp/fbx-1.whl\nRUN rm -f /tmp/fbx-1.whl\n",
+        "ADD https://x/fbx-1.whl /tmp/\n",
+        "RUN --mount=type=bind,from=fbx,target=/fbx \\\n    cp /fbx/fbx-1.whl /tmp/ && pip install /tmp/fbx-1.whl\n",
+    ],
+    ids=["copied, then deleted", "deleted in another RUN", "added", "copied out of the mount"],
+)
+def test_a_wheel_left_in_a_layer_is_found(dockerfile: str) -> None:
+    assert _keeps_the_fbx_wheel(dockerfile)
 
 
 def test_the_lam_base_starts_from_an_image_pinned_by_digest() -> None:

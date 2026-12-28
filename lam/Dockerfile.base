@@ -30,9 +30,9 @@ RUN export MAX_JOBS=${COMPILE_JOBS} \
       "nvdiffrast@git+https://github.com/ShenhanQian/nvdiffrast@22718580f24a313c429ba2c304794c264351f108" \
  && pip install --no-build-isolation \
       "git+https://github.com/camenduru/simple-knn@60f461f4a56b7967e5d8045bf92f8c33f36976d0"
-COPY --from=fbx fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl /tmp/
-RUN pip install /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl \
- && rm -f /tmp/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
+# Mounted for this RUN, never copied: a COPY keeps the wheel in its own layer, whatever a later RUN deletes.
+RUN --mount=type=bind,from=fbx,target=/fbx \
+    pip install /fbx/fbx-2020.3.4-cp310-cp310-manylinux1_x86_64.whl
 WORKDIR /lam
 # Not root. lam/Dockerfile is what runs: it switches back to root for apt and pip, then returns here.
 # uid 10001 is free on this CUDA image (a2f uses the same number). A bind mount is started as the host
