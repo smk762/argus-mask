@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from argus_mask.config import RestSettings, SpeechSettings, TurnsSettings
-from argus_mask.editor import rest_fit, speech
+from argus_mask.editor import rest_fit, scripts, speech
 from argus_mask.editor.guided import GuidedStore
 from argus_mask.editor.rest_fit import RestError, RestFits
 from argus_mask.editor.scripts import MEDIAPIPE
@@ -116,6 +116,39 @@ async def test_a_script_ends_with_everything_it_started(
             if _written(tmp_path / name) and _alive(pid := int((tmp_path / name).read_text())):
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(pid, 9)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+async def test_a_second_cancel_during_cleanup_still_kills_the_process_group(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    killed: list[int] = []
+
+    class Process:
+        pid = 1234
+
+        async def wait(self) -> None:
+            return
+
+    async def start_process(*_: object, **__: object) -> Process:
+        started.set()
+        await release.wait()
+        return Process()
+
+    monkeypatch.setattr(scripts.asyncio, "create_subprocess_exec", start_process)
+    monkeypatch.setattr(scripts.os, "killpg", lambda pid, signal: killed.append(pid))
+    task = asyncio.create_task(scripts.run_script(["script"], cwd=tmp_path, timeout_s=30, env={}))
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0)
+    assert killed == [1234]
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
