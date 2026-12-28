@@ -14,13 +14,19 @@
   "cortex-copy",
   "cortex-fs-copy",
   "cortex-private-import",
+  "cortex-read-copy",
   "cortex-util-copy",
+  "credential-plain-http",
   "data-path-join",
   "dockerfile-user-copy",
   "entrypoints-on-top",
   "handler-scans-all",
   "handrolled-health",
+  "http-middleware",
+  "inline-atomic-write",
+  "insightface-import",
   "inter-path-join",
+  "jsonl-splitlines",
   "missing-timeout",
   "model-call-bypass",
   "peer-url-fallback",
@@ -52,6 +58,12 @@
    "rule": "cortex-util-copy",
    "path": "scripts/make_asset_catalogue.py",
    "text": "def sha256_of(url: str) -> tuple[str, int]:",
+   "count": 1
+  },
+  {
+   "rule": "credential-plain-http",
+   "path": "a2f/check.py",
+   "text": "headers = {\"Authorization\": f\"Bearer {token}\"} if token else None",
    "count": 1
   },
   {
@@ -109,6 +121,90 @@
    "count": 1
   },
   {
+   "rule": "http-middleware",
+   "path": "src/argus_mask/editor/app.py",
+   "text": "@app.middleware(\"http\")",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "a2f/server.py",
+   "text": "json_part.replace(model_json)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "bake/package.py",
+   "text": "os.replace(part, face / name)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "bake/render_views.py",
+   "text": "os.replace(part, path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "lam/portraits.py",
+   "text": "os.replace(partial, png)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "lam/portraits.py",
+   "text": "os.replace(side_part, side)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "scripts/make_asset_catalogue.py",
+   "text": "os.replace(part, args.out)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/backgrounds.py",
+   "text": "os.replace(manifest_tmp, directory / MANIFEST)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/backgrounds.py",
+   "text": "tmp.replace(self.path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/editor/app.py",
+   "text": "part.replace(path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/editor/favourites.py",
+   "text": "part.replace(self.path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/editor/voices.py",
+   "text": "tmp.replace(path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/expressions.py",
+   "text": "tmp.replace(self.path)",
+   "count": 1
+  },
+  {
+   "rule": "inline-atomic-write",
+   "path": "src/argus_mask/faces.py",
+   "text": "tmp.replace(self.path)",
+   "count": 1
+  },
+  {
    "rule": "inter-path-join",
    "path": "src/argus_mask/backgrounds.py",
    "text": "(built / name).write_bytes(data)",
@@ -140,57 +236,9 @@
   },
   {
    "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/lam_build.py",
-   "text": "work = (self.store.root / \".work\" / job.id).resolve()",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/likeness.py",
-   "text": "work = (self.store.root / \".work\" / f\"likeness-{job.id}\").resolve()",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
    "path": "src/argus_mask/editor/packs.py",
    "text": "out = staging / rel",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/packs.py",
-   "text": "target = root / rel",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/rest_fit.py",
-   "text": "work = (self.store.root / \".work\" / f\"rest-{job.id}\").resolve()",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/speech.py",
-   "text": "work = (self.store.root / \".work\" / f\"speech-{job.id}\").resolve()",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/editor/turns.py",
-   "text": "work = (self.store.root / \".work\" / f\"turns-{job.id}\").resolve()",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/faces.py",
-   "text": "companion = directory / name",
-   "count": 1
-  },
-  {
-   "rule": "inter-path-join",
-   "path": "src/argus_mask/faces.py",
-   "text": "path = directory / name",
-   "count": 1
+   "count": 2
   }
  ]
 }

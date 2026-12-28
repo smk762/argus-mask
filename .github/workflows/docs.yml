@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   docs:
-    uses: smk762/argus-ci/.github/workflows/docs-check.yml@dd40808a3533b9936005c0c75af4246aadee5c59 # v1.5.1
+    uses: smk762/argus-ci/.github/workflows/docs-check.yml@0c81df89e7b32c9f5f852e0219a509ff81d7998f # v1.6.0
     with:
       cli-module: argus_mask.cli
       cli-name: argus-mask

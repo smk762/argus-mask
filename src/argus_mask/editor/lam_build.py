@@ -379,7 +379,7 @@ class LamBuilds:
             found = result(hit["checks"], {"cached": True}, outputs=hit["outputs"], scores=hit["scores"])
             return found, hit["files"]
         memory, free = self.memory()  # again: it was asked for when the job was queued, and others ran since
-        work = (self.store.root / ".work" / job.id).resolve()
+        work = (self.store.root / ".work" / job.id).resolve()  # nosemgrep: inter-path-join job.id is our own uuid4
         try:
             ran = await self._script(job, path, work)
             job.stage = "checking the head"
