@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tomllib
@@ -111,12 +112,10 @@ def _compose_host_ip(published: object) -> str:
     in front of the last two segments; ``host_port:container_port`` and a bare port bind every interface."""
     if isinstance(published, dict):
         return str(published.get("host_ip") or "0.0.0.0")
-    raw = str(published)
-    if raw.startswith("${") and ":-" in raw:
-        raw = raw.split(":-", 1)[1].split("}", 1)[0]
-        # ``${VAR:-127.0.0.1:8112}:8112`` leaves ``host_ip:host_port`` after the default is taken.
-        parts = raw.split(":")
-        return parts[0] if len(parts) >= 2 else "0.0.0.0"
+    # Each variable by its default, wherever it stands: ``${VAR:-127.0.0.1:8112}:8112``, ``${VAR:-127.0.0.1}:8112:8112``.
+    raw = re.sub(r"\$\{\w+:?-([^{}]*)\}", r"\1", str(published))
+    if "$" in raw:
+        raise ValueError(f"{published!r}: a variable with no default could bind anything")
     parts = raw.split(":")
     if len(parts) >= 3:
         return ":".join(parts[:-2])
@@ -142,6 +141,13 @@ def test_short_form_compose_ports_keep_the_host_ip() -> None:
     assert _compose_host_ip("8011") == "0.0.0.0"
     assert _compose_host_ip({"host_ip": "127.0.0.1", "published": 8011, "target": 8011}) == "127.0.0.1"
     assert _compose_host_ip("${A2F_PUBLISH:-127.0.0.1:8112}:8112") == "127.0.0.1"
+    assert _compose_host_ip("${BIND:-127.0.0.1}:8112:8112") == "127.0.0.1"
+    assert _compose_host_ip("127.0.0.1:${PORT:-8112}:8112") == "127.0.0.1"
+    assert _compose_host_ip("${BIND:-[::1]}:8112:8112") == "[::1]"
+    assert _compose_host_ip("${PORT:-8112}:8112") == "0.0.0.0"
+    for unset in ("${BIND}:8112:8112", "$BIND:8112:8112"):
+        with pytest.raises(ValueError, match="no default"):
+            _compose_host_ip(unset)
 
 
 def _workflows() -> list[Path]:

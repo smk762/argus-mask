@@ -1743,6 +1743,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "licence": {
+            "deprecated": true,
+            "description": "Another spelling of ``license``, read as it. Where both are given they must agree.",
+            "title": "Licence",
+            "type": "string",
+            "writeOnly": true
+          },
           "license": {
             "default": "",
             "title": "License",
@@ -2590,7 +2597,7 @@
   },
   "info": {
     "title": "Argus Mask face editor",
-    "version": "1.1"
+    "version": "1.2"
   },
   "openapi": "3.1.0",
   "paths": {

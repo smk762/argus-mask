@@ -51,8 +51,11 @@ const playInStep = () => {
   const p = page.current;
   return p.playPressed === null || (p.playPressed === String(p.playing) && p.playLabel === (p.playing ? "Pause" : "Play"));
 };
+// The window is several LOOK_AGAIN_MS long: a property is only checked in the states Bombadil samples, and a runner
+// drawing in software can hold the page for seconds (a resize), with the audio's events still queued behind it.
+const LOOK_AGAIN_MS = 500;
 export const playButtonFollowsTheAudio = always(
-  now(() => !playInStep()).implies(eventually(playInStep).within(1, "seconds")),
+  now(() => !playInStep()).implies(eventually(playInStep).within(5, "seconds")),
 );
 
 // One clip is chosen, from the moment the list is drawn.
@@ -60,11 +63,11 @@ export const exactlyOneClipIsPressed = always(() => page.current.clips === 0 || 
 
 // The caption over the face and the transcript say the same thing: one line at most is current, and the caption is
 // that line or empty. The caption and the transcript's highlight are set in separate steps of a time update, so a
-// disagreement fails only if it is still there a moment later, as the play button's does.
+// disagreement fails only if it is still there a few looks later, as the play button's does.
 export const atMostOneLineIsCurrent = always(() => page.current.current.length <= 1);
 const captionMatches = () => page.current.caption === (page.current.current[0] ?? "");
 export const captionIsTheCurrentLine = always(
-  now(() => !captionMatches()).implies(eventually(captionMatches).within(1, "seconds")),
+  now(() => !captionMatches()).implies(eventually(captionMatches).within(5, "seconds")),
 );
 
 // The browser clamps the value into min..max, so this catches a NaN or a range turned inside out.
@@ -107,8 +110,9 @@ const resize = actions(() => [{ SetViewport: { width: [360, 1280], height: [640,
 export const demoActions = weighted([
   [30, defaultActions],
   [5, resize],
-  // Out of step: wait the property's second out, or the next click may put the button right and hide it.
-  [5000, actions(() => [linger(1200)]).when(() => !playInStep())],
+  // Out of step: do nothing but look again until the property's window is out, or the next click may put the button
+  // right and hide it.
+  [5000, actions(() => [linger(LOOK_AGAIN_MS)]).when(() => !playInStep())],
   [60, actions(() => [linger(4000)]).when(() => page.current.onDemo && page.current.loading)],
   [30, actions(() => [linger(700)]).when(() => page.current.playing)],
   [50, player.when(() => page.current.onDemo && !page.current.loading && !page.current.creditsOpen)],

@@ -15,7 +15,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-EDITOR_API_VERSION = "1.1"
+EDITOR_API_VERSION = "1.2"
 SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
@@ -34,6 +34,7 @@ def render_editor_api() -> str:
     schemas = document["components"]["schemas"]
     _bind_consent(schemas["Provenance"])
     _derived_provenance_is_output_only(schemas["Provenance"])
+    _list_the_licence_spelling(schemas["Provenance"])
     _document_voices_origin(document)
     _describe_refusals(schemas)
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
@@ -85,6 +86,18 @@ def _derived_provenance_is_output_only(provenance: dict) -> None:
     description = provenance.get("description") or ""
     if note.strip() not in description:
         provenance["description"] = description + note
+
+
+def _list_the_licence_spelling(provenance: dict) -> None:
+    """``Provenance`` reads ``licence`` for ``license`` before it validates, and the document says so while refusing any
+    property it does not list: list it. Written in, never sent out. Added here, not on the model, as above."""
+    provenance["properties"]["licence"] = {
+        "deprecated": True,
+        "description": "Another spelling of ``license``, read as it. Where both are given they must agree.",
+        "title": "Licence",
+        "type": "string",
+        "writeOnly": True,
+    }
 
 
 def _document_voices_origin(document: dict) -> None:

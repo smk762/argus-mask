@@ -462,6 +462,21 @@ def test_demo_build_faces_for_passes_a_subprocess_timeout(tmp_path: Path, monkey
     assert isinstance(seen[0].get("timeout"), (int, float)) and seen[0]["timeout"] > 0, seen
 
 
+def test_bombadil_looks_again_within_the_time_it_gives_the_page_to_settle() -> None:
+    """A state is sampled only after an action. With a wait longer than the window none falls inside it, and a page
+    that had settled long before the next look fails (the nightly of 2026-12-27: held 20 s by a resize)."""
+    spec = (DEMO / "bombadil" / "spec.ts").read_text(encoding="utf-8")
+    waits = re.search(r"linger\((\w+)\)\]\)\.when\(\(\) => !playInStep\(\)\)", spec)
+    assert waits, "nothing waits while the play button is out of step"
+    ms = waits.group(1)
+    if not ms.isdigit():
+        ms = re.search(rf"const {ms} = (\d+);", spec).group(1)
+    windows = {name: float(s) for name, s in re.findall(r"eventually\((\w+)\)\.within\(([\d.]+), \"seconds\"\)", spec)}
+    assert set(windows) == {"playInStep", "captionMatches"}
+    # A CI runner took 1.8 s over a 1.2 s wait: room for several looks, each that much late.
+    assert all(s * 1000 >= 3 * (int(ms) + 600) for s in windows.values()), (windows, ms)
+
+
 def test_bombadil_scrubber_range_allows_zero_length_state() -> None:
     """An unloaded or zero-length scrubber (min === max) must not fail Bombadil's range invariant."""
     import shutil
