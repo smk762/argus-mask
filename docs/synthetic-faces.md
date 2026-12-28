@@ -1,6 +1,6 @@
 # Making a synthetic face for input
 
-This guide covers making a **source portrait**: one still image of a person who does not exist, made with an image model such as SDXL. Photoreal face routes start from a portrait like this:
+This guide covers making a **source portrait**: one still image of a person who does not exist, made with an image model such as SDXL or FLUX.1 schnell. Photoreal face routes start from a portrait like this:
 
 - a Gaussian-splat head avatar built from one image ([#17](https://github.com/smk762/argus-mask/issues/17));
 - a 2D talking-head model used by `record` ([#18](https://github.com/smk762/argus-mask/issues/18)).
@@ -30,7 +30,8 @@ The rule for showing a face is **no real person's face, and no owned character, 
   A real person's face as an input makes the output *their* likeness, and a character as input makes it that character. Either can still be cleared, as `consented`, under a release (see [#19](https://github.com/smk762/argus-mask/issues/19)). Without one it is `personal`, never `synthetic`.
 - **Look-alike check:** image models sometimes reproduce famous faces anyway. Before using a portrait, run a reverse image search and look at it honestly. If it looks like someone you could name, throw it away and change the seed. This is a best-effort check. The real guarantee is that nothing real went in.
 - **18 and over.** Write the age into the prompt ("a woman in her twenties", "a man in his forties"), and put "child, minor" in the negative prompt. Discard anything that reads as under 18. This is the same floor the head recipe uses ([spec.md § The stock head](../spec.md#the-stock-head)).
-- **The generator's license:**
+- **The generator's license**, for the model you actually used, recorded with its name and sha256:
+  - FLUX.1 schnell, which `lam/portraits.py` and the guided editor use, is Apache-2.0. FLUX.1 dev is not: its licence is non-commercial.
   - SDXL base 1.0 is CreativeML Open RAIL++-M, which allows this use under its use restrictions.
   - Community "photoreal" fine-tunes each have their own license, and some don't say what they were trained on. Prefer the base model, or a fine-tune whose license and training data are stated.
 
@@ -104,7 +105,8 @@ The subsections below are what that flow checks and scores. Use them when readin
 Make a batch, build a head from each, and pick from a contact sheet, never from the portraits alone: two portraits that look alike can give heads that fail in different places.
 
 ```bash
-# 1. Portraits: FLUX.1 schnell through argus-darkroom, no LoRA, so the face is synthetic. One per seed, each with its record.
+# 1. Portraits: FLUX.1 schnell (Apache-2.0) through argus-darkroom, no LoRA, so the face is synthetic. One per seed,
+#    each with darkroom's record beside it (<seed>.generation.json): keep it as the face's source/generation.json.
 python lam/portraits.py --subject "a woman in her thirties, short dark hair with a fringe over the forehead, green eyes, \
     wearing a charcoal crew-neck top" --seeds 501-508 --out work/portraits
 
@@ -208,21 +210,25 @@ Until the face has its `.glb` and `manifest.json`, the server lists `<face-id>` 
 `generation.json` should hold everything needed to make the image again:
 - the model, with its file name and sha256;
 - any refiner, upscaler, LoRA or adapter, each with its sha256 and license;
-- the prompt and negative prompt;
+- the prompt, and the negative prompt if the model takes one;
 - the seed, sampler, steps, CFG and size;
 - the tool versions;
 - every edit made afterwards;
 - the look-alike check you did, with its date.
 
-When the face is built, the provenance carries this through. With today's `inspect`:
+`lam/portraits.py` writes darkroom's own record of the generation as `<seed>.generation.json`. Start from that, and add what it lacks: the edits and the look-alike check at least.
+
+When the face is built, the provenance carries this through. Name the generator from the portrait's own `generation.json`, never from an example. For a portrait `lam/portraits.py` made:
 
 ```bash
 argus-mask inspect assets/<face-id>/head.glb --write-manifest \
     --id <face-id> --name "…" --kind synthetic \
-    --source "Built from assets/<face-id>/source/portrait.final.png: SDXL base 1.0 (sha256 …), ComfyUI …, seed …; see generation.json" \
-    --license "<license you apply> (generator: CreativeML Open RAIL++-M)" \
+    --source "Built from assets/<face-id>/source/portrait.png: FLUX.1 schnell (sha256 …), argus-darkroom, seed …; see generation.json" \
+    --license "<license you apply> (generator: Apache-2.0)" \
     --notes "A generated character, not a real person. No real-person inputs. Look-alike check: <what, when>."
 ```
+
+For one made with SDXL base 1.0, the source says so (with ComfyUI or diffusers, and its version) and the license ends `(generator: CreativeML Open RAIL++-M)`.
 
 A personal face needs only its source; the licence is optional:
 
@@ -231,7 +237,7 @@ argus-mask inspect assets/<face-id>/head.glb --write-manifest --id <face-id> --n
     --source "AureaNuance_XL (sha256 …) + a character LoRA (sha256 …), seed …; see generation.json"
 ```
 
-The model, its sha256, the seed and the prompt also have fields of their own, in the provenance's `generator`. Add them to either command with `--generator "SDXL base 1.0" --generator-sha256 <sha256> --generator-seed <seed> --prompt "…"`. Only a `synthetic` or `personal` face takes a generator.
+The model, its sha256, the seed and the prompt also have fields of their own, in the provenance's `generator`. Add them to either command with `--generator "<the model used>" --generator-sha256 <sha256> --generator-seed <seed> --prompt "…"`. Only a `synthetic` or `personal` face takes a generator.
 
 ## Checklist
 
@@ -243,4 +249,4 @@ The model, its sha256, the seed and the prompt also have fields of their own, in
 - [ ] Even light, plain background, nothing covering the face.
 - [ ] Sharp, natural skin, no face restorer.
 - [ ] `generation.json` and the workflow saved beside the image.
-- [ ] Generator and add-on licenses allow the use, and are recorded.
+- [ ] Generator and add-on licenses allow the use, and are recorded for the model actually used.
