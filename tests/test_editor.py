@@ -833,7 +833,7 @@ def test_the_modifiers_route_lists_the_catalogue(client) -> None:
 def test_the_page_and_three_are_served(client) -> None:
     assert "Face editor" in client.get("/").text
     assert client.get("/editor.js").status_code == 200
-    assert client.get("/vendor/three.module.js").status_code == 200
+    assert client.get("/viewer/vendor/three.module.js").status_code == 200
 
 
 # ---- the builder on its own ----------------------------------------------------------------
@@ -1503,9 +1503,9 @@ def test_a_face_id_with_a_trailing_newline_is_refused(client, rig) -> None:
 
 
 def test_the_editor_serves_what_a_preview_needs_for_a_backdrop(client) -> None:
-    assert client.get("/backdrop.js").status_code == 200
-    assert client.get("/scenes/plate.js").status_code == 200
-    assert client.get("/scenes/garden/background.json").json()["name"] == "garden"
+    assert client.get("/viewer/backdrop.js").status_code == 200
+    assert client.get("/viewer/scenes/plate.js").status_code == 200
+    assert client.get("/viewer/scenes/garden/background.json").json()["name"] == "garden"
 
 
 def test_a_preset_can_build_the_waist_up_too(client, rig) -> None:
@@ -1802,7 +1802,7 @@ def test_a_face_s_picture_is_kept_until_the_face_changes(client, rig) -> None:
 
 
 def test_a_browser_asks_again_for_the_page_s_scripts(client) -> None:
-    for path in ("/broadcast.html", "/broadcast.js", "/thumbs.js", "/splat.js"):
+    for path in ("/broadcast.html", "/broadcast.js", "/thumbs.js", "/viewer/splat.js"):
         assert client.get(path).headers["cache-control"] == "no-cache", path
 
 

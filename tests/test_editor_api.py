@@ -25,8 +25,6 @@ PAGE = REPO / "src" / "argus_mask" / "editor" / "page"
 # Served by cortex's install_health, outside the app's OpenAPI: its shape is cortex's ServiceHealth.
 OUTSIDE = {"/health"}
 _START = re.compile(r"""(['"`])\.?(?=/[A-Za-z])""")
-# The viewer's scripts the editor serves for its pages: static files, not part of the API.
-VIEWER_SCRIPTS = ("/motion.js", "/splat.js", "/rig.js", "/look.js", "/backdrop.js")
 # A segment chosen at run time that spells a fixed segment of a route, not a parameter: a guided build's step.
 RUN_TIME = {"/guided/{}/candidates/{}/{}"}
 # What follows a path in a call that says its method: json/reach options, or voices.js's post() helper.
@@ -76,8 +74,8 @@ def _requests(source: str) -> set[tuple[str, str]]:
 
 
 def _served_as_files(called: str) -> bool:
-    """Whether *called* is one of the page's own files, or vendored: static mounts, which OpenAPI does not list."""
-    return called.startswith("/vendor/") or called in VIEWER_SCRIPTS or (PAGE / called.lstrip("/")).is_file()
+    """Whether *called* is one of the page's own files or the viewer's: static mounts, which OpenAPI does not list."""
+    return called.startswith("/viewer/") or (PAGE / called.lstrip("/")).is_file()
 
 
 def _covered(called: str, paths: list[str]) -> bool:
@@ -218,9 +216,13 @@ def test_a_route_the_api_lacks_is_caught() -> None:
 
 def test_the_viewers_scripts_are_not_in_the_api() -> None:
     paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
-    assert not [path for path in VIEWER_SCRIPTS if path in paths]
-    served = {route.path for route in create_editor_app(Settings(), EditorSettings()).routes}
-    assert set(VIEWER_SCRIPTS) <= served
+    assert not [path for path in paths if path.startswith("/viewer")]
+
+
+def test_every_change_says_it_may_need_the_token() -> None:
+    for path, operations in json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"].items():
+        for method, operation in operations.items():
+            assert ("security" in operation) == (method != "get"), f"{method} {path}"
 
 
 def test_a_refusal_may_be_a_sentence_in_the_contract() -> None:

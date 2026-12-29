@@ -478,14 +478,21 @@ def editor(
         help="Where the Voices page keeps checked clips and each voice's record; default: ARGUS_MASK_VOICES_DIR "
         "or ./voices",
     ),
+    api_only: bool = Option(
+        False,
+        "--api-only",
+        help="Serve the API without the pages, for a UI served elsewhere (ARGUS_MASK_EDITOR_PAGES=0)",
+    ),
 ) -> None:
     """Run the face editor: build heads from presets with headless Blender and MPFB."""
     from dataclasses import replace
 
     try:
         import uvicorn
+        from argus_cortex.net import is_loopback_host
 
-        from argus_mask.config import EditorSettings
+        from argus_mask.config import EditorSettings, _env
+        from argus_mask.declared import EDITOR_TOKEN
         from argus_mask.editor.app import create_editor_app
     except ImportError as exc:
         raise _fail(f"the editor needs the [server] extra: {exc}") from exc
@@ -510,13 +517,36 @@ def editor(
             ed = replace(ed, recordings_dir=recordings_dir)
         if voices_dir is not None:
             ed = replace(ed, voices_dir=voices_dir)
+        ed = replace(ed, host=host, pages=ed.pages and not api_only)
     except ConfigError as exc:
         raise _fail(str(exc)) from exc
     try:
         editor_app = create_editor_app(cfg, ed)
     except ConfigError as exc:  # a peer URL that is not one (config._peer)
         raise _fail(str(exc)) from exc
+    if not is_loopback_host(host) and not _env(EDITOR_TOKEN):
+        typer.echo(
+            f"Warning: on --host {host} the editor refuses every change until ARGUS_MASK_EDITOR_TOKEN is set "
+            "(openssl rand -hex 32), because anyone who can reach the port could make it. Reads work.",
+            err=True,
+        )
     uvicorn.run(editor_app, host=host, port=port)
+
+
+@app.command("editor-ui")
+def editor_ui(
+    out: Path = Argument(..., help="The directory to write: new, empty, or one this command wrote before"),
+    editor: str = Option(..., "--editor", help="The editor's address as a browser reaches it, e.g. https://host:8111"),
+) -> None:
+    """Write the editor's pages as a static site for another web server, working with the editor at --editor."""
+    from argus_mask.editor.ui import UiError, export_ui
+
+    try:
+        files = export_ui(out, editor)
+    except (UiError, OSError) as exc:
+        raise _fail(str(exc)) from exc
+    typer.echo(f"Wrote {files} files -> {out}")
+    typer.echo("On the editor, set ARGUS_MASK_EDITOR_UI_ORIGINS to the site's origin, and ARGUS_MASK_EDITOR_TOKEN.")
 
 
 @app.command()

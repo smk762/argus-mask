@@ -271,7 +271,7 @@ def test_the_editor_serves_a_splat_face_for_its_previews(tmp_path) -> None:
         reply = client.get("/face/splat-head/model/head.zip?from=export")
         assert reply.status_code == 200 and reply.headers["content-type"] == "application/zip"
         assert client.get("/face/splat-head/model/x.zip?from=export").status_code == 404
-        assert client.get("/splat.js").status_code == 200
+        assert client.get("/viewer/splat.js").status_code == 200
 
 
 def test_inspect_writes_a_manifest_for_a_splat_archive(tmp_path) -> None:

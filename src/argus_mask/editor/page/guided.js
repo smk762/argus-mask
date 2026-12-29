@@ -2,7 +2,7 @@
 // Everything shown (checks, scores, refusals, blockers) comes from GET /guided/{id}. The page never invents a verdict.
 
 import { Stage, talkReady } from './stage.js';
-import { $, el, json, reach, status } from './reach.js';
+import { $, api, el, json, reach, status } from './reach.js';
 
 const enc = encodeURIComponent;
 
@@ -33,7 +33,7 @@ function resultOf(step, candidate) {
 }
 
 function fileUrl(file) {
-  return `/guided/${enc(buildId)}/file/${file.split('/').map(enc).join('/')}`;
+  return api(`/guided/${enc(buildId)}/file/${file.split('/').map(enc).join('/')}`);
 }
 
 function badge(statusName) {
@@ -687,7 +687,7 @@ async function showHead(key, candidate, host) {
   const want = JSON.stringify([head?.sha256 ?? null, limits]);
   if (stage.want !== want) {
     stage.want = want;
-    const url = `/guided/${enc(buildId)}/candidates/${enc(candidate)}/head.zip`;
+    const url = api(`/guided/${enc(buildId)}/candidates/${enc(candidate)}/head.zip`);
     stage.ready = talkReady.then(() => stage.load(url, {}, 'lam-splat', { limits }));
     stage.ready.catch(() => { if (stage.want === want) stage.want = null; });   // a failed load is tried again
   }

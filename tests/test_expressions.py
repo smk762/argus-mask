@@ -210,7 +210,7 @@ def test_the_editor_chooses_defines_and_removes_rest_sets(editor, assets) -> Non
     assert editor.put("/expressions/sets/Bad", json={"weights": {}}).status_code == 422
     assert editor.delete("/expressions/sets/cheery").status_code == 200
     assert editor.delete("/expressions/sets/calm").status_code == 404  # built in
-    assert editor.get("/motion.js").headers["content-type"].startswith("text/javascript")
+    assert editor.get("/viewer/motion.js").headers["content-type"].startswith("text/javascript")
     assert editor.get("/talk.json").json()["fps"] == 30
 
 

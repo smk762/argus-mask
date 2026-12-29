@@ -94,6 +94,7 @@ Or both in containers: `docker compose --profile a2f up --build`, with `ARGUS_MA
 | `argus-mask record --face <id> --out clip.mp4` | Waits for the next session on a face and renders it to a video, offline and frame-exact, with the audio. |
 | `argus-mask serve` | The server and the viewer. Binds `127.0.0.1` unless given `--host`. |
 | `argus-mask editor` | The face editor (port 8111): mesh heads from presets with Blender, and the [guided head builder](#guided-head-builder) for splat heads (`/guided.html`). |
+| `argus-mask editor-ui DIR --editor URL` | Writes the editor's pages as a static site for another web server ([docs](docs/editor-ui.md)). |
 | `argus-mask consent new\|list\|revoke` | Consent records for a real person's face or voice: write one from a signed release, list them, revoke one. See [Consented faces and voices](#consented-faces-and-voices). |
 | `argus-mask schema [--check]` | Writes or checks `schema/mask-wire.schema.json` and the editor's API, `schema/editor-api.openapi.json`. |
 
@@ -284,7 +285,7 @@ argus-mask editor --assets-dir assets \
 - **Adults only.** Age defaults to about 25 (MakeHuman's 0.5); the slider stops at 18 (0.3542), and the preset model and the recipe refuse anything younger.
 - **It only replaces its own faces.** A mesh export keeps `preset.json` beside the model; a guided save keeps `build.json`. A directory with neither (a stock head, a face added by hand) is never overwritten.
 - **Builds and exports go one at a time.** A failed one leaves nothing behind, and the face that was there stays. Guided LAM builds are one at a time too (host memory watched; the `lam-head` lease only while the pipeline runs).
-- **Keep it local.** A build starts Blender. The editor binds `127.0.0.1`, and `/build` and `/export` are behind the same origin and read-only guards as the server's writes.
+- **Keep it local.** A build starts Blender. The editor binds `127.0.0.1`, and `/build` and `/export` are behind the same origin and read-only guards as the server's writes. Bound wider, it refuses every change until you set `ARGUS_MASK_EDITOR_TOKEN`, which each change must then carry. Reads stay open. To serve the pages from another origin, see [docs/editor-ui.md](docs/editor-ui.md).
 
 ### Guided head builder
 
@@ -343,6 +344,9 @@ Every variable mask reads is declared in `src/argus_mask/declared.py`, and [`.en
 | `ARGUS_MASK_CORS_ORIGINS` | empty | Browser origins allowed to open the sockets, comma-separated |
 | `ARGUS_MASK_TRUSTED_HOSTS` | empty | Host names (no port) screens open the server at, comma-separated; an IP address and `localhost` need none |
 | `ARGUS_MASK_READ_ONLY` | off | Refuses every audio source; viewers still connect. The editor refuses builds. |
+| `ARGUS_MASK_EDITOR_TOKEN` | empty | The bearer token every change to the editor must carry. Empty: on loopback its own pages and scripts write without one; on any other `--host` every change is refused |
+| `ARGUS_MASK_EDITOR_UI_ORIGINS` | empty | Origins of an [editor UI served elsewhere](docs/editor-ui.md) (comma-separated, never `*`). Their changes need the token |
+| `ARGUS_MASK_EDITOR_PAGES` | `1` | `0` serves the editor's API without its pages |
 | `ARGUS_MASK_BLENDER` | `blender` | The editor's Blender binary |
 | `ARGUS_MASK_BLENDER_USER` | `$BLENDER_USER_RESOURCES` | Blender's user directory, holding MPFB and its asset packs |
 | `ARGUS_MASK_MPFB_DATA` | under the user directory | MPFB's data directory, if it is somewhere else |

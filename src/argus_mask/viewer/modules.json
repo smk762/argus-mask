@@ -1,0 +1,69 @@
+{
+  "version": "1.0",
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/examples/jsm/": "./vendor/",
+    "jszip": "./vendor/jszip.js"
+  },
+  "modules": {
+    "accessories.js": [
+      "BoneOverlay",
+      "EARPIECE_ON_HEAD",
+      "FACTORIES",
+      "attach",
+      "create",
+      "findBone"
+    ],
+    "backdrop.js": [
+      "Backdrop",
+      "SCENES"
+    ],
+    "look.js": [
+      "Look",
+      "PROFILES",
+      "lookOptions",
+      "partName"
+    ],
+    "motion.js": [
+      "ARKIT",
+      "AXES",
+      "Idle",
+      "LIP_GAINS",
+      "LIP_MARGIN_MM",
+      "Motion",
+      "blend",
+      "cubic",
+      "interpolate",
+      "lipBudget",
+      "lipShaper"
+    ],
+    "rig.js": [
+      "ARMS_DOWN",
+      "BODY",
+      "BodyLife",
+      "GESTURE",
+      "Gestures",
+      "HeadTurn",
+      "NECK_CHAIN",
+      "STANDING",
+      "contactShadow",
+      "setPose"
+    ],
+    "splat.js": [
+      "FADE",
+      "JAW",
+      "SHADOW",
+      "SPLAT_CLOSE",
+      "SPLAT_FRAMING",
+      "SplatHead",
+      "TURN",
+      "eased",
+      "jawCap",
+      "jawKnee",
+      "readSkin",
+      "splatBuilt",
+      "splatFraming",
+      "turnLimit"
+    ]
+  }
+}

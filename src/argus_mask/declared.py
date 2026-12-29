@@ -257,6 +257,28 @@ RECORDINGS_DIR = _mask(
     _EDITOR,
     default="recordings",
 )
+EDITOR_TOKEN = _mask(
+    "EDITOR_TOKEN",
+    "A token every change through the editor then needs, as Authorization: Bearer; its pages ask for it once per tab.\n"
+    "Reads stay open. Unset: an editor on loopback needs none, and one on any other --host refuses every change.\n"
+    "Make one with `openssl rand -hex 32`.",
+    _EDITOR,
+    secret=True,
+)
+EDITOR_UI_ORIGINS = _mask(
+    "EDITOR_UI_ORIGINS",
+    "Origins of an editor UI served elsewhere (docs/editor-ui.md), comma-separated: scheme, host and port, never *.\n"
+    "They may read from the editor, and write with ARGUS_MASK_EDITOR_TOKEN; without that token their writes are refused.",
+    _EDITOR,
+    example="https://mask-editor.example.org",
+)
+EDITOR_PAGES = _mask(
+    "EDITOR_PAGES",
+    "0 serves the editor's API and the viewer's modules without its pages, for a UI served elsewhere.",
+    _EDITOR,
+    default="1",
+    example="0",
+)
 UV = _mask("UV", "The uv binary that runs the lam/ measuring scripts.", _EDITOR, default="uv")
 
 # ── Guided head builder: source portrait and its checks ──────────────

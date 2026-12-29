@@ -21,6 +21,7 @@ $ argus-mask [OPTIONS] COMMAND [ARGS]...
 * `record`: Record the next session on a face as a...
 * `serve`: Run the server: the faces, the two sockets...
 * `editor`: Run the face editor: build heads from...
+* `editor-ui`: Write the editor&#x27;s pages as a static site...
 * `schema`: Emit the wire-contract JSON Schema...
 * `consent`: Consent records for a real person&#x27;s face...
 * `plate`: Plates: backdrops made from a still image...
@@ -206,6 +207,26 @@ $ argus-mask editor [OPTIONS]
 * `--viewer-url <str>`: The origin screens open the viewer at (a TLS proxy on a LAN); default: the server&#x27;s
 * `--recordings-dir <path>`: Where the Broadcast page records clips; default: ARGUS_MASK_RECORDINGS_DIR or ./recordings
 * `--voices-dir <path>`: Where the Voices page keeps checked clips and each voice&#x27;s record; default: ARGUS_MASK_VOICES_DIR or ./voices
+* `--api-only`: Serve the API without the pages, for a UI served elsewhere (ARGUS_MASK_EDITOR_PAGES=0)
+* `--help`: Show this message and exit.
+
+## `argus-mask editor-ui`
+
+Write the editor&#x27;s pages as a static site for another web server, working with the editor at --editor.
+
+**Usage**:
+
+```console
+$ argus-mask editor-ui [OPTIONS] {out}
+```
+
+**Arguments**:
+
+* `out <path>`: The directory to write: new, empty, or one this command wrote before  [required]
+
+**Options**:
+
+* `--editor <str>`: The editor&#x27;s address as a browser reaches it, e.g. https://host:8111  [required]
 * `--help`: Show this message and exit.
 
 ## `argus-mask schema`

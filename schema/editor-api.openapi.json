@@ -6801,11 +6801,18 @@
         "title": "Voices",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "editorToken": {
+        "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
     "title": "Argus Mask face editor",
-    "version": "1.4"
+    "version": "1.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6852,6 +6859,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6863,6 +6873,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Alias Remove"
       },
       "put": {
@@ -6900,6 +6916,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6911,6 +6930,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Alias Set"
       }
     },
@@ -7018,6 +7043,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7029,6 +7057,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Push"
       }
     },
@@ -7056,6 +7090,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7067,6 +7104,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Say"
       }
     },
@@ -7153,6 +7196,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7164,6 +7210,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Stop"
       }
     },
@@ -7191,6 +7243,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7202,6 +7257,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Build"
       }
     },
@@ -7315,6 +7376,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7326,6 +7390,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Export"
       }
     },
@@ -7383,6 +7453,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7394,6 +7467,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Choose"
       }
     },
@@ -7422,6 +7501,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7433,6 +7515,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Remove"
       },
       "put": {
@@ -7469,6 +7557,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7480,6 +7571,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Define"
       }
     },
@@ -7712,6 +7809,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7723,6 +7823,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Favourite"
       }
     },
@@ -7766,6 +7872,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7777,6 +7886,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Create"
       }
     },
@@ -7946,6 +8061,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -7957,6 +8075,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Age"
       }
     },
@@ -8012,6 +8136,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8023,6 +8150,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Lam Build"
       }
     },
@@ -8111,6 +8244,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8122,6 +8258,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Likeness"
       }
     },
@@ -8170,6 +8312,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8181,6 +8326,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Overrule"
       }
     },
@@ -8219,6 +8370,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8230,6 +8384,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Rest"
       }
     },
@@ -8277,6 +8437,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8288,6 +8451,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Pick"
       }
     },
@@ -8342,6 +8511,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8353,6 +8525,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Restyle"
       }
     },
@@ -8400,6 +8578,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8411,6 +8592,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Upload"
       }
     },
@@ -8449,6 +8636,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8460,6 +8650,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Speech"
       }
     },
@@ -8498,6 +8694,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8509,6 +8708,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Turns"
       }
     },
@@ -8730,6 +8935,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8741,6 +8949,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Job Stop"
       }
     },
@@ -8780,6 +8994,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8791,6 +9008,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Overrule Face"
       }
     },
@@ -8830,6 +9053,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8841,6 +9067,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Pick"
       }
     },
@@ -8925,6 +9157,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8936,6 +9171,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Portrait Check"
       }
     },
@@ -8982,6 +9223,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8993,6 +9237,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Save"
       }
     },
@@ -9032,6 +9282,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9043,6 +9296,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Scene"
       }
     },
@@ -9082,6 +9341,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9093,6 +9355,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Generate"
       }
     },
@@ -9270,6 +9538,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9281,6 +9552,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Pack Install"
       }
     },
@@ -9461,6 +9738,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9472,6 +9752,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Delete"
       }
     },
@@ -9559,6 +9845,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9570,6 +9859,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Rename"
       }
     },
@@ -9744,6 +10039,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9755,6 +10053,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Scene Choose"
       }
     },
@@ -9846,6 +10150,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9857,6 +10164,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Screen Test"
       }
     },
@@ -9975,6 +10288,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9986,6 +10302,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Store Thumb"
       }
     },
@@ -10060,6 +10382,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10071,6 +10396,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Assess"
       }
     },
@@ -10124,6 +10455,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10135,6 +10469,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Check"
       }
     },
@@ -10203,6 +10543,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10214,6 +10557,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Create"
       }
     },
@@ -10241,6 +10590,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10252,6 +10604,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Generate"
       }
     },
@@ -10338,6 +10696,9 @@
             },
             "description": "The file"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10349,6 +10710,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Try"
       }
     },
@@ -10389,6 +10756,9 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10400,6 +10770,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Delete"
       }
     },

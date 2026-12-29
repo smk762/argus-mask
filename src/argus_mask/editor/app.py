@@ -89,8 +89,10 @@ import numpy as np
 import structlog
 from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
+from argus_cortex.net import is_loopback_host
+from argus_cortex.server import WriteGuard, api_token, api_token_required
 from argus_cortex.service import DependencyCheck, install_health
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi import Path as InPath
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -112,6 +114,7 @@ from argus_mask.config import (
     TurnsSettings,
 )
 from argus_mask.consent import ConsentStore, refusal, service_voice_id, voice_disclosed, voice_of, voice_refusal
+from argus_mask.declared import EDITOR_TOKEN
 from argus_mask.editor import replies
 from argus_mask.editor.age import AgeError, AgeJobs
 from argus_mask.editor.age import Busy as ReadingAge
@@ -605,9 +608,28 @@ def create_editor_app(
         await age.stop_all()
 
     # The version is the API's own (editor/api.py), not the package's: /health carries both.
-    app = FastAPI(title="Argus Mask face editor", version=EDITOR_API_VERSION, lifespan=lifespan)
+    # With ARGUS_MASK_EDITOR_TOKEN set, every route that is not a read needs it, one added later too. Unset, an
+    # editor on loopback is open to its own pages and to scripts, and refuses a UI on another origin (below); one on
+    # any other address refuses every change.
+    app = FastAPI(
+        title="Argus Mask face editor",
+        version=EDITOR_API_VERSION,
+        lifespan=lifespan,
+        dependencies=[Depends(api_token(EDITOR_TOKEN, open_without_token=is_loopback_host(ed.host)))],
+    )
     app.state.builder = builder
-    origin_refusal = install_guards(app, cfg)
+
+    def ui_without_token(_scope: Any, headers: Any) -> str | None:  # noqa: ANN401 - a cortex Refuse
+        origin = headers.get("origin")
+        if origin in ed.ui_origins and not api_token_required(EDITOR_TOKEN, open_without_token=True):
+            return (
+                f"a UI at {origin} may change things here only with a token, and the editor has none: "
+                "set ARGUS_MASK_EDITOR_TOKEN on the editor and restart it"
+            )
+        return None
+
+    app.add_middleware(WriteGuard, refuse=ui_without_token)
+    origin_refusal = install_guards(app, cfg, ed.ui_origins)
 
     @app.middleware("http")
     async def ask_again(request: Request, call_next: Any) -> Response:
@@ -620,7 +642,12 @@ def create_editor_app(
 
     async def own_health() -> dict:
         reason = await asyncio.to_thread(builder.check)
-        return {"ready": reason is None, "reason": reason, "building": builder.busy}
+        return {
+            "ready": reason is None,
+            "reason": reason,
+            "building": builder.busy,
+            "api_token_required": api_token_required(EDITOR_TOKEN, open_without_token=is_loopback_host(ed.host)),
+        }
 
     async def revoked_voices() -> DependencyCheck:
         left = len(await asyncio.to_thread(retractions.left))
@@ -1611,7 +1638,8 @@ def create_editor_app(
         given = given.strip()
         if given and given not in cfg.voice_services:
             why = origin_refusal(request.scope, request.headers)
-            if why is None and request.headers.get("sec-fetch-site") == "cross-site":
+            named = request.headers.get("origin") in ed.ui_origins  # our own UI, on another origin
+            if why is None and not named and request.headers.get("sec-fetch-site") == "cross-site":
                 why = "a cross-site request may not name a TTS service"
             unmarked = "origin" not in request.headers and "x-argus-mask" not in request.headers
             ours = request.headers.get("sec-fetch-site") in ("same-origin", "none")
@@ -2099,34 +2127,9 @@ def create_editor_app(
             raise HTTPException(404, "no such broadcast running")
         return {"stopping": job_id}
 
-    # The viewer's scripts, for the pages: static files like theirs, not part of the API (editor/api.py).
-    @app.get("/motion.js", include_in_schema=False)
-    def motion() -> FileResponse:
-        # The lip budget, rest sets and idle life, shared with the viewer.
-        return FileResponse(VIEWER_DIR / "motion.js", media_type="text/javascript")
-
-    @app.get("/splat.js", include_in_schema=False)
-    def splat() -> FileResponse:
-        # LAM Gaussian-splat heads, driven as the viewer drives them: the previews of a splat face use it.
-        return FileResponse(VIEWER_DIR / "splat.js", media_type="text/javascript")
-
-    @app.get("/rig.js", include_in_schema=False)
-    def rig() -> FileResponse:
-        # A rigged head's turn at the neck, as the viewer does it.
-        return FileResponse(VIEWER_DIR / "rig.js", media_type="text/javascript")
-
-    @app.get("/look.js", include_in_schema=False)
-    def look() -> FileResponse:
-        # The viewer's lighting and materials, so the editor's previews look as the face will on a screen.
-        return FileResponse(VIEWER_DIR / "look.js", media_type="text/javascript")
-
-    @app.get("/backdrop.js", include_in_schema=False)
-    def backdrop() -> FileResponse:
-        # The viewer's backdrops, so a face's preview shows the scene it will have on a screen.
-        return FileResponse(VIEWER_DIR / "backdrop.js", media_type="text/javascript")
-
-    # three.js is the viewer's vendored copy, and the scenes the viewer's: one copy of each in the package.
-    app.mount("/vendor", StaticFiles(directory=VIEWER_DIR / "vendor"), name="vendor")
-    app.mount("/scenes", StaticFiles(directory=VIEWER_DIR / "scenes"), name="scenes")
-    app.mount("/", StaticFiles(directory=PAGE_DIR, html=True), name="page")
+    # The viewer's own modules, scenes and vendored libraries: one copy in the package, for these pages and for a UI
+    # served elsewhere (viewer/modules.json lists what such a UI may import; docs/editor-ui.md).
+    app.mount("/viewer", StaticFiles(directory=VIEWER_DIR), name="viewer")
+    if ed.pages:
+        app.mount("/", StaticFiles(directory=PAGE_DIR, html=True), name="page")
     return app

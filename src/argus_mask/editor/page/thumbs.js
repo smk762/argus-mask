@@ -30,7 +30,8 @@ async function render(id, place) {
   const url = await stage.snapshot(WIDTH, HEIGHT);
   // Kept for the next page. One that cannot be (a read-only editor) is still shown here.
   const body = await (await fetch(url)).blob();
-  await fetch(`/thumb/${encodeURIComponent(id)}?from=${place}&model=${manifest.model.sha256}`,
-    { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body }).catch(() => {});
+  // Nor is a token asked for: nobody pressed anything.
+  await reach(`/thumb/${encodeURIComponent(id)}?from=${place}&model=${manifest.model.sha256}`,
+    { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body }, { ask: false }).catch(() => {});
   return url;
 }
