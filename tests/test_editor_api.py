@@ -407,16 +407,22 @@ def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     assert "403" in operation["responses"]
 
 
-def _untyped(schema: dict) -> bool:
+def _untyped(schema: dict | bool) -> bool:
     """Whether *schema* says nothing of what is in it: any object, or a list or dict of any object."""
+    if isinstance(schema, bool):
+        return schema
     if "$ref" in schema or "oneOf" in schema or "anyOf" in schema or "properties" in schema:
         return False
     if schema.get("type") == "array":
         return _untyped(schema.get("items", {}))
     if schema.get("type") == "object":
-        inner = schema.get("additionalProperties", True)
-        return inner is True or _untyped(inner)
+        return _untyped(schema.get("additionalProperties", True))
     return "type" not in schema
+
+
+def test_untyped_handles_boolean_additional_properties() -> None:
+    assert not _untyped({"type": "object", "additionalProperties": False})
+    assert _untyped({"type": "object", "additionalProperties": True})
 
 
 def test_every_answer_says_what_is_in_it() -> None:
