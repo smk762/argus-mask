@@ -34,7 +34,8 @@ For the repo's scope, #377 names two: the suite (mask, echo's voices, darkroom),
 
 ## Decision
 
-- **A dedicated UI repo covers mask alone.** The suite's `SUITE.md` already gives the suite-wide UI to argus-studio.
+- **A dedicated UI repo covers mask alone.** argus-studio shows how the packages work together (combined workflows);
+  every other demo UI features its own package (smk762 on #403).
 - `ARGUS_MASK_EDITOR_UI_ORIGINS` lists the origins that may use the editor. Never `*`.
 - `ARGUS_MASK_EDITOR_TOKEN`, checked by cortex's `api_token` on the whole app, is needed for every change once set.
   Unset, an editor on loopback lets
@@ -61,4 +62,4 @@ If the editor has to be reachable from a network that is not trusted: reads woul
 ## Sources
 
 - smk762/argus-mask#216, #377, #378 and #379.
-- argus-cortex `SUITE.md` (argus-studio's row).
+- argus-cortex `SUITE.md` (argus-studio's row); smk762/argus-mask#403 (the scope of a UI repo).
