@@ -126,8 +126,21 @@ def _read_reply(reply: object, deadline: float, url: str) -> bytes | dict:
 
 def connect(ws_url: str, **options):  # noqa: ANN003, ANN201
     """A /drive socket, with the server's token (``A2F_TOKEN`` here too, so it is never on the command line)."""
+    from argus_cortex.net import plaintext_credential_host  # noqa: PLC0415
+
     token = os.environ.get("A2F_TOKEN", "").strip()
-    headers = {"Authorization": f"Bearer {token}"} if token else None
+    headers = None
+    if token:
+        parts = urllib.parse.urlsplit(ws_url)
+        scheme = {"ws": "http", "wss": "https"}.get(parts.scheme.lower(), parts.scheme)
+        check_url = urllib.parse.urlunsplit((scheme, parts.netloc, parts.path, parts.query, parts.fragment))
+        refused = plaintext_credential_host(check_url)
+        if refused is not None:
+            raise ValueError(
+                f"A2F_TOKEN is not sent to {refused} over plain ws: give the A2F server a wss:// address, "
+                "or list the host in ARGUS_PLAIN_HTTP_KEY_HOSTS"
+            )
+        headers = {"Authorization": f"Bearer {token}"}  # nosemgrep: credential-plain-http
     return websockets.connect(ws_url, proxy=None, additional_headers=headers, **options)
 
 

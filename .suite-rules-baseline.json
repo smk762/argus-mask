@@ -61,12 +61,6 @@
    "count": 1
   },
   {
-   "rule": "credential-plain-http",
-   "path": "a2f/check.py",
-   "text": "headers = {\"Authorization\": f\"Bearer {token}\"} if token else None",
-   "count": 1
-  },
-  {
    "rule": "data-path-join",
    "path": "src/argus_mask/editor/guided.py",
    "text": "elif held.exists():",
