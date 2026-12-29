@@ -286,3 +286,31 @@ def test_read_reply_fails_immediately_when_no_time_remains(monkeypatch: pytest.M
 
     result = check._read_reply(UnreadReply(), 100.0, "http://127.0.0.1/health")
     assert isinstance(result, dict) and "did not finish answering" in result["error"]
+
+
+def test_connect_refuses_token_over_plain_ws_to_remote_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A2F_TOKEN is never sent over plain ws:// to a remote host unless opted into via ARGUS_PLAIN_HTTP_KEY_HOSTS."""
+    monkeypatch.setenv("A2F_TOKEN", "secret-token")
+    monkeypatch.delenv("ARGUS_PLAIN_HTTP_KEY_HOSTS", raising=False)
+    calls: list[tuple[str, dict | None]] = []
+
+    def fake_connect(url: str, *, additional_headers=None, **_kwargs):  # noqa: ANN001, ANN202
+        calls.append((url, additional_headers))
+        return object()
+
+    monkeypatch.setattr(check.websockets, "connect", fake_connect)
+
+    with pytest.raises(ValueError, match="A2F_TOKEN is not sent"):
+        check.connect("ws://remote.example:8112/drive")
+    assert calls == []
+
+    check.connect("ws://127.0.0.1:8112/drive")
+    check.connect("wss://remote.example:8112/drive")
+    monkeypatch.setenv("ARGUS_PLAIN_HTTP_KEY_HOSTS", "remote.example")
+    check.connect("ws://remote.example:8112/drive")
+    assert [url for url, _ in calls] == [
+        "ws://127.0.0.1:8112/drive",
+        "wss://remote.example:8112/drive",
+        "ws://remote.example:8112/drive",
+    ]
+    assert all(h == {"Authorization": "Bearer secret-token"} for _, h in calls)
