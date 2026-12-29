@@ -23,3 +23,9 @@ def test_reply_subclass_strict_override_is_honoured(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(Reply, "strict", True)
     assert LooseChild.model_validate({"name": "a", "extra_field": 1}).model_dump() == {"name": "a", "extra_field": 1}
+
+
+def test_malformed_ipv6_origin_raises_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ARGUS_MASK_EDITOR_UI_ORIGINS", "http://[::1")
+    with pytest.raises(ConfigError, match="ARGUS_MASK_EDITOR_UI_ORIGINS"):
+        EditorSettings.from_env()

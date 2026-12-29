@@ -147,11 +147,13 @@ class Settings:
 
 def _origin(raw: str) -> str:
     """*raw* as a browser writes an ``Origin``: scheme, host and port alone."""
-    url = urlsplit(raw)
     try:
+        url = urlsplit(raw)
         port = url.port
-    except ValueError:
-        port = -1
+    except ValueError as exc:
+        raise ConfigError(
+            f"ARGUS_MASK_EDITOR_UI_ORIGINS {raw!r}: give the UI's origin alone, like https://mask-editor.example.org"
+        ) from exc
     plain = url.scheme in ("http", "https") and url.hostname and port != -1 and not (url.username or url.password)
     if not plain or url.path not in ("", "/") or url.query or url.fragment or "*" in raw:
         raise ConfigError(
