@@ -250,10 +250,17 @@ async function openReview(row, place = main(row), framing = 'head') {
 // The backdrop a face shows on screens that do not ask for one (scenes.json), previewed on the stage. An exported
 // face keeps the choice; a preview only previews, as for rest sets.
 async function backdropPicker(row, place, token, splatHead) {
+  const failed = [];
+  const load = (path, fallback) => json(path).catch((err) => {
+    failed.push(`${path} (${err?.message || err})`);
+    return fallback;
+  });
   const [scenes, chosen, shots] = await Promise.all([
-    json('/scenes').catch(() => []), json('/scenes/faces').catch(() => ({})), json('/scenes/shots').catch(() => ({})),
+    load('/scenes', []), load('/scenes/faces', {}), load('/scenes/shots', {}),
   ]);
   if (token !== reviewSeq) return null;   // a later review has the stage
+  const readFailed = failed.length > 0;
+  if (readFailed) status(`Saved backdrop/shot could not be read (${failed.join(', ')}): previewing only until reloaded.`, true);
   const current = place === 'export' ? chosen[row.id] || '' : '';
   // A splat head's shot, chosen with the backdrop: some want the head close, some a floating head with room around.
   const shot = el('select', { id: 'm-shot', ariaLabel: 'Shot' },
@@ -263,17 +270,22 @@ async function backdropPicker(row, place, token, splatHead) {
   shot.value = place === 'export' ? shots[row.id] || '' : '';
   shot.hidden = !splatHead;
   stage.setShot(shot.value);
+  const sceneOptions = scenes.map((s) => el('option', {
+    value: s.name,
+    textContent: `${s.title} (${s.name}${s.built_in ? '' : ', yours'})${s.cleared ? '' : ': your own screens only'}`,
+  }));
+  if (current && !scenes.some((s) => s.name === current)) {
+    sceneOptions.unshift(el('option', { value: current, textContent: `${current} (saved, not listed)` }));
+  }
   const select = el('select', { id: 'm-scene', ariaLabel: 'Backdrop' },
     el('option', { value: '', textContent: 'None: a plain background' }),
-    ...scenes.map((s) => el('option', {
-      value: s.name,
-      textContent: `${s.title} (${s.name}${s.built_in ? '' : ', yours'})${s.cleared ? '' : ': your own screens only'}`,
-    })));
+    ...sceneOptions);
   select.value = current;
   const show = (name) => stage.setScene(name).catch((err) => status(`The backdrop could not be shown: ${err.message}`, true));
   show(current);
   const save = async () => {
     if (place !== 'export') { status('Previewing only: export the face to keep a backdrop.'); return; }
+    if (readFailed) { status('Previewing only: saved backdrop/shot could not be read; reopen to save.', true); return; }
     try {
       const body = { scene: select.value || null, shot: splatHead ? shot.value || null : null };
       await json(`/scenes/faces/${enc(row.id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

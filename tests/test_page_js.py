@@ -2243,3 +2243,53 @@ console.log(JSON.stringify({{ names: clips.map((c) => c.name), note: $('gen-note
 """)
     assert out["names"] == ["candidate-1.wav"]
     assert "waveform did not load" in out["note"]
+
+
+def test_backdrop_picker_refuses_save_when_read_fails_and_preserves_unlisted_scene() -> None:
+    """A failed read of /scenes, /scenes/faces or /scenes/shots reports an error and blocks PUT; a saved scene not in
+    /scenes gets a placeholder option so changing the shot does not clear it."""
+    source = (PAGE / "faces.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const enc = encodeURIComponent;
+const reviewSeq = 1;
+const stage = {{ setShot() {{}}, setScene: async () => {{}} }};
+const statuses = [];
+const status = (msg, err = false) => statuses.push({{ msg, err }});
+const puts = [];
+let mode = 'fail_shots';
+const json = async (url, opts) => {{
+  if (opts?.method === 'PUT') {{ puts.push({{ url, body: JSON.parse(opts.body) }}); return {{}}; }}
+  if (mode === 'fail_shots') {{
+    if (url === '/scenes') return [{{ name: 'studio', title: 'Studio', built_in: true, cleared: true }}];
+    if (url === '/scenes/faces') return {{ holly: 'studio' }};
+    if (url === '/scenes/shots') throw new Error('503');
+  }}
+  if (mode === 'unlisted') {{
+    if (url === '/scenes') return [{{ name: 'studio', title: 'Studio', built_in: true, cleared: true }}];
+    if (url === '/scenes/faces') return {{ holly: 'retired-plate' }};
+    if (url === '/scenes/shots') return {{ holly: 'close' }};
+  }}
+  return {{}};
+}};
+{_function(source, "async function backdropPicker(")}
+const [, sel1, shot1] = await backdropPicker({{ id: 'holly' }}, 'export', 1, true);
+sel1.value = 'studio';
+sel1.onchange();
+await tick();
+const putsAfterFail = puts.length;
+const errReported = statuses.some((s) => s.err);
+
+mode = 'unlisted';
+const [, sel2, shot2] = await backdropPicker({{ id: 'holly' }}, 'export', 1, true);
+const hasPlaceholder = sel2.options.some((o) => o.value === 'retired-plate');
+shot2.value = 'wide';
+shot2.onchange();
+await tick();
+console.log(JSON.stringify({{ putsAfterFail, errReported, hasPlaceholder, lastPut: puts.at(-1) }}));
+""")
+    assert out["putsAfterFail"] == 0
+    assert out["errReported"] is True
+    assert out["hasPlaceholder"] is True
+    assert out["lastPut"]["body"] == {"scene": "retired-plate", "shot": "wide"}
+
