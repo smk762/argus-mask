@@ -613,3 +613,54 @@ def test_download_progress_does_not_regress_on_url_fallback(tmp_path: Path) -> N
     assert seen, "expected progress updates"
     assert all(b >= a for a, b in zip(seen, seen[1:], strict=False)), seen
     assert seen[-1] == len(data)
+
+
+def test_unpack_opens_zip_once_without_toctou_reopen(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Planning and extraction read the same open ZipFile, so replacing the path between them has no effect."""
+    from argus_mask.editor import packs as packs_mod
+
+    good = pack_zip(extra={"hair/neat_bun/a.txt": b"original"})
+    swapped = pack_zip(extra={"hair/neat_bun/a.txt": b"tampered"})
+    path = zip_file(tmp_path, good)
+    real_zipfile = zipfile.ZipFile
+    opens = 0
+
+    def spy_zipfile(file, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        nonlocal opens
+        opens += 1
+        zf = real_zipfile(file, *args, **kwargs)
+        if opens == 1:
+            # Replace the file on disk while the first handle is open (unlink+write keeps the open fd intact).
+            tmp = tmp_path / "swap.zip"
+            tmp.write_bytes(swapped)
+            tmp.replace(path)
+        return zf
+
+    monkeypatch.setattr(packs_mod.zipfile, "ZipFile", spy_zipfile)
+    unpack(path, data_dir, "hair09")
+    assert opens == 1
+    assert (data_dir / "hair/neat_bun/a.txt").read_bytes() == b"original"
+
+
+def test_unpack_rejects_zip_bomb_with_forged_file_size(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A member whose decompressed stream exceeds its declared header or MAX_UNPACKED is refused."""
+    from argus_mask.editor import packs as packs_mod
+
+    monkeypatch.setattr(packs_mod, "MAX_UNPACKED", 4096)
+    path = zip_file(tmp_path, pack_zip(extra={"hair/neat_bun/bomb.bin": b"0123456789"}))
+    real_open = zipfile.ZipFile.open
+
+    def inflated_open(self, name, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        member = name.filename if isinstance(name, zipfile.ZipInfo) else name
+        if member == "hair/neat_bun/bomb.bin":
+            return io.BytesIO(b"\x00" * 16384)
+        return real_open(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", inflated_open)
+    with pytest.raises(PackError, match="header declared|unpacks to more"):
+        unpack(path, data_dir, "hair09")
+    assert files_under(data_dir) == set()

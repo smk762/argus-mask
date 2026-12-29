@@ -436,3 +436,36 @@ def test_non_object_likeness_json_records_failed_check(rig: Rig) -> None:
         assert found.checks[0].name == "likeness" and found.checks[0].verdict == "failed"
         assert "JSON object" in (found.checks[0].reason or "")
         assert "AttributeError" not in (job.error or "")
+
+
+def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
+    """A symlink in any parent component is refused, not just a symlink at the final file."""
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    (real_dir / "likeness.json").write_text('{"scores": {}}', encoding="utf-8")
+    link_dir = tmp_path / "link"
+    link_dir.symlink_to(real_dir)
+    with pytest.raises(OSError):
+        likeness._written(link_dir / "likeness.json")
+
+
+async def test_said_kills_and_reaps_child_on_oversized_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past SAID_MAX_BYTES, _said kills and reaps the child before raising LikenessError."""
+    import sys
+
+    monkeypatch.setattr(likeness, "SAID_MAX_BYTES", 1024)
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import sys, time; sys.stdout.buffer.write(b'x' * 65536); sys.stdout.buffer.flush(); time.sleep(60)",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        with pytest.raises(likeness.LikenessError, match="was stopped"):
+            await likeness._said(proc)
+        assert proc.returncode is not None, "child process was left running after oversized stdout"
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
