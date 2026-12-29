@@ -17,6 +17,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from argus_mask.config import EditorSettings, LikenessSettings, Settings
+from argus_mask.editor import likeness
 from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.guided import Check, GuidedError, GuidedStore, NotReady, StepResult
 from argus_mask.editor.likeness import PORTRAIT, RENDER, Busy, LikenessJobs
@@ -297,6 +298,42 @@ for arg in "$@"; do
 done
 exec sleep 60
 """
+
+
+@pytest.mark.parametrize("kind", ["link", "fifo", "folder", "huge"])
+async def test_only_a_plain_file_of_scores_is_read_from_the_container(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """The container can put a link at likeness.json: followed, a file of the host's would go into the record."""
+    monkeypatch.setattr(likeness, "SCORES_MAX_BYTES", 1 << 12, raising=False)
+    secret = tmp_path / "host-secret.json"
+    secret.write_text(json.dumps({"scores": SCORES, "secret": "host only"}))
+    padded = json.dumps({"scores": SCORES, "pad": "x" * (1 << 12)})
+    (rig.fake / "huge.json").write_text(padded)
+    makes = {
+        "link": f'ln -s "{secret}" "$work/likeness.json"',
+        "fifo": 'mkfifo "$work/likeness.json"',
+        "folder": 'mkdir "$work/likeness.json"',
+        "huge": 'cp "$FAKE/huge.json" "$work/likeness.json"',
+    }
+    docker = Path(rig.settings.docker)
+    docker.write_text(DOCKER.replace('cp "$FAKE/scores.json" "$work/likeness.json"', makes[kind]))
+    rig.built()
+    job, found = await score(rig)
+    assert (job.state, job.status) == ("failed", "failed")
+    assert found.scores == {} and found.outputs == []
+    assert not list((rig.store.root / "guide").rglob("likeness.json"))
+
+
+async def test_a_script_that_will_not_stop_talking_is_stopped(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(likeness, "SAID_MAX_BYTES", 1 << 20, raising=False)
+    docker = Path(rig.settings.docker)
+    docker.write_text('#!/usr/bin/env bash\necho "$1" >> "$FAKE/asked"\n[ "$1" = kill ] || exec yes chatter\n')
+    rig.built()
+    job, found = await score(rig, timeout_s=8)
+    assert job.state == "failed" and found is None
+    assert "printed more than 1 MiB" in job.error and "chatter" in job.error and len(job.error) < 1000
+    assert "kill" in (rig.fake / "asked").read_text().split()
 
 
 @pytest.mark.parametrize("ended", ["stopped", "timed out"])
