@@ -148,10 +148,40 @@ def test_an_api_only_editor_serves_the_api_and_the_viewers_modules_without_pages
 # ---- the viewer's modules -----------------------------------------------------------------------------
 
 
+_EXPORT_DECL = re.compile(r"^export\s+(?:async\s+)?(?:const|let|var|function\s*\*?|class)\s+(\w+)")
+
+
+def _exports_in(source: str, name: str) -> list[str]:
+    exports: list[str] = []
+    for line in source.splitlines():
+        if re.match(r"^export(?:\s|\{)", line):
+            match = _EXPORT_DECL.match(line)
+            assert match is not None, f"{name}: list this kind of export too: {line!r}"
+            exports.append(match.group(1))
+    return sorted(exports)
+
+
 def _exports(name: str) -> list[str]:
-    source = (VIEWER / name).read_text(encoding="utf-8")
-    assert not re.search(r"^export\s*(\{|default)", source, re.M), f"{name}: list this kind of export too"
-    return sorted(re.findall(r"^export (?:async )?(?:const|let|function|class) (\w+)", source, re.M))
+    return _exports_in((VIEWER / name).read_text(encoding="utf-8"), name)
+
+
+def test_exports_handles_var_and_generators_and_rejects_unknown() -> None:
+    src = "\n".join(
+        [
+            "export const a = 1;",
+            "export let b = 2;",
+            "export var c = 3;",
+            "export function d() {}",
+            "export function* e() {}",
+            "export async function* f() {}",
+            "export class G {}",
+        ]
+    )
+    assert _exports_in(src, "sample.js") == ["G", "a", "b", "c", "d", "e", "f"]
+    with pytest.raises(AssertionError, match="list this kind of export too"):
+        _exports_in("export { a };", "sample.js")
+    with pytest.raises(AssertionError, match="list this kind of export too"):
+        _exports_in("export default 1;", "sample.js")
 
 
 def test_the_module_list_names_every_shared_module_and_what_it_exports() -> None:
