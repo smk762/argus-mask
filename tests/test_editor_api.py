@@ -439,3 +439,20 @@ def test_an_answer_with_an_unlisted_field_fails_the_tests_and_still_reaches_a_cl
         Removed.model_validate({"removed": "a", "also": 1})
     monkeypatch.setattr(Reply, "strict", False)  # as the editor runs
     assert Removed.model_validate({"removed": "a", "also": 1}).model_dump() == {"removed": "a", "also": 1}
+
+
+def test_scene_and_rest_write_surfaces_constrain_names() -> None:
+    """Scene and rest-set names accepted on write carry the same name grammar as the service's own checks."""
+    from argus_mask.models import FACE_ID_PATTERN, SCENE_NAME_PATTERN
+
+    spec = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    schemas = spec["components"]["schemas"]
+    for model_name in ("SceneChoice", "GuidedScene"):
+        str_branch = next(b for b in schemas[model_name]["properties"]["scene"]["anyOf"] if b.get("type") == "string")
+        assert str_branch.get("pattern") == SCENE_NAME_PATTERN
+    rest_branch = next(b for b in schemas["RestChoice"]["properties"]["set"]["anyOf"] if b.get("type") == "string")
+    assert rest_branch.get("pattern") == FACE_ID_PATTERN
+    for method in ("put", "delete"):
+        params = spec["paths"]["/expressions/sets/{name}"][method]["parameters"]
+        name_param = next(p for p in params if p["name"] == "name")
+        assert name_param["schema"].get("pattern") == FACE_ID_PATTERN

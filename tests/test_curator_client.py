@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import contextlib
 from unittest.mock import MagicMock
 from urllib import error
+
+import pytest
 
 from argus_mask.editor.curator import CuratorClient, CuratorError
 
@@ -28,7 +29,7 @@ def test_httperror_close_called_on_error() -> None:
 
     client = CuratorClient(url="http://localhost:8000", opener=opener_side_effect)
 
-    with contextlib.suppress(CuratorError):
+    with pytest.raises(CuratorError):
         client._call("GET", "/test", b"")
 
     # Verify that close() was called on the HTTPError's response
