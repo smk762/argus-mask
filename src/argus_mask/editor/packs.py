@@ -293,11 +293,24 @@ def unpack(zip_path: Path, data_dir: Path, pack_id: str) -> dict:
             todo, skipped = _plan(zf, data_dir, pack_id)
             staging = root / _STAGING / uuid.uuid4().hex[:12]
             staging.mkdir(parents=True)
+            written_total = 0
             for info, rel in todo:
                 out = staging / rel
                 out.parent.mkdir(parents=True, exist_ok=True)
+                written_member = 0
                 with zf.open(info) as src, out.open("xb") as dst:
-                    shutil.copyfileobj(src, dst, 1 << 20)
+                    while True:
+                        remaining = min(info.file_size - written_member, MAX_UNPACKED - written_total)
+                        chunk = src.read(min(1 << 20, remaining + 1))
+                        if not chunk:
+                            break
+                        written_member += len(chunk)
+                        written_total += len(chunk)
+                        if written_member > info.file_size:
+                            raise PackError(f"{rel} unpacked to more bytes than its header declared")
+                        if written_total > MAX_UNPACKED:
+                            raise PackError(f"the zip unpacks to more than {MAX_UNPACKED // 2**30} GB")
+                        dst.write(chunk)
         index = PurePosixPath("packs", f"{pack_id}.json")
         for _, rel in sorted(todo, key=lambda t: t[1] == index):
             target = root / rel  # nosemgrep: inter-path-join plan() held each member under root with safe_join
