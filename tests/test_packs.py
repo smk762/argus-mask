@@ -613,3 +613,33 @@ def test_download_progress_does_not_regress_on_url_fallback(tmp_path: Path) -> N
     assert seen, "expected progress updates"
     assert all(b >= a for a, b in zip(seen, seen[1:], strict=False)), seen
     assert seen[-1] == len(data)
+
+
+def test_unpack_opens_zip_once_without_toctou_reopen(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Planning and extraction read the same open ZipFile, so replacing the path between them has no effect."""
+    from argus_mask.editor import packs as packs_mod
+
+    good = pack_zip(extra={"hair/neat_bun/a.txt": b"original"})
+    swapped = pack_zip(extra={"hair/neat_bun/a.txt": b"tampered"})
+    path = zip_file(tmp_path, good)
+    real_zipfile = zipfile.ZipFile
+    opens = 0
+
+    def spy_zipfile(file, *args, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
+        nonlocal opens
+        opens += 1
+        zf = real_zipfile(file, *args, **kwargs)
+        if opens == 1:
+            # Replace the file on disk while the first handle is open (unlink+write keeps the open fd intact).
+            tmp = tmp_path / "swap.zip"
+            tmp.write_bytes(swapped)
+            tmp.replace(path)
+        return zf
+
+    monkeypatch.setattr(packs_mod.zipfile, "ZipFile", spy_zipfile)
+    unpack(path, data_dir, "hair09")
+    assert opens == 1
+    assert (data_dir / "hair/neat_bun/a.txt").read_bytes() == b"original"
+

@@ -217,6 +217,50 @@ def _same(path: Path, zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bool:
     return a.digest() == b.digest()
 
 
+def _plan(zf: zipfile.ZipFile, data_dir: Path, pack_id: str) -> tuple[list[tuple[zipfile.ZipInfo, PurePosixPath]], int]:
+    """Plan an unpack against an already-open *zf* so planning and extraction read the same archive."""
+    infos = zf.infolist()
+    if len(infos) > MAX_MEMBERS:
+        raise PackError(f"the zip has {len(infos)} members; more than {MAX_MEMBERS} is not a pack")
+    if sum(i.file_size for i in infos) > MAX_UNPACKED:
+        raise PackError(f"the zip unpacks to more than {MAX_UNPACKED // 2**30} GB")
+    root = data_dir.resolve()
+    todo: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
+    skipped = 0
+    conflicts: list[str] = []
+    names: set[str] = set()
+    for info in infos:
+        rel = _member_path(info)
+        if rel is None:
+            continue
+        # cortex's safe_join: the member's path resolved until it stops changing, then checked against the root.
+        try:
+            target = safe_join(root, str(rel), label="member")
+        except PathRefused as exc:
+            raise PackError(f"the zip has a member outside the pack: {info.filename!r}") from exc
+        # Resolving follows links, so look for them on the path as named: an installed link is never written through.
+        if (root / rel) != target:
+            raise PackError(f"{rel} would be written through a link in the data directory; nothing was installed")
+        if str(rel) in names:
+            raise PackError(f"the zip has {info.filename!r} twice")
+        names.add(str(rel))
+        if target.exists():
+            if target.is_file() and _same(target, zf, info):
+                skipped += 1
+                continue
+            conflicts.append(str(rel))
+            continue
+        todo.append((info, rel))
+    if f"packs/{pack_id}.json" not in names:
+        raise PackError(
+            f"the zip has no packs/{pack_id}.json: its assets would have no stated licence, so none would be offered"
+        )
+    if conflicts:
+        shown = ", ".join(conflicts[:5]) + (f" and {len(conflicts) - 5} more" if len(conflicts) > 5 else "")
+        raise PackError(f"the pack would replace installed files that differ ({shown}); nothing was installed")
+    return todo, skipped
+
+
 def plan(zip_path: Path, data_dir: Path, pack_id: str) -> tuple[list[tuple[zipfile.ZipInfo, PurePosixPath]], int]:
     """What unpacking *zip_path* would write, and how many files it would skip as already there and the same.
 
@@ -228,46 +272,7 @@ def plan(zip_path: Path, data_dir: Path, pack_id: str) -> tuple[list[tuple[zipfi
     except (zipfile.BadZipFile, OSError) as exc:
         raise PackError(f"not a zip file: {exc}") from exc
     with zf:
-        infos = zf.infolist()
-        if len(infos) > MAX_MEMBERS:
-            raise PackError(f"the zip has {len(infos)} members; more than {MAX_MEMBERS} is not a pack")
-        if sum(i.file_size for i in infos) > MAX_UNPACKED:
-            raise PackError(f"the zip unpacks to more than {MAX_UNPACKED // 2**30} GB")
-        root = data_dir.resolve()
-        todo: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
-        skipped = 0
-        conflicts: list[str] = []
-        names: set[str] = set()
-        for info in infos:
-            rel = _member_path(info)
-            if rel is None:
-                continue
-            # cortex's safe_join: the member's path resolved until it stops changing, then checked against the root.
-            try:
-                target = safe_join(root, str(rel), label="member")
-            except PathRefused as exc:
-                raise PackError(f"the zip has a member outside the pack: {info.filename!r}") from exc
-            # Resolving follows links, so look for them on the path as named: an installed link is never written through.
-            if (root / rel) != target:
-                raise PackError(f"{rel} would be written through a link in the data directory; nothing was installed")
-            if str(rel) in names:
-                raise PackError(f"the zip has {info.filename!r} twice")
-            names.add(str(rel))
-            if target.exists():
-                if target.is_file() and _same(target, zf, info):
-                    skipped += 1
-                    continue
-                conflicts.append(str(rel))
-                continue
-            todo.append((info, rel))
-        if f"packs/{pack_id}.json" not in names:
-            raise PackError(
-                f"the zip has no packs/{pack_id}.json: its assets would have no stated licence, so none would be offered"
-            )
-        if conflicts:
-            shown = ", ".join(conflicts[:5]) + (f" and {len(conflicts) - 5} more" if len(conflicts) > 5 else "")
-            raise PackError(f"the pack would replace installed files that differ ({shown}); nothing was installed")
-        return todo, skipped
+        return _plan(zf, data_dir, pack_id)
 
 
 def unpack(zip_path: Path, data_dir: Path, pack_id: str) -> dict:
@@ -276,13 +281,18 @@ def unpack(zip_path: Path, data_dir: Path, pack_id: str) -> dict:
     The index last: until it is in place the library offers none of the pack's assets, so a half-moved
     pack is never offered.
     """
-    todo, skipped = plan(zip_path, data_dir, pack_id)
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise PackError(f"not a zip file: {exc}") from exc
     root = data_dir.resolve()
-    staging = root / _STAGING / uuid.uuid4().hex[:12]
-    staging.mkdir(parents=True)
+    staging: Path | None = None
     moved: list[Path] = []
     try:
-        with zipfile.ZipFile(zip_path) as zf:
+        with zf:
+            todo, skipped = _plan(zf, data_dir, pack_id)
+            staging = root / _STAGING / uuid.uuid4().hex[:12]
+            staging.mkdir(parents=True)
             for info, rel in todo:
                 out = staging / rel
                 out.parent.mkdir(parents=True, exist_ok=True)
@@ -303,9 +313,10 @@ def unpack(zip_path: Path, data_dir: Path, pack_id: str) -> dict:
                 path.unlink()
         raise
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
-        with contextlib.suppress(OSError):
-            (root / _STAGING).rmdir()
+        if staging is not None:
+            shutil.rmtree(staging, ignore_errors=True)
+            with contextlib.suppress(OSError):
+                (root / _STAGING).rmdir()
     return {"files": len(todo), "skipped": skipped}
 
 
