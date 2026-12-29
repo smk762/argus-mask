@@ -193,29 +193,37 @@ class TurnsJobs:
         out = work / "turns.json"
         server = None
         try:
-            face_dir.mkdir(parents=True)
-            model = face_dir / f"{FACE}.zip"
-            await asyncio.to_thread(copy_head, head_art, head_path, model, job.candidate)
-            manifest = build_manifest(
-                model,
-                face_id=FACE,
-                name=FACE,
-                provenance=Provenance(kind="synthetic", source="guided turns", license="MIT"),
-            )
-            (face_dir / MANIFEST_NAME).write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+            await asyncio.to_thread(self._stage, face_dir, head_art, head_path, job.candidate)
             job.stage = "serving the head"
             server = HeadServer(serve)
             if not await asyncio.to_thread(server.start):
                 raise TurnsError("the turns server did not start")
             job.stage = "drawing poses"
             ran = await self._script(job, server.url, out)
-            raw = json.loads(out.read_text(encoding="utf-8"))
+            raw = await asyncio.to_thread(self._read_json, out)
             report = report_from(raw, self.settings.threshold)
             return await asyncio.to_thread(self._collect, job, head_art, report, raw, started, ran)
         finally:
             if server is not None:
                 await asyncio.to_thread(server.stop)
             await asyncio.to_thread(shutil.rmtree, work, True)
+
+    @staticmethod
+    def _stage(face_dir: Path, head_art: Artifact, head_path: Path, candidate: str) -> None:
+        face_dir.mkdir(parents=True)
+        model = face_dir / f"{FACE}.zip"
+        copy_head(head_art, head_path, model, candidate)
+        manifest = build_manifest(
+            model,
+            face_id=FACE,
+            name=FACE,
+            provenance=Provenance(kind="synthetic", source="guided turns", license="MIT"),
+        )
+        (face_dir / MANIFEST_NAME).write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+
+    @staticmethod
+    def _read_json(path: Path) -> dict:
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def _collect(
         self,

@@ -246,3 +246,81 @@ def test_turns_output_missing_limits_is_refused() -> None:
     missing = {"threshold": 0.25, "poses": [{"label": "left", "yaw": 30, "pitch": 0, "gap": 0.1, "region": "temple"}]}
     with pytest.raises(TurnsError, match="limits None"):
         report_from(missing, 0.25)
+
+
+@pytest.mark.asyncio
+async def test_turns_measure_runs_manifest_and_json_io_off_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Manifest hashing/writing and reading turns.json run in worker threads, never on the event loop."""
+    import json
+    import threading
+
+    from argus_mask.editor import turns as turns_mod
+    from tests.helpers import make_splat_zip
+
+    assets = tmp_path / "assets"
+    store = GuidedStore(assets)
+    store.create("guide")
+    portrait = store.keep("guide", "portrait", "candidates/c1/portrait.png", b"p")
+    store.put("guide", StepResult(step="source", candidate="c1", outputs=[portrait]))
+    store.put("guide", StepResult(step="portrait", candidate="c1", checks=[Check(name="framing", verdict="passed")]))
+    head_src = tmp_path / "head.zip"
+    make_splat_zip(head_src, folder="head")
+    head = store.keep("guide", "head", "candidates/c1/head.zip", head_src.read_bytes())
+    store.put(
+        "guide",
+        StepResult(step="build", candidate="c1", checks=[Check(name="pipeline", verdict="passed")], outputs=[head]),
+    )
+
+    loop_thread = threading.current_thread()
+    seen_threads: dict[str, threading.Thread] = {}
+    real_build_manifest = turns_mod.build_manifest
+    real_loads = turns_mod.json.loads
+
+    def spy_build_manifest(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen_threads["build_manifest"] = threading.current_thread()
+        return real_build_manifest(*args, **kwargs)
+
+    def spy_loads(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        seen_threads["json_loads"] = threading.current_thread()
+        return real_loads(*args, **kwargs)
+
+    class StubServer:
+        url = "http://127.0.0.1:0"
+
+        def __init__(self, _root: Path) -> None:
+            pass
+
+        def start(self) -> bool:
+            return True
+
+        def stop(self) -> None:
+            pass
+
+    async def fake_script(_job, _url: str, out: Path) -> dict:  # noqa: ANN001
+        out.write_text(
+            json.dumps(
+                {
+                    "threshold": DEFAULT_GAP,
+                    "poses": [{"label": "front", "yaw": 0, "pitch": 0, "gap": 0.05, "region": "crown"}],
+                    "limits": {"yaw": 20, "pitch_up": 10, "pitch_down": 10},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return {"seconds": 0.1}
+
+    monkeypatch.setattr(turns_mod, "build_manifest", spy_build_manifest)
+    monkeypatch.setattr(turns_mod.json, "loads", spy_loads)
+    monkeypatch.setattr(turns_mod, "HeadServer", StubServer)
+
+    jobs = TurnsJobs(store, TurnsSettings(script=tmp_path / "fake.mjs"))
+    monkeypatch.setattr(jobs, "_script", fake_script)
+    monkeypatch.setattr(jobs, "check", lambda: None)
+
+    job = jobs.start("guide", "c1")
+    await settle(job)
+    assert job.state == "done", job.error
+    assert seen_threads["build_manifest"] is not loop_thread
+    assert seen_threads["json_loads"] is not loop_thread
