@@ -17,7 +17,6 @@ import argparse
 import contextlib
 import hashlib
 import http.client
-import itertools
 import json
 import os
 import sys

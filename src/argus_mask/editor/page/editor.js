@@ -3,14 +3,8 @@
 
 import { Stage, modelUrl } from './stage.js';
 import { openScreen } from './screen.js';
-import { json } from './reach.js';
+import { $, el, json, status } from './reach.js';
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
 const store = {  // per-browser conveniences only; the page works without them
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-editor.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-editor.${key}`, JSON.stringify(value)); } catch { /* private window */ } },
@@ -106,12 +100,6 @@ function set(obj, path, value) {
   for (const k of keys.slice(0, -1)) o = o[k] ??= {};
   o[keys.at(-1)] = value;
 }
-
-function status(text, bad = false) {
-  $('status').textContent = text;
-  $('status').classList.toggle('bad', bad);
-}
-
 
 // ---- panels ----------------------------------------------------------------------------------
 

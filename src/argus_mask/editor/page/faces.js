@@ -5,20 +5,7 @@
 import { Stage, modelUrl, restSets } from './stage.js';
 import { openScreen, screensText } from './screen.js';
 import { still } from './thumbs.js';
-import { json } from './reach.js';
-
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
-
-function status(text, bad = false) {
-  $('status').textContent = text;
-  $('status').classList.toggle('bad', bad);
-}
-
+import { $, el, json, status } from './reach.js';
 
 const enc = encodeURIComponent;
 const when = (t) => new Date(t * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });

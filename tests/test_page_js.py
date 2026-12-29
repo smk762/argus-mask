@@ -24,11 +24,15 @@ DOM = r"""
 class Node {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.dataset = {}; this.listeners = {};
     this.style = {}; this.hidden = false; this.value = ''; this.textContent = ''; this.title = '';
+    // Properties a real element has: el() sets these, and anything else as an attribute.
+    for (const k of ['className', 'type', 'placeholder', 'src', 'preload', 'href']) this[k] = '';
+    for (const k of ['readOnly', 'disabled', 'checked', 'controls']) this[k] = false;
     this.classList = { toggle() {}, add() {}, remove() {} }; }
   append(...kids) { for (const k of kids) this.children.push(typeof k === 'string' ? { text: k } : k); }
   replaceChildren(...kids) { this.children = []; this.append(...kids); }
   addEventListener(type, f) { (this.listeners[type] ||= []).push(f); }
   dispatch(type) { for (const f of this.listeners[type] || []) f({ target: this }); }
+  setAttribute(k, v) { (this.attrs ||= {})[k] = String(v); }
   focus() { document.activeElement = this; }
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
   get options() { return this.all((c) => c.tagName === 'OPTION'); }   // optgroups' too, as a select's are
@@ -61,9 +65,16 @@ def _function(source: str, head: str) -> str:
     return source[start:body] + _block(source, body)
 
 
+def _page_dom() -> str:
+    """reach.js's ``$`` and ``el``, as the pages import them."""
+    reach = (PAGE / "reach.js").read_text(encoding="utf-8").replace("export ", "")
+    return reach[reach.index("const $ = ") : reach.index("function status(")]
+
+
 def _helpers(source: str, end: str) -> str:
-    """The page's opening helpers ($, el, store, json): from ``const $`` to the line ``end``."""
-    return source[source.index("const $ = ") : source.index(end)]
+    """The page's opening helpers ($, el, store, json): reach.js plus the page up to ``end``."""
+    start = source.index("const store") if "const store" in source[: source.index(end)] else 0
+    return _page_dom() + source[start : source.index(end)]
 
 
 # The pages' shared fetch helpers (reach.js) as the page modules import them, but json: each test stubs its own.
@@ -805,7 +816,6 @@ console.log(JSON.stringify({{ errors, revoked, disposed }}));
 
 GUIDED = (PAGE / "guided.js").read_text(encoding="utf-8")
 GUIDED_DOM = """
-Node.prototype.setAttribute = function (k, v) { (this.attrs ||= {})[k] = String(v); };
 Object.assign(Node.prototype, { className: '', onclick: null, onsubmit: null, onchange: null, disabled: false, type: '',
   id: '', htmlFor: '', role: '' });
 class Option extends Node { constructor(text, value) { super('option'); this.textContent = text; this.value = value; } }
@@ -831,7 +841,7 @@ let catalog = null; let buildId = 'guide'; const stages = new Map();
 
 def _guided(*names: str) -> str:
     """guided.js's el() and *names*, with the state they share."""
-    el = GUIDED[GUIDED.index("const $ = ") : GUIDED.index("const enc = ")]
+    el = _page_dom()
     state = "".join(
         line + "\n"
         for line in GUIDED.splitlines()

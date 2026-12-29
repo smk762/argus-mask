@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import threading
-import uuid
 from pathlib import Path
+
+from argus_cortex.fs import write_atomic
 
 FILE_NAME = "favourites.json"
 
@@ -44,12 +45,7 @@ class Favourites:
             if only_if_starred and off not in ids:
                 return
             ids = (ids - {off}) | ({on} if on is not None else set())
-            part = self.path.with_name(f".{uuid.uuid4().hex}.part")
-            try:
-                part.write_text(json.dumps(sorted(ids)) + "\n", encoding="utf-8")
-                part.replace(self.path)
-            finally:
-                part.unlink(missing_ok=True)
+            write_atomic(self.path, json.dumps(sorted(ids)) + "\n", mode=0o644)
 
     def set(self, face_id: str, on: bool) -> None:
         self._change(None if on else face_id, face_id if on else None)

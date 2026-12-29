@@ -23,6 +23,7 @@ from argus_cortex.moderation import OcrCheckFailed, OcrClient
 from argus_mask.config import PortraitSettings
 from argus_mask.editor.curator import CuratorClient, CuratorError, FaceSourceRow
 from argus_mask.editor.guided import Artifact, GuidedError, GuidedStore, NotReady, StepResult, Tool
+from argus_mask.editor.jobs import launch, remember, stop_all_jobs, stop_job
 from argus_mask.editor.portrait_checks import (
     check_expression,
     check_framing,
@@ -40,7 +41,6 @@ from argus_mask.models import is_face_id
 
 log = structlog.get_logger(__name__)
 
-JOBS_KEEP = 20
 WORST_FIRST = ("refused", "failed", "not_checked", "advisory")
 STEP = "portrait"
 
@@ -156,31 +156,15 @@ class PortraitJobs:
         if any(j.live and j.build_id == build_id for j in self.jobs.values()):
             raise Busy(f"{build_id}'s portraits are already being checked")
         job = PortraitJob(id=uuid.uuid4().hex[:12], build_id=build_id, candidates=list(candidates))
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-        def settled(_: asyncio.Task) -> None:
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        job.task = asyncio.create_task(self._run(job))
-        job.task.add_done_callback(settled)
+        remember(self.jobs, job)
+        launch(job, self._run(job))
         return job
 
     async def stop(self, job_id: str) -> PortraitJob | None:
-        job = self.jobs.get(job_id)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-            await asyncio.gather(job.task, return_exceptions=True)
-        return job
+        return await stop_job(self.jobs, job_id)
 
     async def stop_all(self) -> None:
-        tasks = [j.task for j in self.jobs.values() if j.task is not None and not j.task.done()]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_all_jobs(self.jobs)
 
     def ranking_of(self, build_id: str) -> list[dict]:
         """Candidates with a portrait result, best first."""

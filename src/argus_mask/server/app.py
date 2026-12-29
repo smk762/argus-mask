@@ -40,6 +40,8 @@ from typing import Any
 import anyio
 import structlog
 from argus_cortex.gpu import free_vram_mb
+from argus_cortex.limits import BadInput, TooLarge
+from argus_cortex.limits import read_body as read_capped_body
 from argus_cortex.server import WriteGuard, constant_refuse, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -211,18 +213,15 @@ class Speak(BaseModel):
 
 async def read_body(request: Request) -> bytes:
     """The request's body, refused (413) over :data:`MAX_PUSH_BYTES` before and while it is read."""
-    too_big = HTTPException(413, f"send at most {MAX_PUSH_BYTES // 2**20} MB of audio")
-    declared = request.headers.get("content-length")
-    if declared is not None and (not declared.isdigit() or int(declared) > MAX_PUSH_BYTES):
-        raise too_big
-    data = bytearray()
-    async for piece in request.stream():
-        data += piece
-        if len(data) > MAX_PUSH_BYTES:
-            raise too_big
+    try:
+        data = await read_capped_body(request, MAX_PUSH_BYTES, what="audio")
+    except TooLarge:
+        raise HTTPException(413, f"send at most {MAX_PUSH_BYTES // 2**20} MB of audio") from None
+    except BadInput as exc:
+        raise HTTPException(400, str(exc)) from exc
     if not data:
         raise HTTPException(422, "no audio: the body is empty")
-    return bytes(data)
+    return data
 
 
 def audio_of(request: Request, data: bytes, seed: int) -> tuple[SourceHello, bytes]:

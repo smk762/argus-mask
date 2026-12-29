@@ -34,10 +34,11 @@ Rules no check fully covers yet. Give a rule a check, then move its row to INVAR
 `src/argus_mask/`: the engine is pydantic, numpy, soxr and cortex; the CLI, server and editor are extras, imported
 lazily. `models.py` is the API surface (the wire contract). `server/app.py`'s `perform()` is the one source path.
 `demo/docs_page.py`'s `ENGINE` lists the modules a take depends on. `editor/` is a separate optional process.
-`a2f/`, `lam/`, `bake/` and `demo/` are not part of the package; CI lints none of them and tests only `lam/`'s
-pure-Python parts. Read `a2f/README.md` before building (about 25 GB of Docker disk) and `lam/README.md` for
-licences per part. The live editor runs under its systemd user unit (`deploy/`), not by hand. `tests/helpers.py`
-builds every fixture in code.
+`a2f/`, `lam/`, `bake/` and `demo/` are not part of the package. CI lints `demo/` with the package, runs
+`ruff check` (not format) on the other three, and tests only `lam/`'s pure-Python parts. Read `a2f/README.md` before
+building (about 25 GB of Docker disk) and `lam/README.md` for licences per part. The live editor runs under its systemd
+user unit (`deploy/`), not by hand. `tests/helpers.py` builds every
+fixture in code.
 
 ## Commands
 
@@ -59,7 +60,7 @@ builds every fixture in code.
 
 ## Branches
 
-`dev` is the default branch and the base for every PR. Cut feature branches from `origin/dev` and bring them up to date by merging `origin/dev`, never `main`. Never push work to `main` or open a PR against it (the one exception is the release PR below): `main` must never be ahead of `dev`. A release fast-forwards `main` to a `dev` commit that passed CI (`git push origin origin/dev:main`), then tags it. If `main` is protected and needs a PR, merge the release PR, then immediately merge `main` back into `dev` so the merge commit is not left on `main` alone.
+`dev` is the default branch and the base for every PR. Cut feature branches from `origin/dev` and bring them up to date by merging `origin/dev`, never `main`. Never push work to `main` or open a PR against it, except the release PR from `dev`: `main` must never be ahead of `dev`, with one exception. A release fast-forwards `main` to a `dev` commit that passed CI (`git push origin origin/dev:main`), then tags it. If `main` is protected, the release is a reviewed PR from `dev` into `main`, and merging it leaves a merge commit on `main` alone. That merge commit is the one exception to the rule: it leaves `main` one commit ahead of `dev` with an identical tree. Leave it there and don't merge `main` back into `dev`. Anything else on `main` that `dev` lacks is a mistake (`git diff origin/dev origin/main` must be empty). Once `main` carries such a commit it can't be fast-forwarded, so later releases are PRs too.
 
 ## CI / release
 

@@ -47,6 +47,7 @@ from argus_mask.editor.guided import (
     StepResult,
     Tool,
 )
+from argus_mask.editor.jobs import launch, remember
 from argus_mask.models import Generator, Provenance, is_face_id
 from argus_mask.portraits import (
     CHECKPOINT,
@@ -69,7 +70,6 @@ from argus_mask.portraits import (
 log = structlog.get_logger(__name__)
 
 PORTRAIT = "portrait"
-JOBS_KEEP = 20
 UploadKind = Literal["personal", "synthetic", "consented"]
 
 
@@ -348,11 +348,8 @@ class SourceJobs:
             raise Busy(f"{build_id} already has a generate job running")
         job = SourceJob(id=uuid.uuid4().hex[:12], build_id=build_id, kind="generate")
         job.stage = "generating"
-        self._track(job)
-        job.task = asyncio.create_task(
-            self._run_generate(job, prompt=prompt, style=style, subject=subject, seed_list=seed_list)
-        )
-        job.task.add_done_callback(self._settled(job))
+        remember(self.jobs, job)
+        launch(job, self._run_generate(job, prompt=prompt, style=style, subject=subject, seed_list=seed_list))
         return job
 
     def start_restyle(
@@ -391,8 +388,9 @@ class SourceJobs:
         ):
             raise Busy(f"{candidate}'s restyle is already running")
         job = SourceJob(id=uuid.uuid4().hex[:12], build_id=build_id, kind="restyle", candidate=candidate)
-        self._track(job)
-        job.task = asyncio.create_task(
+        remember(self.jobs, job)
+        launch(
+            job,
             self._run_restyle(
                 job,
                 source=source,
@@ -401,9 +399,8 @@ class SourceJobs:
                 style=style,
                 seed=seed if seed is not None else secrets.randbelow(2**31),
                 denoise=denoise if denoise is not None else self.settings.restyle_denoise,
-            )
+            ),
         )
-        job.task.add_done_callback(self._settled(job))
         return job
 
     async def stop(self, job_id: str) -> SourceJob | None:
@@ -818,20 +815,6 @@ class SourceJobs:
         self.store.load(build_id)
         if not is_face_id(candidate):
             raise GuidedError(f"{candidate!r} is not a candidate")
-
-    def _track(self, job: SourceJob) -> None:
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-    @staticmethod
-    def _settled(job: SourceJob) -> Callable[[asyncio.Task], None]:
-        def done(_: asyncio.Task) -> None:
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        return done
 
 
 def _licence(checkpoint: str, stated: str = "") -> str:

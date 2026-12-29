@@ -170,20 +170,8 @@
   },
   {
    "rule": "inline-atomic-write",
-   "path": "src/argus_mask/backgrounds.py",
-   "text": "tmp.replace(self.path)",
-   "count": 1
-  },
-  {
-   "rule": "inline-atomic-write",
    "path": "src/argus_mask/editor/app.py",
    "text": "part.replace(path)",
-   "count": 1
-  },
-  {
-   "rule": "inline-atomic-write",
-   "path": "src/argus_mask/editor/favourites.py",
-   "text": "part.replace(self.path)",
    "count": 1
   },
   {
@@ -195,12 +183,6 @@
   {
    "rule": "inline-atomic-write",
    "path": "src/argus_mask/expressions.py",
-   "text": "tmp.replace(self.path)",
-   "count": 1
-  },
-  {
-   "rule": "inline-atomic-write",
-   "path": "src/argus_mask/faces.py",
    "text": "tmp.replace(self.path)",
    "count": 1
   },

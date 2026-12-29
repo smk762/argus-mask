@@ -38,6 +38,7 @@ from pathlib import Path, PurePosixPath
 import structlog
 from argus_cortex.fs import PathRefused, safe_join, safe_name
 
+from argus_mask.editor.jobs import JOBS_KEEP
 from argus_mask.models import is_safe_name
 from argus_mask.web import http_opener, open_http
 
@@ -53,7 +54,6 @@ MAX_UNPACKED = 8 * 2**30  # a pack unpacked; the largest are a few hundred MB
 MAX_MEMBERS = 20_000
 DOWNLOAD_SLACK = 1.05  # a download may run this much over the catalogued size before it is cut
 TIMEOUT_S = 60
-JOBS_KEEP = 20
 MAX_THUMB_URL = 500
 AGENT = "argus-mask editor (+https://github.com/smk762/argus-mask)"
 _STAGING = ".argus-mask-staging"  # under the data directory, so the final moves stay on one file system

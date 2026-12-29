@@ -2,13 +2,8 @@
 // Shared by the editor (index.html) and Saved faces (faces.html). The editor checks the server for
 // the face and its screens (GET /screen/<id>), and hands out a link at the viewer's origin, never its own.
 // Everything the server sends is put on the page as text, never as HTML.
-import { json } from './reach.js';
+import { el, json } from './reach.js';
 
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-editor.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-editor.${key}`, JSON.stringify(value)); } catch { /* private window */ } },

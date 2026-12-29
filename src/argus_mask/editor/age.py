@@ -18,20 +18,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import structlog
 from argus_cortex import utc_now
 
 from argus_mask.age_eval import OLDER_YEARS, AgeReport, score
 from argus_mask.config import AgeSettings
 from argus_mask.editor.curator import AgeReading, CuratorClient, CuratorError
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
+from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job
 from argus_mask.models import is_face_id
-
-log = structlog.get_logger(__name__)
 
 PORTRAIT = "portrait-crop"
 RENDER = "render"
-JOBS_KEEP = 20
 STEP = "age"
 PNG = b"\x89PNG\r\n\x1a\n"
 
@@ -127,56 +124,24 @@ class AgeJobs:
         if (why := self.check()) is not None:
             raise AgeError(why)
         job = AgeJob(id=uuid.uuid4().hex[:12], build_id=build_id, candidate=candidate)
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-        def settled(_: asyncio.Task) -> None:
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        job.task = asyncio.create_task(self._run(job))
-        job.task.add_done_callback(settled)
+        remember(self.jobs, job)
+        launch(job, self._run(job))
         return job
 
     async def stop(self, job_id: str) -> AgeJob | None:
-        job = self.jobs.get(job_id)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-            await asyncio.gather(job.task, return_exceptions=True)
-        return job
+        return await stop_job(self.jobs, job_id)
 
     async def stop_all(self) -> None:
-        tasks = [j.task for j in self.jobs.values() if j.task is not None and not j.task.done()]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_all_jobs(self.jobs)
 
     async def _run(self, job: AgeJob) -> None:
-        try:
-            async with self._one:
-                job.state, job.stage = "running", "reading"
-                result = await self._measure(job)
-                kept = await written(self.store.put, job.build_id, result)
-            job.status = kept.standing
+        async def measure() -> StepResult:
+            return await written(self.store.put, job.build_id, await self._measure(job))
+
+        def took(kept: StepResult) -> None:
             job.scores = dict(kept.scores) if kept.scores else None
-            if kept.standing in ("passed", "advisory"):
-                job.state, job.stage = "done", "done"
-            else:
-                job.state, job.stage = "failed", kept.standing
-                job.error = kept.named("failed", "refused", "not_checked")
-        except asyncio.CancelledError:
-            job.state, job.stage = "stopped", "stopped"
-            raise
-        except GuidedError as exc:
-            job.state, job.stage, job.error = "failed", "failed", str(exc)
-        except Exception as exc:  # noqa: BLE001
-            job.state, job.stage, job.error = "failed", "failed", f"{type(exc).__name__}: {exc}"
-            log.warning("age_failed", build=job.build_id, candidate=job.candidate, reason=str(exc))
-        finally:
-            job.ended = time.monotonic()
-        log.info("age", build=job.build_id, candidate=job.candidate, state=job.state)
+
+        await run_step(job, name="age", stage="reading", turn=self._one, measure=measure, took=took)
 
     async def _measure(self, job: AgeJob) -> StepResult:
         started = self.clock()

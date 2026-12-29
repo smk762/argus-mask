@@ -11,7 +11,7 @@ import io
 from dataclasses import dataclass
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageStat
+from PIL import Image, ImageDraw
 
 from argus_mask.models import Limits
 
@@ -126,31 +126,6 @@ def gap_score(front: Image.Image, posed: Image.Image, *, yaw: float = 0.0, pitch
     return PoseScore(label="", yaw=yaw, pitch=pitch, gap=gap, region=region)
 
 
-def score_poses(
-    poses: dict[str, bytes] | dict[str, Image.Image],
-    *,
-    threshold: float = DEFAULT_GAP,
-) -> TurnReport:
-    """Score every named pose against ``front``. *poses* must include ``front``."""
-    images = {k: (v if isinstance(v, Image.Image) else open_rgb(v)) for k, v in poses.items()}
-    if "front" not in images:
-        raise ValueError("poses need a front still")
-    front = images["front"]
-    scores: list[PoseScore] = []
-    for label, turn in POSES:
-        if label == "front":
-            scores.append(PoseScore(label=label, yaw=0.0, pitch=0.0, gap=0.0, region="front"))
-            continue
-        if label not in images:
-            continue
-        yaw = float(turn.get("yaw", 0))
-        pitch = float(turn.get("pitch", 0))
-        found = gap_score(front, images[label], yaw=yaw, pitch=pitch)
-        scores.append(PoseScore(label=label, yaw=yaw, pitch=pitch, gap=found.gap, region=found.region))
-    limits = limits_from_scores(scores, threshold=threshold)
-    return TurnReport(scores=tuple(scores), limits=limits, threshold=threshold)
-
-
 def _first_fail_limit(samples: list[tuple[float, float]], *, threshold: float, default: float, floor: float) -> float:
     """Largest angle that still passes. *samples* are ``(angle, gap)`` with angle > 0."""
     last_ok: float | None = None
@@ -247,7 +222,3 @@ def synthetic_pose(width: int, height: int, *, yaw: float = 0.0, pitch: float = 
     buf = io.BytesIO()
     image.save(buf, format="PNG")
     return buf.getvalue()
-
-
-def mean_luma(image: Image.Image) -> float:
-    return float(ImageStat.Stat(image.convert("L")).mean[0])

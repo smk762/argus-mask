@@ -157,7 +157,9 @@ def test_the_hash_cache_keeps_one_entry_per_file(tmp_path) -> None:
         (directory / "head.glb").write_bytes(make_glb(shapes))
         with pytest.raises(FaceError, match="sha256 does not match"):
             store.load("edited")
-    assert len(store._hashes) == 1
+    from argus_cortex import hashing
+
+    assert str((directory / "head.glb").resolve()) in hashing._cache
 
 
 PNG_HEAD = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00\x00\x00\x10\x00\x00\x00\x09"

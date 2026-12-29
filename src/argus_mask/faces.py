@@ -32,7 +32,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 import numpy as np
-from argus_cortex.hashing import sha256_file
+from argus_cortex.fs import write_atomic
+from argus_cortex.hashing import sha256_cached, sha256_file
 from pydantic import ValidationError
 
 from argus_mask.arkit import ARKIT_52
@@ -645,22 +646,10 @@ class FaceStore:
         self.root = Path(root)
         self.consents = ConsentStore(self.root)
         self.clock = clock
-        self._hashes: dict[str, tuple[tuple[int, ...], str]] = {}  # path -> (its version, sha256)
         self._splats: dict[tuple[str, tuple[int, ...]], SplatReport | str] = {}  # (path, version) -> report, or why
         self._splat_lock = threading.Lock()  # routes run in threads: one inspection (up to 160 MiB) at a time
-        # The model's path -> (the splats and each file's version, as _sha256 takes it; the report, or why refused)
+        # The model's path -> (the splats and each file's version, as sha256_cached takes it; the report, or why refused)
         self._bound: dict[str, tuple[tuple, BoundSplatsReport | str]] = {}
-
-    def _sha256(self, path: Path) -> str:
-        """The file's sha256, hashed again once anything about it changes. The version includes the inode and its
-        ctime, which no tool sets: a same-size copy with its mtime kept (``cp -p``, ``rsync -t``) is still new."""
-        stat = path.stat()
-        version = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
-        cached = self._hashes.get(str(path))
-        if cached is None or cached[0] != version:  # one entry per path: an earlier version's goes
-            cached = (version, sha256_file(path))
-            self._hashes[str(path)] = cached
-        return cached[1]
 
     def load(self, face_id: str, *, use: ConsentUse = "avatar") -> tuple[FaceManifest, Path]:
         """A face's manifest and model path, or :class:`FaceError` saying why it is refused.
@@ -713,7 +702,7 @@ class FaceStore:
         # The file name is pattern-checked, so it has no separators; a symlink could still point out.
         if not path.is_file() or path.resolve().parent != directory.resolve():
             raise FaceError(f"{what} {model.file} is not in the face's directory")
-        if self._sha256(path) != model.sha256:
+        if sha256_cached(path) != model.sha256:
             raise FaceError(f"{what}'s sha256 does not match the manifest")
         return path
 
@@ -735,7 +724,7 @@ class FaceStore:
             companions.append(companion)
         files = [path, *companions]
         try:
-            # Each file's version as _sha256 takes it: a same-size copy with its mtime kept is still checked again.
+            # Each file's version as sha256_cached takes it: a same-size copy with its mtime kept is still checked again.
             versions = []
             for f in files:
                 stat = f.stat()
@@ -756,7 +745,7 @@ class FaceStore:
 
     def _splat(self, path: Path) -> SplatReport:
         """The archive's report, checked once per version of the file; :class:`FaceError` if it is refused."""
-        stat = path.stat()  # the version as _sha256 takes it: a same-size copy with its mtime kept is still new
+        stat = path.stat()  # the version as sha256_cached takes it: a same-size copy with its mtime kept is still new
         key = (str(path), (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
         with self._splat_lock:  # unlocked, two scans unpacked it twice, or one read the entry the other dropped
             found = self._splats.get(key)
@@ -876,9 +865,7 @@ class Aliases:
         return target if target is not None and self._problem(name, target, raw) is None else name
 
     def _write(self, entries: dict[str, str]) -> None:
-        tmp = self.path.with_name(ALIASES_NAME + ".part")
-        tmp.write_text(json.dumps({"aliases": dict(sorted(entries.items()))}, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.path)
+        write_atomic(self.path, json.dumps({"aliases": dict(sorted(entries.items()))}, indent=2) + "\n", mode=0o644)
 
     def set(self, name: str, target: str) -> None:
         """Point *name* at the face *target* (made or repointed), or `AliasError` saying why not."""

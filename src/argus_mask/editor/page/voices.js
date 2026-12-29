@@ -1,13 +1,7 @@
 // The Voices page: check reference clips, generate synthetic candidates, make a voice with its provenance, try one.
 // Everything the server or the TTS service sends is put on the page as text, never as HTML.
-import { detailOf, json, reach } from './reach.js';
+import { $, detailOf, el, json, reach } from './reach.js';
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c !== null && c !== undefined));
-  return node;
-};
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-voices.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-voices.${key}`, JSON.stringify(value)); } catch { /* private window */ } },

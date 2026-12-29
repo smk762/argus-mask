@@ -21,8 +21,17 @@ jobs:
       python-versions: '["3.12", "3.13"]'
       test-workers: 4
       ruff-version: "0.15.16"
+      lint-paths: "src/ tests/ demo/"
       test-extras: "dev,server,cli"
       post-test: "uv run --no-sync argus-mask schema --check && uv run --no-sync python -m argus_cortex.settings --env-example argus_mask.declared:SETTINGS --check"
+
+  lint-offline:
+    # a2f/, lam/ and bake/ are not the package: ruff check only, not format.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uvx ruff@0.15.16 check a2f/ lam/ bake/
 
   lam:
     # lam/'s checked pipeline (#136): the preflight, our FLAME core against a synthetic FLAME, overrides.verify().
