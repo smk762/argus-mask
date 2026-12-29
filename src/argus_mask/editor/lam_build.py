@@ -174,6 +174,7 @@ class LamJob:
             "id": self.id,
             "build": self.build_id,
             "candidate": self.candidate,
+            "step": "build",
             "fit_shape": self.fit_shape,
             "state": self.state,
             "stage": self.stage,

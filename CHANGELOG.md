@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The editor's published API says what each route answers with** (`editor/replies.py`; editor API 1.4), so a UI in
+  another repo can generate its types. A guided build job now names its `step` (`build`), as the other jobs do (#376).
+
 ### Changed
 
 - **The editor's guided jobs share one start, run and stop** (`editor/jobs.py`), its pages share one `el()`, `$` and

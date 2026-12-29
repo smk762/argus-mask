@@ -403,3 +403,39 @@ def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     headers = {p["name"] for p in operation["parameters"] if p.get("in") == "header"}
     assert {"Origin", "Sec-Fetch-Site", "X-Argus-Mask"} <= headers
     assert "403" in operation["responses"]
+
+
+def _untyped(schema: dict) -> bool:
+    """Whether *schema* says nothing of what is in it: any object, or a list or dict of any object."""
+    if "$ref" in schema or "oneOf" in schema or "anyOf" in schema or "properties" in schema:
+        return False
+    if schema.get("type") == "array":
+        return _untyped(schema.get("items", {}))
+    if schema.get("type") == "object":
+        inner = schema.get("additionalProperties", True)
+        return inner is True or _untyped(inner)
+    return "type" not in schema
+
+
+def test_every_answer_says_what_is_in_it() -> None:
+    """A route that answers with a plain dict documents only that it answers (#376): give it a model (replies.py)."""
+    paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
+    answers = [
+        (f"{method.upper()} {path}", media["schema"])
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        for code, response in operation["responses"].items()
+        if code.startswith("2")
+        for media in response.get("content", {}).values()
+    ]
+    assert len(answers) > 60
+    assert [where for where, schema in answers if _untyped(schema)] == []
+
+
+def test_an_answer_with_an_unlisted_field_fails_the_tests_and_still_reaches_a_client(monkeypatch) -> None:
+    from argus_mask.editor.replies import Removed, Reply
+
+    with pytest.raises(ValueError, match=r"Removed does not list \['also'\]"):
+        Removed.model_validate({"removed": "a", "also": 1})
+    monkeypatch.setattr(Reply, "strict", False)  # as the editor runs
+    assert Removed.model_validate({"removed": "a", "also": 1}).model_dump() == {"removed": "a", "also": 1}
