@@ -222,12 +222,37 @@ def test_the_viewers_scripts_are_not_in_the_api() -> None:
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "patch", "options", "head", "trace"})
 
 
-def test_every_change_says_it_may_need_the_token() -> None:
-    for path, operations in json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"].items():
+def _check_change_security(paths: dict[str, dict]) -> list[str]:
+    bad: list[str] = []
+    for path, operations in paths.items():
         for method, operation in operations.items():
             if method not in _HTTP_METHODS:
                 continue
-            assert ("security" in operation) == (method != "get"), f"{method} {path}"
+            security = operation.get("security")
+            if method == "get":
+                if security is not None:
+                    bad.append(f"{method} {path}")
+            elif not (isinstance(security, list) and any(isinstance(req, dict) and bool(req) for req in security)):
+                bad.append(f"{method} {path}")
+    return bad
+
+
+def test_every_change_says_it_may_need_the_token() -> None:
+    paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
+    assert _check_change_security(paths) == []
+
+
+def test_change_security_check_ignores_path_metadata_and_rejects_empty_security() -> None:
+    sample = {
+        "/items/{id}": {
+            "summary": "Item routes",
+            "parameters": [{"name": "id", "in": "path", "required": True}],
+            "get": {"responses": {"200": {"description": "ok"}}},
+            "delete": {"security": [{"editorToken": []}], "responses": {"204": {"description": "ok"}}},
+            "post": {"security": [], "responses": {"200": {"description": "ok"}}},
+        }
+    }
+    assert _check_change_security(sample) == ["post /items/{id}"]
 
 
 def test_a_refusal_may_be_a_sentence_in_the_contract() -> None:
