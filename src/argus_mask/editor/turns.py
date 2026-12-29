@@ -165,8 +165,11 @@ class TurnsJobs:
                 raise TurnsError("the turns server did not start")
             job.stage = "drawing poses"
             ran = await self._script(job, server.url, out)
-            raw = await asyncio.to_thread(self._read_json, out)
-            report = report_from(raw, self.settings.threshold)
+            try:
+                raw = await asyncio.to_thread(self._read_json, out)
+                report = report_from(raw, self.settings.threshold)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise TurnsError(f"turns output {out} could not be parsed: {exc}") from exc
             return await asyncio.to_thread(self._collect, job, head_art, report, raw, started, ran)
         finally:
             if server is not None:
