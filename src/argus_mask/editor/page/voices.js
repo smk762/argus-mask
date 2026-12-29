@@ -21,7 +21,7 @@ const SCRIPTS = {
   other: 'Good morning. I keep an eye on the systems, the schedule and the weather, and I read out what matters. Today there are three things to look at, and none of them is urgent. Shall we start with the first one?',
 };
 
-let state = { tts_url: '', can_make: false, voices: [], deliveries: [], sources: [] };
+let state = { tts_url: '', can_make: false, voices: [], outstanding: [], deliveries: [], sources: [] };
 const clips = []; // { key, name, sha, transcript, generated, generator, use, report, url, error, checking }
 let setReport = null;
 
@@ -317,15 +317,16 @@ async function refresh() {
       el('span', { className: 'hint', textContent: `${src} · ${r.check.speech_seconds}s · ${new Date(r.created * 1000).toLocaleDateString()}` }));
   });
   // Revoked, but the TTS service has not confirmed the delete: first, until it does. The editor keeps trying.
-  if (state.outstanding.length) {
+  const outstandingList = state.outstanding || [];
+  if (outstandingList.length) {
     cards.unshift(el('div', { className: 'hint', textContent: `Revoked, but the clone may still be on its TTS service. ${state.retries ? 'The editor retries every 15 minutes' : 'This editor is read-only, so it does not retry: run argus-mask consent revoke again'}; mask refuses these voices meanwhile:` }),
-      ...state.outstanding.map((v) => el('div', { className: 'voice' },
+      ...outstandingList.map((v) => el('div', { className: 'voice' },
         el('div', { className: 'top' }, el('span', { className: 'name', textContent: v.id }), el('span', { className: 'badge bad', textContent: 'delete outstanding' })),
         el('span', { className: 'id', textContent: v.tts || 'no TTS service in its record' }),
         el('span', { className: 'hint', textContent: v.reason || 'Not tried since the editor started: check that its TTS service is up.' }))));
   }
   // Revoked, awaiting TTS deletion: already shown above, and mask refuses them. Not orphans, and not in Try.
-  const outstanding = new Set((state.outstanding || []).map((v) => v.id));
+  const outstanding = new Set(outstandingList.map((v) => v.id));
   const orphans = listed.filter((v) => {
     const id = v.name.slice(6);
     return v.name.startsWith('clone:') && !records.has(id) && !outstanding.has(id);
