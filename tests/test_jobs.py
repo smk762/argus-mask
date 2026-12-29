@@ -8,8 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from argus_mask.config import RestSettings, SpeechSettings, TurnsSettings
 from argus_mask.editor.guided import GuidedError
 from argus_mask.editor.jobs import JOBS_KEEP, launch, remember, run_step, stop_all_jobs, stop_job
+from argus_mask.editor.rest_fit import RestFits
+from argus_mask.editor.speech import SpeechJobs
+from argus_mask.editor.turns import TurnsJobs
 
 
 @dataclass
@@ -82,3 +86,24 @@ def test_a_stopped_job_never_stays_live() -> None:
         assert await stop_job(jobs, "nobody") is None
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize("step", ["rest", "turns", "speech"])
+def test_a_step_that_runs_through_uv_is_not_ready_without_it(tmp_path, step: str) -> None:
+    """Turns and Speech once read as ready on a service whose PATH had no uv, and failed when run."""
+    here = tmp_path / "file"
+    here.write_text("#!/bin/sh\n")
+    here.chmod(0o755)
+
+    def reason(uv: str) -> str | None:
+        jobs = {
+            "rest": lambda: RestFits(None, RestSettings(script=here, landmarker=here, uv=uv)),
+            "turns": lambda: TurnsJobs(None, TurnsSettings(script=here, uv=uv)),
+            "speech": lambda: SpeechJobs(None, SpeechSettings(script=here, take=here, landmarker=here, uv=uv)),
+        }[step]()
+        state = jobs.state()
+        assert state["ready"] is (state["reason"] is None)
+        return state["reason"]
+
+    assert reason(str(here)) is None
+    assert "ARGUS_MASK_UV" in reason(str(tmp_path / "no-uv"))

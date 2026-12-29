@@ -7,6 +7,7 @@ across the job managers; this is the one copy.
 from __future__ import annotations
 
 import asyncio
+import shutil
 import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, MutableMapping
 from contextlib import AbstractAsyncContextManager
@@ -39,6 +40,16 @@ class StepJob(LiveJob, Protocol):
     candidate: str
     status: str | None
     error: str | None
+
+
+def uv_missing(uv: str) -> str | None:
+    """Why a step whose ``lam/`` script runs through *uv* cannot run, or None: asked before a job starts, so the page
+    says it instead of a job failing on it."""
+    if shutil.which(uv) is not None:
+        return None
+    return (
+        f"uv not found: {uv!r} (set ARGUS_MASK_UV to its full path: a service's PATH can be shorter than your shell's)"
+    )
 
 
 def remember[J: LiveJob](jobs: MutableMapping[str, J], job: J) -> None:
