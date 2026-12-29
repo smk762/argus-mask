@@ -219,9 +219,14 @@ def test_the_viewers_scripts_are_not_in_the_api() -> None:
     assert not [path for path in paths if path.startswith("/viewer")]
 
 
+_HTTP_METHODS = frozenset({"get", "put", "post", "delete", "patch", "options", "head", "trace"})
+
+
 def test_every_change_says_it_may_need_the_token() -> None:
     for path, operations in json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"].items():
         for method, operation in operations.items():
+            if method not in _HTTP_METHODS:
+                continue
             assert ("security" in operation) == (method != "get"), f"{method} {path}"
 
 
