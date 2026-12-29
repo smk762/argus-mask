@@ -78,10 +78,44 @@ async def _discard(proc: asyncio.subprocess.Process) -> None:
         pass
 
 
-def _written(path: Path) -> bytes:
+def _open_nofollow(path: Path, *, root: Path | None = None) -> int:
+    """Open *path* for reading without following a symlink on any component."""
+    if not path.name or path.name in (".", ".."):
+        raise OSError(f"{path} is not a regular file")
+    if root is not None:
+        try:
+            rel = path.relative_to(root)
+        except ValueError as exc:
+            raise OSError(f"{path} is outside {root}") from exc
+        if not rel.parts:
+            raise OSError(f"{path} is not a regular file")
+        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        walk = rel.parts[:-1]
+        leaf = rel.parts[-1]
+    else:
+        parent = path.parent
+        if parent.is_absolute() and parent.resolve() != parent:
+            raise OSError(f"{path} traverses a symlink")
+        dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        walk = ()
+        leaf = path.name
+    try:
+        for comp in walk:
+            if comp == "..":
+                raise OSError(f"{path} must not traverse '..'")
+            nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            os.close(dir_fd)
+            dir_fd = nxt
+        # a FIFO with no writer must not hang the open
+        return os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def _written(path: Path, *, root: Path | None = None) -> bytes:
     """The scores the container wrote. It can put anything at *path*: a link is not followed (it would be read as this
     user, outside the container), and what is no regular file, or is over the cap, is an ``OSError``."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a FIFO with no writer must not hang the open
+    fd = _open_nofollow(path, root=root)
     with os.fdopen(fd, "rb") as file:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(f"{path.name} is not a regular file")

@@ -436,3 +436,15 @@ def test_non_object_likeness_json_records_failed_check(rig: Rig) -> None:
         assert found.checks[0].name == "likeness" and found.checks[0].verdict == "failed"
         assert "JSON object" in (found.checks[0].reason or "")
         assert "AttributeError" not in (job.error or "")
+
+
+def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
+    """A symlink in any parent component is refused, not just a symlink at the final file."""
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    (real_dir / "likeness.json").write_text('{"scores": {}}', encoding="utf-8")
+    link_dir = tmp_path / "link"
+    link_dir.symlink_to(real_dir)
+    with pytest.raises(OSError):
+        likeness._written(link_dir / "likeness.json")
+
