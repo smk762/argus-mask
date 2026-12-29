@@ -4386,11 +4386,15 @@
         "properties": {
           "life": {
             "default": 1.0,
+            "maximum": 2.0,
+            "minimum": 0.0,
             "title": "Life",
             "type": "number"
           },
           "weights": {
             "additionalProperties": {
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             },
             "maxProperties": 52,

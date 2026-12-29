@@ -424,8 +424,8 @@ class RestChoice(BaseModel):
 
 class RestDefine(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    weights: dict[str, float] = Field(default_factory=dict, max_length=52)
-    life: float = 1.0
+    weights: dict[str, Annotated[float, Field(ge=0.0, le=1.0)]] = Field(default_factory=dict, max_length=52)
+    life: float = Field(1.0, ge=0.0, le=2.0)
 
 
 class LamBuild(BaseModel):
