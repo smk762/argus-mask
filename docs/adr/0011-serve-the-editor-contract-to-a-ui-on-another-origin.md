@@ -38,9 +38,10 @@ For the repo's scope, #377 names two: the suite (mask, echo's voices, darkroom),
   every other demo UI features its own package (smk762 on #403).
 - `ARGUS_MASK_EDITOR_UI_ORIGINS` lists the origins that may use the editor. Never `*`.
 - `ARGUS_MASK_EDITOR_TOKEN`, checked by cortex's `api_token` on the whole app, is needed for every change once set.
-  Unset, an editor on loopback lets
-  its own pages and scripts write, and refuses a listed origin's changes; one on any other address refuses every change
-  (the suite's rule: argus-ci's `admin-fail-open`). Reads are open.
+  Unset, an editor on loopback lets only same-origin requests (its own pages and local scripts with no `Origin`) write
+  and refuses every cross-origin write — both listed UI origins and any unlisted foreign origin — while validating
+  `Host` against loopback and `ARGUS_MASK_TRUSTED_HOSTS` to block DNS rebinding; an editor on any other address refuses
+  every change (the suite's rule: argus-ci's `admin-fail-open`). Reads are open.
 - The viewer's modules are served under `/viewer/`; `viewer/modules.json` is the contract, with its own version.
 - `ARGUS_MASK_EDITOR_PAGES=0` serves the API without pages; `argus-mask editor-ui` writes the pages as a static site.
 
