@@ -2293,3 +2293,24 @@ console.log(JSON.stringify({{ putsAfterFail, errReported, hasPlaceholder, lastPu
     assert out["hasPlaceholder"] is True
     assert out["lastPut"]["body"] == {"scene": "retired-plate", "shot": "wide"}
 
+
+def test_voices_refresh_handles_missing_outstanding_field() -> None:
+    """If /voice/state omits outstanding, refresh() still renders the voice list and Try picker."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get() {{ return ''; }}, set() {{}} }};
+const paintMake = () => {{}};
+const verdictClass = () => '';
+let state;
+const statePayload = {{
+  tts_url: 'http://tts', retries: true,
+  voices: [{{ id: 'kept', name: 'Kept', delivery: 'live', source: {{ kind: 'own' }}, check: {{ verdict: 'good', speech_seconds: 1 }}, created: 0 }}],
+}};
+const json = async (url) => url === '/voices' ? {{ listed: true, voices: [] }} : statePayload;
+{_function(source, "async function refresh(")}
+await refresh();
+console.log(JSON.stringify({{ options: [...$('try-voice').options].map((o) => o.value) }}));
+""")
+    assert out["options"] == ["kept"]
