@@ -1,13 +1,7 @@
 // The Asset packs page: browse the community packs in the editor's catalogue and install one into MPFB's data.
 // Everything the server sends is put on the page as text, never as HTML.
-import { json } from './reach.js';
+import { $, el, json } from './reach.js';
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
-  return node;
-};
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-packs.${key}`)) ?? fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem(`mask-packs.${key}`, JSON.stringify(value)); } catch { /* private window */ } },

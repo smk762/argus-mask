@@ -2,27 +2,9 @@
 // Everything shown (checks, scores, refusals, blockers) comes from GET /guided/{id}. The page never invents a verdict.
 
 import { Stage, talkReady } from './stage.js';
-import { json, reach } from './reach.js';
+import { $, el, json, reach, status } from './reach.js';
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    // aria-* (and anything that is no property of the element) is an attribute.
-    if (key.includes('-') || !(key in node)) node.setAttribute(key, value);
-    else node[key] = value;
-  }
-  node.append(...children);
-  return node;
-};
 const enc = encodeURIComponent;
-
-function status(text, bad = false) {
-  const node = $('status');
-  node.textContent = text || '';
-  node.classList.toggle('bad', !!bad);
-}
-
 
 const CANDIDATE_STEPS = ['source', 'portrait', 'build', 'likeness', 'rest', 'turns', 'speech', 'age'];
 const EVAL_STEPS = ['likeness', 'rest', 'turns', 'speech', 'age'];

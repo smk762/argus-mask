@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The editor's guided jobs share one start, run and stop** (`editor/jobs.py`), its pages share one `el()`, `$` and
+  `status()` (`reach.js`), and unused helpers are gone. `expressions.json`, `scenes.json`, `aliases.json`,
+  `favourites.json` and consent records are written with cortex's `write_atomic` (#381).
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

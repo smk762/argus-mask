@@ -36,6 +36,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from https_opener import https_opener  # noqa: E402
+
 LOCK_DIR = Path(__file__).resolve().parent / "stock_heads"
 TIMEOUT_S = 60
 MAX_BYTES = 64 * 1024 * 1024  # no stock head is near this; a lock that says otherwise is wrong
@@ -191,26 +194,7 @@ class _HttpsRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
-    """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
-    redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
-    for https only."""
-    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
-    opener = urllib.request.OpenerDirector()
-    for handler in (
-        urllib.request.ProxyHandler(proxies),
-        urllib.request.UnknownHandler(),
-        urllib.request.HTTPSHandler(),
-        urllib.request.HTTPDefaultErrorHandler(),
-        _HttpsRedirects(),
-        urllib.request.HTTPErrorProcessor(),
-        *handlers,
-    ):
-        opener.add_handler(handler)
-    return opener
-
-
-_OPENER = _https_opener()
+_OPENER = https_opener(_HttpsRedirects())
 
 
 def download(url: str, size: int, sha256: str, target: Path) -> None:

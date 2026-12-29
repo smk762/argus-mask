@@ -98,7 +98,7 @@ def live_coordinator() -> Any:  # noqa: ANN401
     """The broker, with no fallback, when the environment selects it as cortex does (``ARGUS_GPU_BROKER_URL`` with
     ``ARGUS_GPU_COORDINATOR`` unset, or ``ARGUS_GPU_COORDINATOR=broker``); otherwise one that does nothing."""
     from argus_cortex import settings  # noqa: PLC0415
-    from argus_cortex.gpu import NullCoordinator, build_coordinator  # noqa: PLC0415
+    from argus_cortex.gpu import NullCoordinator, build_coordinator, find_tenant_manifest  # noqa: PLC0415
 
     def env(name: str) -> str:
         # The environment, then the suite file (cortex's settings), as coordinator_from_env reads them.
@@ -117,9 +117,6 @@ def live_coordinator() -> Any:  # noqa: ANN401
             f"ARGUS_GPU_BROKER_TOKEN is set at {where} but that line does not parse (an unclosed quote?), so the "
             "broker would not be sent the token meant: fix the line, or set ARGUS_GPU_BROKER_TOKEN in the environment"
         )
-    # find_tenant_manifest is only on newer cortex; import it only on the broker path.
-    from argus_cortex.gpu import find_tenant_manifest  # noqa: PLC0415
-
     return build_coordinator(
         "broker",
         broker_url=url,

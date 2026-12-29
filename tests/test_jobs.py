@@ -1,0 +1,84 @@
+"""The guided jobs' shared start, run and stop (editor/jobs.py)."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import pytest
+
+from argus_mask.editor.guided import GuidedError
+from argus_mask.editor.jobs import JOBS_KEEP, launch, remember, run_step, stop_all_jobs, stop_job
+
+
+@dataclass
+class Job:
+    id: str = "a"
+    build_id: str = "b"
+    candidate: str = "c"
+    state: str = "queued"
+    stage: str = "waiting"
+    status: str | None = None
+    error: str | None = None
+    ended: float | None = None
+    task: asyncio.Task | None = None
+
+    @property
+    def live(self) -> bool:
+        return self.state in ("queued", "running")
+
+
+def _kept(standing: str) -> SimpleNamespace:
+    return SimpleNamespace(standing=standing, named=lambda *_: "why")
+
+
+def _run(job: Job, found, **options) -> None:
+    async def measure():
+        if isinstance(found, Exception):
+            raise found
+        return _kept(found)
+
+    asyncio.run(run_step(job, name="x", stage="measuring", turn=asyncio.Lock(), measure=measure, **options))
+
+
+def test_only_the_oldest_finished_jobs_are_dropped() -> None:
+    jobs = {"live": Job("live", state="running")}
+    for n in range(JOBS_KEEP + 3):
+        remember(jobs, Job(f"j{n}", state="done"))
+    assert "live" in jobs
+    assert [i for i in jobs if i != "live"] == [f"j{n}" for n in range(3, JOBS_KEEP + 3)]
+
+
+@pytest.mark.parametrize(
+    ("found", "options", "ends"),
+    [
+        ("passed", {}, ("done", "done", "passed", None)),
+        ("advisory", {}, ("done", "done", "advisory", None)),
+        ("advisory", {"done": ("passed",)}, ("failed", "advisory", "advisory", "why")),
+        ("refused", {}, ("failed", "refused", "refused", "why")),
+        (GuidedError("no head"), {}, ("failed", "failed", None, "no head")),
+        (OSError("disk"), {}, ("failed", "failed", None, "OSError: disk")),
+    ],
+)
+def test_a_step_ends_as_its_result_stands(found, options, ends) -> None:
+    job = Job()
+    _run(job, found, **options)
+    assert (job.state, job.stage, job.status, job.error) == ends
+    assert job.ended is not None
+
+
+def test_a_stopped_job_never_stays_live() -> None:
+    async def go() -> None:
+        jobs = {i: Job(i) for i in ("a", "b", "c")}
+        for job in jobs.values():
+            launch(job, asyncio.sleep(60))
+        # Stopped before its task ever ran, so nothing in it could catch the cancel.
+        assert await stop_job(jobs, "a") is jobs["a"]
+        assert not jobs["a"].live
+        assert jobs["b"].live
+        await stop_all_jobs(jobs)
+        assert [j.state for j in jobs.values()] == ["stopped"] * 3
+        assert await stop_job(jobs, "nobody") is None
+
+    asyncio.run(go())

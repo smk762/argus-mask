@@ -18,20 +18,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import structlog
 from argus_cortex import utc_now
 
 from argus_mask.config import TurnsSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
+from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job
 from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Limits, Provenance, is_face_id
 from argus_mask.turns import DEFAULT_GAP, PoseScore, TurnReport, measure_limits, synthetic_pose
 
-log = structlog.get_logger(__name__)
-
 HEAD = "head"
-JOBS_KEEP = 20
 STEP = "turns"
 FACE = "turn-head"
 
@@ -126,56 +123,24 @@ class TurnsJobs:
         if (why := self.check()) is not None:
             raise TurnsError(why)
         job = TurnsJob(id=uuid.uuid4().hex[:12], build_id=build_id, candidate=candidate)
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-        def settled(_: asyncio.Task) -> None:
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        job.task = asyncio.create_task(self._run(job))
-        job.task.add_done_callback(settled)
+        remember(self.jobs, job)
+        launch(job, self._run(job))
         return job
 
     async def stop(self, job_id: str) -> TurnsJob | None:
-        job = self.jobs.get(job_id)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-            await asyncio.gather(job.task, return_exceptions=True)
-        return job
+        return await stop_job(self.jobs, job_id)
 
     async def stop_all(self) -> None:
-        tasks = [j.task for j in self.jobs.values() if j.task is not None and not j.task.done()]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_all_jobs(self.jobs)
 
     async def _run(self, job: TurnsJob) -> None:
-        try:
-            async with self._one:
-                job.state, job.stage = "running", "measuring"
-                result = await self._measure(job)
-                kept = await written(self.store.put, job.build_id, result)
-            job.status = kept.standing
+        async def measure() -> StepResult:
+            return await written(self.store.put, job.build_id, await self._measure(job))
+
+        def took(kept: StepResult) -> None:
             job.limits = kept.data.get("limits") if isinstance(kept.data, dict) else None
-            if kept.standing in ("passed", "advisory"):
-                job.state, job.stage = "done", "done"
-            else:
-                job.state, job.stage = "failed", kept.standing
-                job.error = kept.named("failed", "refused", "not_checked")
-        except asyncio.CancelledError:
-            job.state, job.stage = "stopped", "stopped"
-            raise
-        except GuidedError as exc:
-            job.state, job.stage, job.error = "failed", "failed", str(exc)
-        except Exception as exc:  # noqa: BLE001
-            job.state, job.stage, job.error = "failed", "failed", f"{type(exc).__name__}: {exc}"
-            log.warning("turns_failed", build=job.build_id, candidate=job.candidate, reason=str(exc))
-        finally:
-            job.ended = time.monotonic()
-        log.info("turns", build=job.build_id, candidate=job.candidate, state=job.state)
+
+        await run_step(job, name="turns", stage="measuring", turn=self._one, measure=measure, took=took)
 
     async def _measure(self, job: TurnsJob) -> StepResult:
         started = self.clock()

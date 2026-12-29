@@ -33,6 +33,7 @@ import structlog
 
 from argus_mask.config import LikenessSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
+from argus_mask.editor.jobs import launch, remember, stop_all_jobs, stop_job
 from argus_mask.faces import sha256_file
 from argus_mask.models import is_face_id
 
@@ -40,7 +41,6 @@ log = structlog.get_logger(__name__)
 
 PORTRAIT = "portrait-crop"  # the build step's name for the portrait as LAM was given it
 RENDER = "render"  # the head at the portrait's own camera
-JOBS_KEEP = 20
 KILL_S = 30.0
 SAID_MAX_BYTES = 4 << 20  # what the script may print: a run prints a few KB
 SCORES_MAX_BYTES = 4 << 20  # likeness.json: a run writes a few KB
@@ -174,31 +174,15 @@ class LikenessJobs:
         if (why := self.check()) is not None:
             raise LikenessError(why)
         job = LikenessJob(id=uuid.uuid4().hex[:12], build_id=build_id, candidate=candidate)
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-        def settled(_: asyncio.Task) -> None:
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        job.task = asyncio.create_task(self._run(job))
-        job.task.add_done_callback(settled)
+        remember(self.jobs, job)
+        launch(job, self._run(job))
         return job
 
     async def stop(self, job_id: str) -> LikenessJob | None:
-        job = self.jobs.get(job_id)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-            await asyncio.gather(job.task, return_exceptions=True)
-        return job
+        return await stop_job(self.jobs, job_id)
 
     async def stop_all(self) -> None:
-        tasks = [j.task for j in self.jobs.values() if j.task is not None and not j.task.done()]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_all_jobs(self.jobs)
 
     async def _run(self, job: LikenessJob) -> None:
         try:

@@ -43,6 +43,7 @@ from argus_cortex.consent import CONSENT_USES as CONSENT_USES
 from argus_cortex.consent import AgeCheck as AgeCheck
 from argus_cortex.consent import ConsentRecord, ConsentUse, ConsentVerdict, Likeness, Revocation, consent_valid
 from argus_cortex.consent import consent_matches as consent_matches
+from argus_cortex.fs import write_atomic
 from argus_cortex.provenance import Provenance as CortexProvenance
 from pydantic import ValidationError
 
@@ -187,17 +188,7 @@ class ConsentStore:
             finally:
                 tmp.unlink(missing_ok=True)
             return
-        # A private file of this write's own (mkstemp: 0600, a unique name), then replaced into place.
-        fd, name = tempfile.mkstemp(dir=self.dir, prefix=f".{record.release_sha256}.", suffix=".part")
-        tmp = Path(name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as out:
-                out.write(text)
-                out.flush()
-                os.fsync(out.fileno())
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
+        write_atomic(path, text, mode=0o600)
 
     @contextlib.contextmanager
     def _locked(self) -> Iterator[None]:

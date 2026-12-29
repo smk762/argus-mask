@@ -43,6 +43,7 @@ from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout, NullCoordinator
 from argus_mask import client
 from argus_mask.audio import PcmDecoder
 from argus_mask.consent import Outstanding, finish, outstanding, utc_today
+from argus_mask.editor.jobs import JOBS_KEEP
 from argus_mask.gpu import VOICE_MAKE, lease
 from argus_mask.voice import analyse
 
@@ -55,7 +56,6 @@ SOURCES = ("generated", "own", "consented", "personal")
 CLEARED_SOURCES = frozenset({"generated", "own", "consented"})
 DELIVERIES = ("neutral", "warm", "bright", "calm", "brisk", "serious", "playful", "other")
 STAGED_KEEP = 60  # checked clips kept for the page to use; the oldest go first
-JOBS_KEEP = 20
 RETRACT_EVERY_S = 15 * 60.0  # how often a revoked voice's clone is asked for again while its service will not delete it
 PAD_S = 0.2  # quiet put either side of a generated candidate, as a recorded clip should have
 

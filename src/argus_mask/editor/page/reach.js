@@ -41,3 +41,23 @@ export async function json(url, options) {
   if (!reply.ok) throw Object.assign(new Error(detailOf(body, reply)), { status: reply.status });
   return body;
 }
+
+export const $ = (id) => document.getElementById(id);
+
+// aria-* (and anything that is no property of the element) is an attribute. Empty children are skipped.
+export const el = (tag, props = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.includes('-') || !(key in node)) node.setAttribute(key, value);
+    else node[key] = value;
+  }
+  node.append(...children.filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+};
+
+export function status(text, bad = false) {
+  const node = $('status');
+  if (!node) return;
+  node.textContent = text || '';
+  node.classList.toggle('bad', !!bad);
+}

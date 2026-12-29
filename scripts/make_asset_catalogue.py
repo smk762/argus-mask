@@ -34,6 +34,9 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from https_opener import https_opener  # noqa: E402
+
 OUT = Path(__file__).resolve().parent.parent / "src" / "argus_mask" / "editor" / "asset_catalogue.json"
 SITE = "https://static.makehumancommunity.org"
 INDEX = f"{SITE}/assets/downloadassets.html"
@@ -74,25 +77,7 @@ class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
-    """An opener for https alone, and *handlers*: build_opener's would also open file:, ftp: and data:, and follow a
-    redirect to ftp:. Any other scheme fails with URLError("unknown url type"). Proxies from the environment are used
-    for https only."""
-    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
-    opener = urllib.request.OpenerDirector()
-    for handler in (
-        urllib.request.ProxyHandler(proxies),
-        urllib.request.UnknownHandler(),
-        urllib.request.HTTPSHandler(),
-        urllib.request.HTTPDefaultErrorHandler(),
-        urllib.request.HTTPErrorProcessor(),
-        *handlers,
-    ):
-        opener.add_handler(handler)
-    return opener
-
-
-_OPENER = _https_opener(_CheckedRedirects())
+_OPENER = https_opener(_CheckedRedirects())
 
 
 RETRY_4XX = (408, 425, 429)  # request timeout, too early, too many requests: these pass, other 4xx do not

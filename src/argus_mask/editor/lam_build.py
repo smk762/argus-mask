@@ -49,6 +49,7 @@ from argus_cortex.hashing import sha256_hex
 
 from argus_mask.config import LamSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
+from argus_mask.editor.jobs import launch, remember, stop_all_jobs, stop_job
 from argus_mask.faces import FaceError, inspect_splat, sha256_file
 from argus_mask.gpu import LAM_HEAD, lease
 from argus_mask.models import is_face_id
@@ -62,7 +63,6 @@ HALT_WAIT_S = 30.0  # a stopped script gives LAM's files back to this user, then
 ASK_TIMEOUT_S = 30.0
 CLEAR_TIMEOUT_S = 60.0
 LOG_TAIL = 30
-JOBS_KEEP = 20
 CLEANER_IMAGE = "alpine:3.21"  # as make_heads.sh: scratch the host user cannot remove is cleared by a container
 # What a head's likeness is scored on (lam/likeness.py, #169), left by make_head.py beside the head: the portrait as
 # LAM was given it (the tracker's crop, matted on white) and the head as the portrait's own camera sees it.
@@ -281,34 +281,17 @@ class LamBuilds:
             raise LamError(why)
         self.memory()
         job = LamJob(id=uuid.uuid4().hex[:12], build_id=build_id, candidate=candidate, fit_shape=fit_shape)
-        self.jobs[job.id] = job
-        for old in [j for j in self.jobs.values() if not j.live][:-JOBS_KEEP]:
-            self.jobs.pop(old.id, None)
-
-        def settled(task: asyncio.Task) -> None:
-            # A cancelled run catches nothing: it must not stay live, which would refuse the candidate for good.
-            if job.live:
-                job.state, job.stage = "stopped", "stopped"
-            job.ended = job.ended or time.monotonic()
-
-        job.task = asyncio.create_task(self._run(job))
-        job.task.add_done_callback(settled)
+        remember(self.jobs, job)
+        launch(job, self._run(job))
         return job
 
     async def stop(self, job_id: str) -> LamJob | None:
         """Stop a build: its container is killed, and nothing is written to the record. A write already started
         finishes, and the job says what it stored."""
-        job = self.jobs.get(job_id)
-        if job is not None and job.task is not None and not job.task.done():
-            job.task.cancel()
-            await asyncio.gather(job.task, return_exceptions=True)
-        return job
+        return await stop_job(self.jobs, job_id)
 
     async def stop_all(self) -> None:
-        tasks = [j.task for j in self.jobs.values() if j.task is not None and not j.task.done()]
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await stop_all_jobs(self.jobs)
 
     async def _run(self, job: LamJob) -> None:
         try:

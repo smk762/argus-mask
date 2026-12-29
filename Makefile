@@ -11,6 +11,7 @@ install:  ## Create venv and install with test extras
 
 lint:  ## Ruff check + format check
 	$(UV)x ruff@0.15.16 check src/ tests/ demo/
+	$(UV)x ruff@0.15.16 check a2f/ lam/ bake/
 	$(UV)x ruff@0.15.16 format --check src/ tests/ demo/
 
 format:  ## Ruff autoformat + autofix

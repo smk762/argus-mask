@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from argus_cortex.fs import write_atomic
 from pydantic import ValidationError
 
 from argus_mask.models import (
@@ -672,9 +673,7 @@ class SceneChoices:
         data: dict = {"faces": dict(sorted(faces.items()))}
         if shots:
             data["shots"] = dict(sorted(shots.items()))
-        tmp = self.path.with_name(SCENES_NAME + ".part")
-        tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(self.path)
+        write_atomic(self.path, json.dumps(data, indent=2) + "\n", mode=0o644)
 
     def choose(self, face_id: str, scene: str | None, shot: str | None = None) -> None:
         """*face_id* shows *scene* by default, framed in *shot*. None clears each: a plain background, and the shot

@@ -7,10 +7,9 @@ batch from the CLI and one from the editor agree on what is ``synthetic``.
 from __future__ import annotations
 
 import hashlib
-import re
 from typing import Any, Literal
 
-from argus_mask.backgrounds import KNOWN_LICENSES, POLICY, PlateError
+from argus_mask.backgrounds import KNOWN_LICENSES, POLICY
 
 # FLUX.1 schnell: the one checkpoint known to clear a synthetic face (docs/synthetic-faces.md).
 CHECKPOINT = "flux/flux1-schnell-fp8-e4m3fn.safetensors"
@@ -59,9 +58,6 @@ MAX_PORTRAIT_BYTES = 8 * 1024 * 1024
 MAX_PORTRAIT_PIXELS = 40_000_000
 PORTRAIT_FORMATS = ("JPEG", "PNG", "WEBP")
 
-# Candidate id for a seed: ``s501``. Matches FACE_ID_PATTERN.
-_SEED_CANDIDATE = re.compile(r"s([0-9]+)")  # ASCII digits, as FACE_ID_PATTERN has; used with fullmatch
-
 
 class PortraitError(Exception):
     """A source portrait could not be made or accepted, with the reason."""
@@ -97,11 +93,6 @@ def seeds(text: str) -> list[int]:
 
 def candidate_for_seed(seed: int) -> str:
     return f"s{seed}"
-
-
-def seed_of_candidate(candidate: str) -> int | None:
-    found = _SEED_CANDIDATE.fullmatch(candidate)
-    return int(found.group(1)) if found else None
 
 
 def prompt_for(subject: str, style: str = DEFAULT_STYLE) -> str:
@@ -261,7 +252,3 @@ def check_source_record(
 def kind_from_record(record: dict, image: bytes, *, policy: str = POLICY) -> str:
     """``synthetic`` or ``personal`` for a picked darkroom record (no expect_* — we did not ask for it)."""
     return check_source_record(record, image, policy=policy)
-
-
-def as_plate_error(exc: PlateError) -> PortraitError:
-    return PortraitError(str(exc))
