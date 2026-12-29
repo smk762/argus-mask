@@ -449,6 +449,26 @@ def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
         likeness._written(link_dir / "likeness.json")
 
 
+def test_written_rejects_relative_symlink_and_parent_traversal_without_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With root=None, relative paths with '..' or an intermediate symlink are still rejected."""
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    (real_dir / "likeness.json").write_text('{"scores": {}}', encoding="utf-8")
+    link_dir = tmp_path / "link"
+    link_dir.symlink_to(real_dir)
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(OSError):
+        likeness._written(Path("link/likeness.json"))
+    with pytest.raises(OSError):
+        likeness._written(Path("sub/../real/likeness.json"))
+    assert likeness._written(Path("real/likeness.json")) == b'{"scores": {}}'
+
+
 async def test_said_kills_and_reaps_child_on_oversized_output(monkeypatch: pytest.MonkeyPatch) -> None:
     """Past SAID_MAX_BYTES, _said kills and reaps the child before raising LikenessError."""
     import sys

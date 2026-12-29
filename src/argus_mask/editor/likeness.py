@@ -98,12 +98,19 @@ def _open_nofollow(path: Path, *, root: Path | None = None) -> int:
         walk = rel.parts[:-1]
         leaf = rel.parts[-1]
     else:
-        parent = path.parent
-        if parent.is_absolute() and parent.resolve() != parent:
-            raise OSError(f"{path} traverses a symlink")
-        dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        walk = ()
-        leaf = path.name
+        if ".." in path.parts:
+            raise OSError(f"{path} must not traverse '..'")
+        if path.is_absolute():
+            parent = path.parent
+            if parent.resolve() != parent:
+                raise OSError(f"{path} traverses a symlink")
+            dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            walk = ()
+            leaf = path.name
+        else:
+            dir_fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+            walk = path.parts[:-1]
+            leaf = path.parts[-1]
     try:
         for comp in walk:
             if comp == "..":
