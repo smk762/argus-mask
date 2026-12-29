@@ -22,6 +22,7 @@ from argus_mask.models import ModelFile, Provenance
 REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "schema" / "editor-api.openapi.json"
 PAGE = REPO / "src" / "argus_mask" / "editor" / "page"
+VIEWER = REPO / "src" / "argus_mask" / "viewer"
 # Served by cortex's install_health, outside the app's OpenAPI: its shape is cortex's ServiceHealth.
 OUTSIDE = {"/health"}
 _START = re.compile(r"""(['"`])\.?(?=/[A-Za-z])""")
@@ -73,9 +74,27 @@ def _requests(source: str) -> set[tuple[str, str]]:
     return out
 
 
+def _is_file_under(root: Path, rel: str) -> bool:
+    parts = Path(rel).parts
+    if not parts or ".." in parts:
+        return False
+    resolved_root = root.resolve()
+    candidate = (resolved_root / rel).resolve()
+    return candidate.is_relative_to(resolved_root) and candidate.is_file()
+
+
 def _served_as_files(called: str) -> bool:
     """Whether *called* is one of the page's own files or the viewer's: static mounts, which OpenAPI does not list."""
-    return called.startswith("/viewer/") or (PAGE / called.lstrip("/")).is_file()
+    if called.startswith("/viewer/"):
+        return _is_file_under(VIEWER, called.removeprefix("/viewer/"))
+    return _is_file_under(PAGE, called.lstrip("/"))
+
+
+def test_served_as_files_checks_viewer_files_and_rejects_traversal() -> None:
+    assert _served_as_files("/viewer/look.js")
+    assert not _served_as_files("/viewer/nonexistent-endpoint")
+    assert not _served_as_files("/viewer/../editor/app.py")
+    assert not _served_as_files("/../app.py")
 
 
 def _covered(called: str, paths: list[str]) -> bool:
@@ -437,16 +456,22 @@ def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     assert "403" in operation["responses"]
 
 
-def _untyped(schema: dict) -> bool:
+def _untyped(schema: dict | bool) -> bool:
     """Whether *schema* says nothing of what is in it: any object, or a list or dict of any object."""
+    if isinstance(schema, bool):
+        return schema
     if "$ref" in schema or "oneOf" in schema or "anyOf" in schema or "properties" in schema:
         return False
     if schema.get("type") == "array":
         return _untyped(schema.get("items", {}))
     if schema.get("type") == "object":
-        inner = schema.get("additionalProperties", True)
-        return inner is True or _untyped(inner)
+        return _untyped(schema.get("additionalProperties", True))
     return "type" not in schema
+
+
+def test_untyped_handles_boolean_additional_properties() -> None:
+    assert not _untyped({"type": "object", "additionalProperties": False})
+    assert _untyped({"type": "object", "additionalProperties": True})
 
 
 def test_every_answer_says_what_is_in_it() -> None:
