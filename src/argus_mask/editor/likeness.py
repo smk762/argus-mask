@@ -63,6 +63,11 @@ async def _said(proc: asyncio.subprocess.Process) -> bytes:
     while block := await proc.stdout.read(1 << 16):
         said += block
         if len(said) > SAID_MAX_BYTES:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(_discard(proc), KILL_S)
+            await proc.wait()
             tail = said[-300:].decode(errors="replace").strip()
             raise LikenessError(
                 f"likeness printed more than {SAID_MAX_BYTES >> 20} MiB and was stopped: check lam/likeness.py and its "

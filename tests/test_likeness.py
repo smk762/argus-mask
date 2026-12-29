@@ -448,3 +448,24 @@ def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
     with pytest.raises(OSError):
         likeness._written(link_dir / "likeness.json")
 
+
+async def test_said_kills_and_reaps_child_on_oversized_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past SAID_MAX_BYTES, _said kills and reaps the child before raising LikenessError."""
+    import sys
+
+    monkeypatch.setattr(likeness, "SAID_MAX_BYTES", 1024)
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-c",
+        "import sys, time; sys.stdout.buffer.write(b'x' * 65536); sys.stdout.buffer.flush(); time.sleep(60)",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        with pytest.raises(likeness.LikenessError, match="was stopped"):
+            await likeness._said(proc)
+        assert proc.returncode is not None, "child process was left running after oversized stdout"
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
