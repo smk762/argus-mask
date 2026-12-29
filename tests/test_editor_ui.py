@@ -165,6 +165,12 @@ def _exports(name: str) -> list[str]:
     return _exports_in((VIEWER / name).read_text(encoding="utf-8"), name)
 
 
+def _importmap(page: str, name: str) -> dict[str, str]:
+    match = re.search(r'<script type="importmap">(.*?)</script>', page, re.DOTALL)
+    assert match is not None, f'{name}: missing <script type="importmap">'
+    return json.loads(match.group(1))["imports"]
+
+
 def test_exports_handles_var_and_generators_and_rejects_unknown() -> None:
     src = "\n".join(
         [
@@ -184,6 +190,13 @@ def test_exports_handles_var_and_generators_and_rejects_unknown() -> None:
         _exports_in("export default 1;", "sample.js")
 
 
+def test_importmap_handles_multiline_and_missing() -> None:
+    page = '<script type="importmap">\n{\n  "imports": {\n    "a": "./viewer/a.js"\n  }\n}\n</script>'
+    assert _importmap(page, "sample.html") == {"a": "./viewer/a.js"}
+    with pytest.raises(AssertionError, match="missing"):
+        _importmap("<html></html>", "sample.html")
+
+
 def test_the_module_list_names_every_shared_module_and_what_it_exports() -> None:
     """A UI elsewhere imports by this list. An export that goes or changes meaning is a new major version."""
     listed = json.loads((VIEWER / "modules.json").read_text(encoding="utf-8"))
@@ -191,7 +204,7 @@ def test_the_module_list_names_every_shared_module_and_what_it_exports() -> None
     assert listed["modules"] == {name: _exports(name) for name in sorted(shared)}
     for name in ("broadcast", "faces", "guided", "index"):  # the pages map the same libraries, under viewer/
         page = (PAGE_DIR / f"{name}.html").read_text(encoding="utf-8")
-        used = json.loads(re.search(r'<script type="importmap">(.*?)</script>', page)[1])["imports"]
+        used = _importmap(page, f"{name}.html")
         assert used == {k: v.replace("./", "./viewer/", 1) for k, v in listed["imports"].items()}, name
 
 
@@ -223,7 +236,7 @@ def test_the_exported_pages_work_with_the_editor_they_were_written_for(tmp_path)
     assert {p.name for p in PAGE_DIR.iterdir()} == {p.name for p in out.iterdir()}
     for name in ("broadcast", "faces", "guided", "index"):
         page = (out / f"{name}.html").read_text()
-        used = json.loads(re.search(r'<script type="importmap">(.*?)</script>', page)[1])["imports"]
+        used = _importmap(page, f"{name}.html")
         assert used["./viewer/"] == f"{base}/viewer/" and all(v.startswith(f"{base}/viewer/") for v in used.values())
 
 
