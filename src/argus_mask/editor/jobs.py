@@ -43,6 +43,7 @@ class StepJob(LiveJob, Protocol):
 
 def remember[J: LiveJob](jobs: MutableMapping[str, J], job: J) -> None:
     """Keep *job*, dropping the oldest finished ones past :data:`JOBS_KEEP`."""
+    jobs.pop(job.id, None)
     jobs[job.id] = job
     finished = [old for old in jobs.values() if not old.live]
     for old in finished[:-JOBS_KEEP]:
