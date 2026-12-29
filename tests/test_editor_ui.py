@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+from starlette.routing import WebSocketRoute
 from starlette.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -82,7 +83,7 @@ def test_the_token_does_not_lift_read_only(tmp_path, token) -> None:
 
 
 def test_every_write_route_needs_the_token(tmp_path, token) -> None:
-    """Every route of the app, so one added later is caught."""
+    """Every HTTP write route and WebSocket route of the app, so one added later is caught."""
     client = _client(tmp_path)
     routes = [
         (m, r.path)
@@ -93,6 +94,13 @@ def test_every_write_route_needs_the_token(tmp_path, token) -> None:
     assert len(routes) > 30
     for method, path in routes:
         assert client.request(method, re.sub(r"\{[^}]+\}", "x", path)).status_code == 401, f"{method} {path}"
+    ws_routes = [r.path for r in client.app.routes if isinstance(r, WebSocketRoute)]
+    for path in ws_routes:
+        with (
+            pytest.raises(Exception),  # noqa: B017 - Starlette raises WebSocketDisconnect on 401/403
+            client.websocket_connect(re.sub(r"\{[^}]+\}", "x", path)),
+        ):
+            pass
 
 
 def test_a_listed_ui_passes_preflight_and_another_site_does_not(tmp_path) -> None:
