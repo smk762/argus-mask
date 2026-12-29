@@ -403,3 +403,20 @@ def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     headers = {p["name"] for p in operation["parameters"] if p.get("in") == "header"}
     assert {"Origin", "Sec-Fetch-Site", "X-Argus-Mask"} <= headers
     assert "403" in operation["responses"]
+
+
+def test_scene_and_rest_write_surfaces_constrain_names() -> None:
+    """Scene and rest-set names accepted on write carry the same name grammar as the service's own checks."""
+    from argus_mask.models import FACE_ID_PATTERN, SCENE_NAME_PATTERN
+
+    spec = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    schemas = spec["components"]["schemas"]
+    for model_name in ("SceneChoice", "GuidedScene"):
+        str_branch = next(b for b in schemas[model_name]["properties"]["scene"]["anyOf"] if b.get("type") == "string")
+        assert str_branch.get("pattern") == SCENE_NAME_PATTERN
+    rest_branch = next(b for b in schemas["RestChoice"]["properties"]["set"]["anyOf"] if b.get("type") == "string")
+    assert rest_branch.get("pattern") == FACE_ID_PATTERN
+    for method in ("put", "delete"):
+        params = spec["paths"]["/expressions/sets/{name}"][method]["parameters"]
+        name_param = next(p for p in params if p["name"] == "name")
+        assert name_param["schema"].get("pattern") == FACE_ID_PATTERN
