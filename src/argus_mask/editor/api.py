@@ -38,6 +38,7 @@ def render_editor_api() -> str:
     _derived_provenance_is_output_only(schemas["Provenance"])
     _list_the_licence_spelling(schemas["Provenance"])
     _document_voices_origin(document)
+    _document_voice_write_origins(document)
     _document_token(document)
     _describe_refusals(schemas)
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
@@ -122,22 +123,50 @@ def _list_the_licence_spelling(provenance: dict) -> None:
 
 
 def _document_token(document: dict) -> None:
-    """Every change takes ``ARGUS_MASK_EDITOR_TOKEN`` where the editor has one: the empty requirement beside it says it
-    may not (``GET /health``: ``api_token_required``). The check is an app-wide dependency, which FastAPI leaves out."""
+    """Every change requires ``ARGUS_MASK_EDITOR_TOKEN`` when set (and always off loopback). On loopback with no
+    token set, only same-origin writes are accepted (``GET /health``: ``api_token_required``). The check is an
+    app-wide dependency, which FastAPI leaves out."""
     document["components"]["securitySchemes"] = {
         "editorToken": {
             "type": "http",
             "scheme": "bearer",
-            "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+            "description": (
+                "ARGUS_MASK_EDITOR_TOKEN, required for every write when configured and whenever the editor is bound "
+                "off loopback. On loopback with no token configured, only same-origin writes are accepted "
+                "(see GET /health api_token_required)."
+            ),
         }
     }
     for operations in document["paths"].values():
         for method, operation in operations.items():
             if method in ("post", "put", "patch", "delete"):
-                operation["security"] = [{"editorToken": []}, {}]
+                operation["security"] = [{"editorToken": []}]
                 operation["responses"]["401"] = {
                     "description": "The editor has a token and the request does not carry it"
                 }
+
+
+def _document_voice_write_origins(document: dict) -> None:
+    """Voice writes that accept a caller-named ``tts_url`` enforce the same origin guard as ``GET /voices``."""
+    note = (
+        " A caller-named ``tts_url`` outside the configured TTS services takes the same origin check as "
+        "``GET /voices`` (cross-site origins are refused with 403)."
+    )
+    targets = (
+        ("/voice/{voice_id}", "delete"),
+        ("/voice/create", "post"),
+        ("/voice/generate", "post"),
+        ("/voice/try", "post"),
+    )
+    for path, method in targets:
+        operation = document["paths"][path][method]
+        desc = operation.get("description") or ""
+        if "origin check" not in desc:
+            operation["description"] = desc + note
+        operation.setdefault("responses", {}).setdefault(
+            "403",
+            {"description": "Another site may not name an unconfigured TTS host or write without an allowed origin."},
+        )
 
 
 def _document_voices_origin(document: dict) -> None:

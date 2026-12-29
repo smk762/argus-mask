@@ -6800,7 +6800,7 @@
     },
     "securitySchemes": {
       "editorToken": {
-        "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+        "description": "ARGUS_MASK_EDITOR_TOKEN, required for every write when configured and whenever the editor is bound off loopback. On loopback with no token configured, only same-origin writes are accepted (see GET /health api_token_required).",
         "scheme": "bearer",
         "type": "http"
       }
@@ -6872,8 +6872,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Alias Remove"
       },
@@ -6929,8 +6928,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Alias Set"
       }
@@ -7056,8 +7054,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Broadcast Push"
       }
@@ -7103,8 +7100,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Broadcast Say"
       }
@@ -7209,8 +7205,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Broadcast Stop"
       }
@@ -7256,8 +7251,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Build"
       }
@@ -7389,8 +7383,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Export"
       }
@@ -7466,8 +7459,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Expression Choose"
       }
@@ -7515,8 +7507,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Expression Remove"
       },
@@ -7572,8 +7563,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Expression Define"
       }
@@ -7824,8 +7814,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Favourite"
       }
@@ -7887,8 +7876,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Create"
       }
@@ -8076,8 +8064,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Age"
       }
@@ -8151,8 +8138,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Lam Build"
       }
@@ -8259,8 +8245,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Likeness"
       }
@@ -8327,8 +8312,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Overrule"
       }
@@ -8385,8 +8369,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Rest"
       }
@@ -8452,8 +8435,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Source Pick"
       }
@@ -8526,8 +8508,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Source Restyle"
       }
@@ -8593,8 +8574,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Source Upload"
       }
@@ -8651,8 +8631,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Speech"
       }
@@ -8709,8 +8688,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Turns"
       }
@@ -8950,8 +8928,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Job Stop"
       }
@@ -9009,8 +8986,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Overrule Face"
       }
@@ -9068,8 +9044,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Pick"
       }
@@ -9172,8 +9147,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Portrait Check"
       }
@@ -9238,8 +9212,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Save"
       }
@@ -9297,8 +9270,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Scene"
       }
@@ -9356,8 +9328,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Guided Source Generate"
       }
@@ -9553,8 +9524,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Pack Install"
       }
@@ -9753,8 +9723,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Delete"
       }
@@ -9860,8 +9829,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Rename"
       }
@@ -10054,8 +10022,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Scene Choose"
       }
@@ -10165,8 +10132,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Screen Test"
       }
@@ -10303,8 +10269,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Store Thumb"
       }
@@ -10397,8 +10362,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Assess"
       }
@@ -10470,8 +10434,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Check"
       }
@@ -10518,7 +10481,7 @@
     },
     "/voice/create": {
       "post": {
-        "description": "Make a voice on the TTS service from checked clips, and keep its record: where it came from, and the clips.",
+        "description": "Make a voice on the TTS service from checked clips, and keep its record: where it came from, and the clips. A caller-named ``tts_url`` outside the configured TTS services takes the same origin check as ``GET /voices`` (cross-site origins are refused with 403).",
         "operationId": "voice_create_voice_create_post",
         "requestBody": {
           "content": {
@@ -10544,6 +10507,9 @@
           "401": {
             "description": "The editor has a token and the request does not carry it"
           },
+          "403": {
+            "description": "Another site may not name an unconfigured TTS host or write without an allowed origin."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10558,14 +10524,14 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Create"
       }
     },
     "/voice/generate": {
       "post": {
+        "description": " A caller-named ``tts_url`` outside the configured TTS services takes the same origin check as ``GET /voices`` (cross-site origins are refused with 403).",
         "operationId": "voice_generate_voice_generate_post",
         "requestBody": {
           "content": {
@@ -10591,6 +10557,9 @@
           "401": {
             "description": "The editor has a token and the request does not carry it"
           },
+          "403": {
+            "description": "Another site may not name an unconfigured TTS host or write without an allowed origin."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10605,8 +10574,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Generate"
       }
@@ -10670,7 +10638,7 @@
     },
     "/voice/try": {
       "post": {
-        "description": "A line in a voice, as a WAV for the browser to play: no face involved.",
+        "description": "A line in a voice, as a WAV for the browser to play: no face involved. A caller-named ``tts_url`` outside the configured TTS services takes the same origin check as ``GET /voices`` (cross-site origins are refused with 403).",
         "operationId": "voice_try_voice_try_post",
         "requestBody": {
           "content": {
@@ -10697,6 +10665,9 @@
           "401": {
             "description": "The editor has a token and the request does not carry it"
           },
+          "403": {
+            "description": "Another site may not name an unconfigured TTS host or write without an allowed origin."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10711,15 +10682,14 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Try"
       }
     },
     "/voice/{voice_id}": {
       "delete": {
-        "description": "Remove a voice made here: from the TTS service, and its record to the trash. Only voices with a record.",
+        "description": "Remove a voice made here: from the TTS service, and its record to the trash. Only voices with a record. A caller-named ``tts_url`` outside the configured TTS services takes the same origin check as ``GET /voices`` (cross-site origins are refused with 403).",
         "operationId": "voice_delete_voice__voice_id__delete",
         "parameters": [
           {
@@ -10757,6 +10727,9 @@
           "401": {
             "description": "The editor has a token and the request does not carry it"
           },
+          "403": {
+            "description": "Another site may not name an unconfigured TTS host or write without an allowed origin."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -10771,8 +10744,7 @@
         "security": [
           {
             "editorToken": []
-          },
-          {}
+          }
         ],
         "summary": "Voice Delete"
       }
