@@ -244,6 +244,18 @@ def _plan(zf: zipfile.ZipFile, data_dir: Path, pack_id: str) -> tuple[list[tuple
         if str(rel) in names:
             raise PackError(f"the zip has {info.filename!r} twice")
         names.add(str(rel))
+        ancestor = target.parent
+        blocked_parent = False
+        while ancestor != root:
+            if ancestor.exists() and not ancestor.is_dir():
+                anc = str(ancestor.relative_to(root))
+                if anc not in conflicts:
+                    conflicts.append(anc)
+                blocked_parent = True
+                break
+            ancestor = ancestor.parent
+        if blocked_parent:
+            continue
         if target.exists():
             if target.is_file() and _same(target, zf, info):
                 skipped += 1
