@@ -664,3 +664,15 @@ def test_unpack_rejects_zip_bomb_with_forged_file_size(
     with pytest.raises(PackError, match="header declared|unpacks to more"):
         unpack(path, data_dir, "hair09")
     assert files_under(data_dir) == set()
+
+
+def test_plan_rejects_file_blocking_parent_directory(tmp_path: Path, data_dir: Path) -> None:
+    """An existing file where a member needs a parent directory is caught during planning before anything installs."""
+    (data_dir / "hair").write_bytes(b"blocker")
+    path = zip_file(tmp_path, pack_zip())
+    with pytest.raises(PackError, match="hair"):
+        plan(path, data_dir, "hair09")
+    with pytest.raises(PackError, match="hair"):
+        unpack(path, data_dir, "hair09")
+    assert (data_dir / "hair").read_bytes() == b"blocker"
+    assert not (data_dir / "packs" / "hair09.json").exists()

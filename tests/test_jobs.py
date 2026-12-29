@@ -50,6 +50,18 @@ def test_only_the_oldest_finished_jobs_are_dropped() -> None:
     assert [i for i in jobs if i != "live"] == [f"j{n}" for n in range(3, JOBS_KEEP + 3)]
 
 
+def test_re_remembering_existing_job_refreshes_eviction_order() -> None:
+    jobs: dict[str, Job] = {}
+    first = Job("first", state="running")
+    remember(jobs, first)
+    for n in range(JOBS_KEEP):
+        remember(jobs, Job(f"j{n}", state="done"))
+    first.state = "done"
+    remember(jobs, first)
+    assert "first" in jobs
+    assert "j0" not in jobs
+
+
 @pytest.mark.parametrize(
     ("found", "options", "ends"),
     [

@@ -28,7 +28,7 @@ class Reply(BaseModel):
 
     @model_validator(mode="after")
     def _all_listed(self) -> Reply:
-        if Reply.strict and self.model_extra:
+        if type(self).strict and self.model_extra:
             raise ValueError(f"{type(self).__name__} does not list {sorted(self.model_extra)}: add them (replies.py)")
         return self
 

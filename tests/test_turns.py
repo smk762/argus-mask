@@ -324,3 +324,45 @@ async def test_turns_measure_runs_manifest_and_json_io_off_event_loop(
     assert job.state == "done", job.error
     assert seen_threads["build_manifest"] is not loop_thread
     assert seen_threads["json_loads"] is not loop_thread
+
+
+@pytest.mark.asyncio
+async def test_malformed_script_output_raises_turns_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import argus_mask.editor.turns as turns_mod
+    from tests.helpers import make_splat_zip
+
+    store = GuidedStore(tmp_path / "assets")
+    store.create("guide")
+    portrait = store.keep("guide", "portrait", "candidates/c1/portrait.png", b"p")
+    store.put("guide", StepResult(step="source", candidate="c1", outputs=[portrait]))
+    store.put("guide", StepResult(step="portrait", candidate="c1", checks=[Check(name="framing", verdict="passed")]))
+    head_src = tmp_path / "head.zip"
+    make_splat_zip(head_src, folder="head")
+    head = store.keep("guide", "head", "candidates/c1/head.zip", head_src.read_bytes())
+    store.put(
+        "guide",
+        StepResult(step="build", candidate="c1", checks=[Check(name="pipeline", verdict="passed")], outputs=[head]),
+    )
+
+    class StubServer:
+        def __init__(self, _serve: Path) -> None:
+            self.url = "http://127.0.0.1:0"
+
+        def start(self) -> bool:
+            return True
+
+        def stop(self) -> None:
+            pass
+
+    async def fake_script(_job, _url: str, out: Path) -> dict:
+        out.write_text("{not valid json", encoding="utf-8")
+        return {"seconds": 0.1}
+
+    monkeypatch.setattr(turns_mod, "HeadServer", StubServer)
+    jobs = TurnsJobs(store, TurnsSettings(script=tmp_path / "fake.mjs"))
+    monkeypatch.setattr(jobs, "_script", fake_script)
+    monkeypatch.setattr(jobs, "check", lambda: None)
+
+    job = turns_mod.TurnsJob(id="malformed", build_id="guide", candidate="c1")
+    with pytest.raises(TurnsError, match="could not be parsed"):
+        await jobs._measure(job)
