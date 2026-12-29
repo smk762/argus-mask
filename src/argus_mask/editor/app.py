@@ -89,8 +89,10 @@ import numpy as np
 import structlog
 from argus_cortex.fs import safe_join, safe_name
 from argus_cortex.gpu import GpuLeaseRefused, GpuLeaseTimeout
+from argus_cortex.net import is_loopback_host
+from argus_cortex.server import WriteGuard, api_token, api_token_required
 from argus_cortex.service import DependencyCheck, install_health
-from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi import Path as InPath
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -112,6 +114,8 @@ from argus_mask.config import (
     TurnsSettings,
 )
 from argus_mask.consent import ConsentStore, refusal, service_voice_id, voice_disclosed, voice_of, voice_refusal
+from argus_mask.declared import EDITOR_TOKEN
+from argus_mask.editor import replies
 from argus_mask.editor.age import AgeError, AgeJobs
 from argus_mask.editor.age import Busy as ReadingAge
 from argus_mask.editor.api import EDITOR_API_VERSION
@@ -139,6 +143,7 @@ from argus_mask.editor.packs import Installs, PackError, load_catalogue
 from argus_mask.editor.portrait import Busy as CheckingPortraits
 from argus_mask.editor.portrait import PortraitError, PortraitJobs
 from argus_mask.editor.preset import MODIFIER_GROUPS, MODIFIERS, PART_DIRS, Preset, one_way
+from argus_mask.editor.replies import gives
 from argus_mask.editor.rest_fit import Busy as FittingRest
 from argus_mask.editor.rest_fit import RestError, RestFits
 from argus_mask.editor.rest_sets import LockedExpressions
@@ -177,6 +182,7 @@ from argus_mask.models import (
     SCENE_NAME_PATTERN,
     FaceManifest,
     LookAlike,
+    RestSet,
     is_face_id,
     is_safe_name,
 )
@@ -607,9 +613,28 @@ def create_editor_app(
         await age.stop_all()
 
     # The version is the API's own (editor/api.py), not the package's: /health carries both.
-    app = FastAPI(title="Argus Mask face editor", version=EDITOR_API_VERSION, lifespan=lifespan)
+    # With ARGUS_MASK_EDITOR_TOKEN set, every route that is not a read needs it, one added later too. Unset, an
+    # editor on loopback is open to its own pages and to scripts, and refuses a UI on another origin (below); one on
+    # any other address refuses every change.
+    app = FastAPI(
+        title="Argus Mask face editor",
+        version=EDITOR_API_VERSION,
+        lifespan=lifespan,
+        dependencies=[Depends(api_token(EDITOR_TOKEN, open_without_token=is_loopback_host(ed.host)))],
+    )
     app.state.builder = builder
-    origin_refusal = install_guards(app, cfg)
+
+    def ui_without_token(_scope: Any, headers: Any) -> str | None:  # noqa: ANN401 - a cortex Refuse
+        origin = headers.get("origin")
+        if origin in ed.ui_origins and not api_token_required(EDITOR_TOKEN, open_without_token=True):
+            return (
+                f"a UI at {origin} may change things here only with a token, and the editor has none: "
+                "set ARGUS_MASK_EDITOR_TOKEN on the editor and restart it"
+            )
+        return None
+
+    app.add_middleware(WriteGuard, refuse=ui_without_token)
+    origin_refusal = install_guards(app, cfg, ed.ui_origins)
 
     @app.middleware("http")
     async def ask_again(request: Request, call_next: Any) -> Response:
@@ -622,7 +647,12 @@ def create_editor_app(
 
     async def own_health() -> dict:
         reason = await asyncio.to_thread(builder.check)
-        return {"ready": reason is None, "reason": reason, "building": builder.busy}
+        return {
+            "ready": reason is None,
+            "reason": reason,
+            "building": builder.busy,
+            "api_token_required": api_token_required(EDITOR_TOKEN, open_without_token=is_loopback_host(ed.host)),
+        }
 
     async def revoked_voices() -> DependencyCheck:
         left = len(await asyncio.to_thread(retractions.left))
@@ -641,7 +671,7 @@ def create_editor_app(
         extra=own_health,
     )
 
-    @app.get("/library")
+    @app.get("/library", **gives(dict[str, list[replies.Asset]]))
     def assets() -> dict[str, list[dict]]:
         return {part: [a.public() for a in found] for part, found in builder.library.scan().items()}
 
@@ -654,7 +684,7 @@ def create_editor_app(
 
     # ---- asset packs: the community's packs, from the checked-in catalogue, installed by id ------------
 
-    @app.get("/packs")
+    @app.get("/packs", **gives(replies.Packs))
     def pack_list() -> dict:
         return {
             "data_dir": str(packs.data_dir) if packs.data_dir else None,
@@ -663,7 +693,7 @@ def create_editor_app(
             "jobs": [j.public() for j in packs.jobs.values() if j.running],
         }
 
-    @app.post("/packs/{pack_id}/install")
+    @app.post("/packs/{pack_id}/install", **gives(replies.PackInstall))
     async def pack_install(pack_id: str) -> dict:
         try:
             job = packs.start(pack_id)
@@ -674,14 +704,14 @@ def create_editor_app(
         log.info("pack_install", pack=pack_id)
         return job.public()
 
-    @app.get("/packs/jobs/{job_id}")
+    @app.get("/packs/jobs/{job_id}", **gives(replies.PackInstall))
     def pack_job(job_id: str) -> dict:
         job = packs.jobs.get(job_id)
         if job is None:
             raise HTTPException(404, "no such install")
         return job.public()
 
-    @app.get("/modifiers")
+    @app.get("/modifiers", **gives(replies.Modifiers))
     def modifiers() -> dict:
         return {
             "groups": MODIFIER_GROUPS,
@@ -697,7 +727,7 @@ def create_editor_app(
             ],
         }
 
-    @app.get("/presets")
+    @app.get("/presets", **gives(list[replies.PresetRow]))
     def presets() -> list[dict]:
         return [{**e, "preset": e["preset"].model_dump(mode="json", exclude_none=True)} for e in builder.presets()]
 
@@ -741,7 +771,7 @@ def create_editor_app(
             raise HTTPException(404, f"face {face_id!r} has no file {file!r}")
         return model_response(models[file], path.parent / file)
 
-    @app.post("/build")
+    @app.post("/build", **gives(replies.Built))
     async def build(preset: Preset) -> dict:
         try:
             result = await builder.build(preset)
@@ -765,7 +795,7 @@ def create_editor_app(
             "cached": result.cached,
         }
 
-    @app.post("/export/{face_id}")
+    @app.post("/export/{face_id}", **gives(replies.Exported))
     async def export(face_id: str) -> dict:
         if face_id in aliases.raw():
             raise HTTPException(409, f"{face_id!r} is an alias: a face under that id would hide it; remove it first")
@@ -851,11 +881,11 @@ def create_editor_app(
         except OSError as exc:
             raise HTTPException(500, f"the star was not saved: {exc}: check the assets folder is writable") from exc
 
-    @app.get("/saved")
+    @app.get("/saved", **gives(list[replies.SavedFace]))
     def saved() -> list[dict]:
         return builder.saved()
 
-    @app.get("/saved/{face_id}/preset")
+    @app.get("/saved/{face_id}/preset", **gives(Preset))
     def saved_preset(face_id: str, where: str = Query("preview", alias="from")) -> dict:
         if where not in PLACES:
             raise HTTPException(422, "from is preview or export")
@@ -864,7 +894,7 @@ def create_editor_app(
             raise HTTPException(404, f"no preset for {face_id!r} in the {where}")
         return preset.model_dump(mode="json", exclude_none=True)
 
-    @app.post("/saved/{face_id}/rename")
+    @app.post("/saved/{face_id}/rename", **gives(replies.Renamed))
     async def rename(face_id: str, change: Rename) -> dict:
         if change.id is None and change.name is None:
             raise HTTPException(422, "give a new id, a new name, or both")
@@ -905,7 +935,7 @@ def create_editor_app(
                 ) from exc
         return {"id": new_id}
 
-    @app.delete("/saved/{face_id}")
+    @app.delete("/saved/{face_id}", **gives(replies.Deleted))
     async def delete(
         face_id: str, where: str | None = Query(None, alias="from"), any_face: bool = Query(False, alias="any")
     ) -> dict:
@@ -937,7 +967,7 @@ def create_editor_app(
 
     # ---- guided faces: the build record of each (#163). Read here; each step's own routes write it. -----
 
-    @app.get("/guided")
+    @app.get("/guided", **gives(replies.GuidedList))
     def guided_builds() -> dict:
         builds, unreadable = guided.scan()
         return {
@@ -955,28 +985,28 @@ def create_editor_app(
             "styles": sorted(TEMPLATES),
         }
 
-    @app.post("/guided")
+    @app.post("/guided", **gives(replies.GuidedView))
     def guided_create(req: GuidedCreate) -> dict:
         try:
             return guided.create(req.id, req.name).view()
         except GuidedError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.get("/guided/darkroom/records")
+    @app.get("/guided/darkroom/records", **gives(replies.DarkroomRecords))
     def guided_darkroom_records(page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200)) -> dict:
         try:
             return source.list_records(page=page, page_size=page_size)
         except SourceError as exc:
             raise HTTPException(503, str(exc)) from exc
 
-    @app.get("/guided/darkroom/records/{record_id}")
+    @app.get("/guided/darkroom/records/{record_id}", **gives(replies.DarkroomRecord))
     def guided_darkroom_record(record_id: str) -> dict:
         try:
             return source.get_record(record_id)
         except SourceError as exc:
             raise HTTPException(404, str(exc)) from exc
 
-    @app.get("/guided/{build_id}")
+    @app.get("/guided/{build_id}", **gives(replies.GuidedView))
     def guided_build(build_id: str) -> dict:
         try:
             return guided.load(build_id).view()
@@ -985,7 +1015,7 @@ def create_editor_app(
         except GuidedError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.post("/guided/{build_id}/pick")
+    @app.post("/guided/{build_id}/pick", **gives(StepResult))
     def guided_pick(build_id: str, req: GuidedPick) -> dict:
         """Choose a candidate (step 5 of #163). Needs every eval settled for that candidate."""
         try:
@@ -1006,7 +1036,7 @@ def create_editor_app(
         log.info("guided_pick", build=build_id, candidate=req.candidate)
         return kept.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/scene")
+    @app.post("/guided/{build_id}/scene", **gives(StepResult))
     def guided_scene(build_id: str, req: GuidedScene) -> dict:
         """Background and shot for the picked head (#175). Bright floor on a plate is an advisory."""
         try:
@@ -1021,7 +1051,7 @@ def create_editor_app(
             raise HTTPException(422, str(exc)) from exc
         return kept.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/save")
+    @app.post("/guided/{build_id}/save", **gives(StepResult))
     def guided_save(build_id: str, req: GuidedSave | None = None) -> dict:
         """Write the picked head into the assets root (#176). Needs settled pick and scene."""
         req = req or GuidedSave()
@@ -1049,7 +1079,7 @@ def create_editor_app(
             raise HTTPException(422, str(exc)) from exc
         return kept.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/overrule")
+    @app.post("/guided/{build_id}/overrule", **gives(StepResult))
     def guided_overrule_face(build_id: str, req: GuidedOverrule) -> dict:
         """Overrule an advisory on a face step (scene, …). Only advisories; reason required."""
         try:
@@ -1063,7 +1093,7 @@ def create_editor_app(
         log.info("guided_overrule", build=build_id, step=req.step, check=req.check)
         return kept.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/overrule")
+    @app.post("/guided/{build_id}/candidates/{candidate}/overrule", **gives(StepResult))
     def guided_overrule(build_id: str, candidate: str, req: GuidedOverrule) -> dict:
         """Overrule an advisory on a candidate step (#166). Only advisories; reason required."""
         try:
@@ -1130,7 +1160,7 @@ def create_editor_app(
             headers={"Cache-Control": "private, max-age=60"},
         )
 
-    @app.post("/guided/{build_id}/source/generate")
+    @app.post("/guided/{build_id}/source/generate", **gives(replies.SourceJob))
     async def guided_source_generate(build_id: str, req: SourceGenerate) -> dict:
         """Generate a batch of source portraits through darkroom (#167). Answers at once, with the job."""
         if req.style not in TEMPLATES:
@@ -1157,7 +1187,7 @@ def create_editor_app(
         log.info("source_generate_asked", build=build_id, style=req.style, seeds=req.seeds)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/source/pick")
+    @app.post("/guided/{build_id}/candidates/{candidate}/source/pick", **gives(StepResult))
     def guided_source_pick(build_id: str, candidate: str, req: SourcePick) -> dict:
         try:
             result = source.pick(build_id, candidate, req.record_id)
@@ -1170,7 +1200,7 @@ def create_editor_app(
         log.info("source_pick", build=build_id, candidate=candidate, record=req.record_id)
         return result.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/source/upload")
+    @app.post("/guided/{build_id}/candidates/{candidate}/source/upload", **gives(StepResult))
     async def guided_source_upload(
         build_id: str,
         candidate: str,
@@ -1207,7 +1237,7 @@ def create_editor_app(
         log.info("source_upload", build=build_id, candidate=candidate, kind=kind)
         return result.model_dump(mode="json")
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/source/restyle")
+    @app.post("/guided/{build_id}/candidates/{candidate}/source/restyle", **gives(replies.SourceJob))
     async def guided_source_restyle(build_id: str, candidate: str, req: SourceRestyle | None = None) -> dict:
         req = req or SourceRestyle()
         if req.style not in TEMPLATES:
@@ -1225,7 +1255,7 @@ def create_editor_app(
         log.info("source_restyle_asked", build=build_id, candidate=candidate, style=req.style)
         return job.public()
 
-    @app.post("/guided/{build_id}/portrait")
+    @app.post("/guided/{build_id}/portrait", **gives(replies.PortraitJob))
     async def guided_portrait_check(build_id: str, req: PortraitRun | None = None) -> dict:
         """Run portrait checks on source candidates before any GPU time (#168). Answers with the job."""
         try:
@@ -1241,7 +1271,7 @@ def create_editor_app(
         log.info("portrait_checks_asked", build=build_id, n=len(job.candidates))
         return job.public()
 
-    @app.get("/guided/{build_id}/portrait")
+    @app.get("/guided/{build_id}/portrait", **gives(replies.PortraitRanking))
     def guided_portrait_ranking(build_id: str) -> dict:
         """The build's candidates ranked by how the portrait checks went (#168)."""
         try:
@@ -1251,7 +1281,7 @@ def create_editor_app(
         except GuidedError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/build")
+    @app.post("/guided/{build_id}/candidates/{candidate}/build", **gives(replies.BuildJob))
     async def guided_lam_build(build_id: str, candidate: str, req: LamBuild | None = None) -> dict:
         """Build a candidate's head from the portrait its record keeps (#155). Answers at once, with the job."""
         try:
@@ -1267,7 +1297,7 @@ def create_editor_app(
         log.info("lam_build_asked", build=build_id, candidate=candidate, fit_shape=job.fit_shape)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/likeness")
+    @app.post("/guided/{build_id}/candidates/{candidate}/likeness", **gives(replies.LikenessJob))
     async def guided_likeness(build_id: str, candidate: str) -> dict:
         """Score a candidate's head against its portrait (#169). Answers at once, with the job."""
         try:
@@ -1283,7 +1313,7 @@ def create_editor_app(
         log.info("likeness_asked", build=build_id, candidate=candidate)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/turns")
+    @app.post("/guided/{build_id}/candidates/{candidate}/turns", **gives(replies.TurnsJob))
     async def guided_turns(build_id: str, candidate: str) -> dict:
         """Measure how far a head turns before the hairline or temples give out (#170)."""
         try:
@@ -1299,7 +1329,7 @@ def create_editor_app(
         log.info("turns_asked", build=build_id, candidate=candidate)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/speech")
+    @app.post("/guided/{build_id}/candidates/{candidate}/speech", **gives(replies.SpeechJob))
     async def guided_speech(build_id: str, candidate: str) -> dict:
         """Score the mouth in speech against a reference head (#171)."""
         try:
@@ -1315,7 +1345,7 @@ def create_editor_app(
         log.info("speech_asked", build=build_id, candidate=candidate)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/age")
+    @app.post("/guided/{build_id}/candidates/{candidate}/age", **gives(replies.AgeJob))
     async def guided_age(build_id: str, candidate: str) -> dict:
         """Apparent age of the head against its portrait (#172)."""
         try:
@@ -1331,7 +1361,7 @@ def create_editor_app(
         log.info("age_asked", build=build_id, candidate=candidate)
         return job.public()
 
-    @app.post("/guided/{build_id}/candidates/{candidate}/rest")
+    @app.post("/guided/{build_id}/candidates/{candidate}/rest", **gives(replies.RestJob))
     async def guided_rest(build_id: str, candidate: str) -> dict:
         """Fit a candidate's rest set to its portrait (#169). Answers at once, with the job."""
         try:
@@ -1363,11 +1393,11 @@ def create_editor_app(
                 return job
         raise HTTPException(404, "no such guided job")
 
-    @app.get("/guided/{build_id}/jobs/{job_id}")
+    @app.get("/guided/{build_id}/jobs/{job_id}", **gives(replies.GuidedJob))
     def guided_job(build_id: str, job_id: str) -> dict:
         return guided_job_of(build_id, job_id).public()
 
-    @app.post("/guided/{build_id}/jobs/{job_id}/stop")
+    @app.post("/guided/{build_id}/jobs/{job_id}/stop", **gives(replies.GuidedJob))
     async def guided_job_stop(build_id: str, job_id: str) -> dict:
         job = guided_job_of(build_id, job_id)
         if job_id in source.jobs:
@@ -1401,7 +1431,7 @@ def create_editor_app(
         """Each splat face's chosen shot (close or wide); a face not listed takes the one its background suits."""
         return scene_choices.shots()
 
-    @app.put("/scenes/faces/{face_id}")
+    @app.put("/scenes/faces/{face_id}", **gives(replies.SceneChosen))
     def scene_choose(face_id: str, choice: SceneChoice) -> dict:
         """Which backdrop a face shows when a screen does not ask for one. Screens pick it up on their next load."""
         if not is_face_id(face_id):
@@ -1417,7 +1447,7 @@ def create_editor_app(
 
     # ---- rest sets: the baseline expression each face holds at rest, kept in the assets' expressions.json --
 
-    @app.get("/expressions")
+    @app.get("/expressions", **gives(replies.RestSets))
     def expression_list() -> dict:
         return {
             "sets": {n: s.model_dump() for n, s in expressions.sets().items()},
@@ -1427,7 +1457,7 @@ def create_editor_app(
             "problems": expressions.problems(),
         }
 
-    @app.put("/expressions/faces/{face_id}")
+    @app.put("/expressions/faces/{face_id}", **gives(replies.RestChosen))
     def expression_choose(face_id: str, choice: RestChoice) -> dict:
         """Which rest set a face shows. Screens pick it up when they next load the face."""
         if not is_face_id(face_id):
@@ -1441,7 +1471,7 @@ def create_editor_app(
         log.info("rest_chosen", face=face_id, set=choice.set)
         return {"face": face_id, "set": choice.set or DEFAULT_SET}
 
-    @app.put("/expressions/sets/{name}")
+    @app.put("/expressions/sets/{name}", **gives(RestSet))
     def expression_define(body: RestDefine, name: str = InPath(..., pattern=FACE_ID_PATTERN)) -> dict:
         try:
             rest = check_set(name, body.weights, body.life)
@@ -1453,7 +1483,7 @@ def create_editor_app(
         log.info("rest_set_defined", set=name)
         return rest.model_dump()
 
-    @app.delete("/expressions/sets/{name}")
+    @app.delete("/expressions/sets/{name}", **gives(replies.Removed))
     def expression_remove(name: str = InPath(..., pattern=FACE_ID_PATTERN)) -> dict:
         if not expressions.remove(name):
             raise HTTPException(404, f"no rest set {name!r} of your own (built-in sets cannot be removed)")
@@ -1462,11 +1492,11 @@ def create_editor_app(
 
     # ---- aliases: stable names for faces (a persona's "holly"), kept in the assets' aliases.json -------
 
-    @app.get("/aliases")
+    @app.get("/aliases", **gives(replies.Aliases))
     def alias_list() -> dict:
         return {"aliases": aliases.all(), "problems": aliases.problems()}
 
-    @app.put("/aliases/{name}")
+    @app.put("/aliases/{name}", **gives(replies.AliasSet))
     def alias_set(name: str, target: AliasTarget) -> dict:
         """Make an alias, or point it at another face. Screens watching it load the new face on its next stream."""
         try:
@@ -1478,7 +1508,7 @@ def create_editor_app(
         log.info("alias_set", alias=name, face=target.face)
         return {"alias": name, "face": target.face}
 
-    @app.delete("/aliases/{name}")
+    @app.delete("/aliases/{name}", **gives(replies.Removed))
     def alias_remove(name: str) -> dict:
         if not is_face_id(name) or not aliases.remove(name):
             raise HTTPException(404, f"no alias {name!r}")
@@ -1506,7 +1536,7 @@ def create_editor_app(
             out["listed"] = listed == 200
         return out
 
-    @app.get("/screen/{face_id}")
+    @app.get("/screen/{face_id}", **gives(replies.ScreenState))
     async def screen(face_id: str) -> dict:
         if not is_face_id(face_id):
             raise HTTPException(404, f"{face_id!r} is not a face id")
@@ -1531,7 +1561,7 @@ def create_editor_app(
             )
         return out
 
-    @app.get("/screens")
+    @app.get("/screens", **gives(replies.Screens))
     async def screens() -> dict:
         """The server's screens per face, for the saved-faces cards."""
         status, health, why = await asyncio.to_thread(server_get, ed.server_url, "/health")
@@ -1539,7 +1569,7 @@ def create_editor_app(
             return {"server_ok": False, "reason": why, "screens": {}}
         return {"server_ok": True, "reason": None, "screens": health.get("screens") or {}}
 
-    @app.post("/screen/{face_id}/test")
+    @app.post("/screen/{face_id}/test", **gives(replies.ScreenTested))
     async def screen_test(face_id: str) -> dict:
         """A chime through the server's own source socket, as `push` sends one: its read-only and guards apply."""
 
@@ -1563,7 +1593,7 @@ def create_editor_app(
                 404, why if status is None else f"the server at {ed.server_url} does not serve {face_id}"
             )
 
-    @app.get("/broadcast/state")
+    @app.get("/broadcast/state", **gives(replies.BroadcastState))
     async def broadcast_state() -> dict:
         """The server's faces and who is watching them, the TTS defaults, and what is broadcasting from here."""
         status, health, why = await asyncio.to_thread(server_get, ed.server_url, "/health")
@@ -1613,7 +1643,8 @@ def create_editor_app(
         given = given.strip()
         if given and given not in cfg.voice_services:
             why = origin_refusal(request.scope, request.headers)
-            if why is None and request.headers.get("sec-fetch-site") == "cross-site":
+            named = request.headers.get("origin") in ed.ui_origins  # our own UI, on another origin
+            if why is None and not named and request.headers.get("sec-fetch-site") == "cross-site":
                 why = "a cross-site request may not name a TTS service"
             unmarked = "origin" not in request.headers and "x-argus-mask" not in request.headers
             ours = request.headers.get("sec-fetch-site") in ("same-origin", "none")
@@ -1628,7 +1659,7 @@ def create_editor_app(
 
     # -- the Voices page --------------------------------------------------------------------------------
 
-    @app.get("/voice/state")
+    @app.get("/voice/state", **gives(replies.VoiceState))
     def voice_state() -> dict:
         base = client.http_base(cfg.tts_url)
         return {
@@ -1644,7 +1675,7 @@ def create_editor_app(
             "deliveries": list(DELIVERIES),
         }
 
-    @app.post("/voice/check", **takes("audio/wav"))
+    @app.post("/voice/check", **takes("audio/wav"), **gives(replies.CheckedClip))
     async def voice_check(
         request: Request,
         name: str = Query("clip.wav", max_length=200),
@@ -1667,7 +1698,7 @@ def create_editor_app(
         except VoiceError as exc:
             raise HTTPException(404, str(exc)) from exc
 
-    @app.post("/voice/assess")
+    @app.post("/voice/assess", **gives(replies.VoiceReport))
     def voice_assess(clips: Annotated[list[dict], Body(json_schema_extra={"items": _REPORT_SCHEMA})]) -> dict:
         """The set of checked clips (their reports, as /voice/check gave them): enough speech, and one voice."""
         try:
@@ -1675,7 +1706,7 @@ def create_editor_app(
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise HTTPException(422, "send the reports /voice/check gave") from exc
 
-    @app.post("/voice/generate")
+    @app.post("/voice/generate", **gives(replies.Generation))
     async def voice_generate(req: VoiceGenerate, request: Request) -> dict:
         tts = chosen_tts(request, req.tts_url)
         if not tts.startswith(("http://", "https://", "wyoming://")):
@@ -1701,14 +1732,14 @@ def create_editor_app(
         log.info("voice_generate", chars=len(req.script))  # never the script
         return job.public()
 
-    @app.get("/voice/generate/{job_id}")
+    @app.get("/voice/generate/{job_id}", **gives(replies.Generation))
     def voice_generation(job_id: str) -> dict:
         job = generations.jobs.get(job_id)
         if job is None:
             raise HTTPException(404, "no such candidate")
         return job.public()
 
-    @app.post("/voice/create")
+    @app.post("/voice/create", **gives(replies.VoiceRecord))
     async def voice_create(req: VoiceCreate, request: Request) -> dict:
         """Make a voice on the TTS service from checked clips, and keep its record: where it came from, and the clips."""
         async with making:
@@ -1910,7 +1941,7 @@ def create_editor_app(
 
         return Response(wav_bytes(pcm_to_float(pcm, fmt), fmt.sample_rate), media_type="audio/wav")
 
-    @app.delete("/voice/{voice_id}")
+    @app.delete("/voice/{voice_id}", **gives(replies.VoiceDeleted))
     async def voice_delete(voice_id: str, request: Request, tts_url: str = Query("", max_length=500)) -> dict:
         """Remove a voice made here: from the TTS service, and its record to the trash. Only voices with a record."""
         record = voice_store.record(voice_id)
@@ -1949,7 +1980,7 @@ def create_editor_app(
         voice_store.trash(voice_id)
         return {"id": voice_id, "removed_from_tts": removed}
 
-    @app.get("/voices")
+    @app.get("/voices", **gives(replies.Voices))
     async def voices(request: Request, tts: str = Query("", max_length=500)) -> dict:
         """The voices the TTS service offers, if it says (a Wyoming server does; the HTTP contract cannot).
 
@@ -1967,7 +1998,7 @@ def create_editor_app(
             return {"tts_url": tts, "listed": False, "voices": [], "reason": "this service does not list its voices"}
         return {"tts_url": tts, "listed": True, "voices": found}
 
-    @app.get("/voices/all")
+    @app.get("/voices/all", **gives(replies.VoiceServices))
     async def voices_all() -> dict:
         """The voices of every configured TTS service (``ARGUS_MASK_TTS_URL`` first, then ``ARGUS_MASK_TTS_SERVICES``
         and the suite's XTTS), asked at once. Only configured services, so no caller names a host here."""
@@ -1997,7 +2028,7 @@ def create_editor_app(
 
         return {"services": list(await asyncio.gather(*(one(t) for t in cfg.voice_services)))}
 
-    @app.post("/broadcast/say")
+    @app.post("/broadcast/say", **gives(replies.Broadcast))
     async def broadcast_say(req: Say, request: Request) -> dict:
         tts_url = chosen_tts(request, req.tts_url).strip()
         if not tts_url.startswith(("http://", "https://", "wyoming://")):
@@ -2028,7 +2059,7 @@ def create_editor_app(
         log.info("broadcast", face=req.face, kind="say", chars=len(req.text))  # never the text itself
         return job.public()
 
-    @app.post("/broadcast/push", **takes("audio/wav"))
+    @app.post("/broadcast/push", **takes("audio/wav"), **gives(replies.Broadcast))
     async def broadcast_push(
         request: Request,
         face: str = Query(..., pattern=FACE_ID_PATTERN),
@@ -2061,7 +2092,7 @@ def create_editor_app(
         log.info("broadcast", face=face, kind="push", seconds=round(len(mono) / rate, 2))
         return job.public()
 
-    @app.get("/recordings")
+    @app.get("/recordings", **gives(list[replies.Recording]))
     def recordings() -> list[dict]:
         """The clips recorded here, newest first."""
         root = ed.recordings_dir
@@ -2088,47 +2119,22 @@ def create_editor_app(
             raise HTTPException(404, "no such recording")
         return FileResponse(path, filename=name, media_type=_RECORDING_TYPES[path.suffix])
 
-    @app.get("/broadcast/{job_id}")
+    @app.get("/broadcast/{job_id}", **gives(replies.Broadcast))
     def broadcast_job(job_id: str) -> dict:
         job = broadcasts.get(job_id)
         if job is None:
             raise HTTPException(404, "no such broadcast")
         return job.public()
 
-    @app.post("/broadcast/{job_id}/stop")
+    @app.post("/broadcast/{job_id}/stop", **gives(replies.Stopping))
     def broadcast_stop(job_id: str) -> dict:
         if not broadcasts.stop(job_id):
             raise HTTPException(404, "no such broadcast running")
         return {"stopping": job_id}
 
-    # The viewer's scripts, for the pages: static files like theirs, not part of the API (editor/api.py).
-    @app.get("/motion.js", include_in_schema=False)
-    def motion() -> FileResponse:
-        # The lip budget, rest sets and idle life, shared with the viewer.
-        return FileResponse(VIEWER_DIR / "motion.js", media_type="text/javascript")
-
-    @app.get("/splat.js", include_in_schema=False)
-    def splat() -> FileResponse:
-        # LAM Gaussian-splat heads, driven as the viewer drives them: the previews of a splat face use it.
-        return FileResponse(VIEWER_DIR / "splat.js", media_type="text/javascript")
-
-    @app.get("/rig.js", include_in_schema=False)
-    def rig() -> FileResponse:
-        # A rigged head's turn at the neck, as the viewer does it.
-        return FileResponse(VIEWER_DIR / "rig.js", media_type="text/javascript")
-
-    @app.get("/look.js", include_in_schema=False)
-    def look() -> FileResponse:
-        # The viewer's lighting and materials, so the editor's previews look as the face will on a screen.
-        return FileResponse(VIEWER_DIR / "look.js", media_type="text/javascript")
-
-    @app.get("/backdrop.js", include_in_schema=False)
-    def backdrop() -> FileResponse:
-        # The viewer's backdrops, so a face's preview shows the scene it will have on a screen.
-        return FileResponse(VIEWER_DIR / "backdrop.js", media_type="text/javascript")
-
-    # three.js is the viewer's vendored copy, and the scenes the viewer's: one copy of each in the package.
-    app.mount("/vendor", StaticFiles(directory=VIEWER_DIR / "vendor"), name="vendor")
-    app.mount("/scenes", StaticFiles(directory=VIEWER_DIR / "scenes"), name="scenes")
-    app.mount("/", StaticFiles(directory=PAGE_DIR, html=True), name="page")
+    # The viewer's own modules, scenes and vendored libraries: one copy in the package, for these pages and for a UI
+    # served elsewhere (viewer/modules.json lists what such a UI may import; docs/editor-ui.md).
+    app.mount("/viewer", StaticFiles(directory=VIEWER_DIR), name="viewer")
+    if ed.pages:
+        app.mount("/", StaticFiles(directory=PAGE_DIR, html=True), name="page")
     return app

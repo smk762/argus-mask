@@ -25,8 +25,6 @@ PAGE = REPO / "src" / "argus_mask" / "editor" / "page"
 # Served by cortex's install_health, outside the app's OpenAPI: its shape is cortex's ServiceHealth.
 OUTSIDE = {"/health"}
 _START = re.compile(r"""(['"`])\.?(?=/[A-Za-z])""")
-# The viewer's scripts the editor serves for its pages: static files, not part of the API.
-VIEWER_SCRIPTS = ("/motion.js", "/splat.js", "/rig.js", "/look.js", "/backdrop.js")
 # A segment chosen at run time that spells a fixed segment of a route, not a parameter: a guided build's step.
 RUN_TIME = {"/guided/{}/candidates/{}/{}"}
 # What follows a path in a call that says its method: json/reach options, or voices.js's post() helper.
@@ -76,8 +74,8 @@ def _requests(source: str) -> set[tuple[str, str]]:
 
 
 def _served_as_files(called: str) -> bool:
-    """Whether *called* is one of the page's own files, or vendored: static mounts, which OpenAPI does not list."""
-    return called.startswith("/vendor/") or called in VIEWER_SCRIPTS or (PAGE / called.lstrip("/")).is_file()
+    """Whether *called* is one of the page's own files or the viewer's: static mounts, which OpenAPI does not list."""
+    return called.startswith("/viewer/") or (PAGE / called.lstrip("/")).is_file()
 
 
 def _covered(called: str, paths: list[str]) -> bool:
@@ -218,9 +216,13 @@ def test_a_route_the_api_lacks_is_caught() -> None:
 
 def test_the_viewers_scripts_are_not_in_the_api() -> None:
     paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
-    assert not [path for path in VIEWER_SCRIPTS if path in paths]
-    served = {route.path for route in create_editor_app(Settings(), EditorSettings()).routes}
-    assert set(VIEWER_SCRIPTS) <= served
+    assert not [path for path in paths if path.startswith("/viewer")]
+
+
+def test_every_change_says_it_may_need_the_token() -> None:
+    for path, operations in json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"].items():
+        for method, operation in operations.items():
+            assert ("security" in operation) == (method != "get"), f"{method} {path}"
 
 
 def test_a_refusal_may_be_a_sentence_in_the_contract() -> None:
@@ -403,6 +405,42 @@ def test_get_voices_documents_the_origin_check_on_a_caller_named_host() -> None:
     headers = {p["name"] for p in operation["parameters"] if p.get("in") == "header"}
     assert {"Origin", "Sec-Fetch-Site", "X-Argus-Mask"} <= headers
     assert "403" in operation["responses"]
+
+
+def _untyped(schema: dict) -> bool:
+    """Whether *schema* says nothing of what is in it: any object, or a list or dict of any object."""
+    if "$ref" in schema or "oneOf" in schema or "anyOf" in schema or "properties" in schema:
+        return False
+    if schema.get("type") == "array":
+        return _untyped(schema.get("items", {}))
+    if schema.get("type") == "object":
+        inner = schema.get("additionalProperties", True)
+        return inner is True or _untyped(inner)
+    return "type" not in schema
+
+
+def test_every_answer_says_what_is_in_it() -> None:
+    """A route that answers with a plain dict documents only that it answers (#376): give it a model (replies.py)."""
+    paths = json.loads(SCHEMA.read_text(encoding="utf-8"))["paths"]
+    answers = [
+        (f"{method.upper()} {path}", media["schema"])
+        for path, operations in paths.items()
+        for method, operation in operations.items()
+        for code, response in operation["responses"].items()
+        if code.startswith("2")
+        for media in response.get("content", {}).values()
+    ]
+    assert len(answers) > 60
+    assert [where for where, schema in answers if _untyped(schema)] == []
+
+
+def test_an_answer_with_an_unlisted_field_fails_the_tests_and_still_reaches_a_client(monkeypatch) -> None:
+    from argus_mask.editor.replies import Removed, Reply
+
+    with pytest.raises(ValueError, match=r"Removed does not list \['also'\]"):
+        Removed.model_validate({"removed": "a", "also": 1})
+    monkeypatch.setattr(Reply, "strict", False)  # as the editor runs
+    assert Removed.model_validate({"removed": "a", "also": 1}).model_dump() == {"removed": "a", "also": 1}
 
 
 def test_scene_and_rest_write_surfaces_constrain_names() -> None:

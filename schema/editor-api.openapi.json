@@ -36,6 +36,167 @@
         "title": "Accessory",
         "type": "object"
       },
+      "AgeJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scores"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "age",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate",
+          "scores"
+        ],
+        "title": "AgeJob",
+        "type": "object"
+      },
+      "AgeState": {
+        "additionalProperties": true,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/AgeJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "older_years": {
+            "title": "Older Years",
+            "type": "number"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "older_years",
+          "jobs"
+        ],
+        "title": "AgeState",
+        "type": "object"
+      },
+      "AliasSet": {
+        "additionalProperties": true,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "face": {
+            "title": "Face",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "face"
+        ],
+        "title": "AliasSet",
+        "type": "object"
+      },
       "AliasTarget": {
         "additionalProperties": false,
         "properties": {
@@ -49,6 +210,129 @@
           "face"
         ],
         "title": "AliasTarget",
+        "type": "object"
+      },
+      "Aliases": {
+        "additionalProperties": true,
+        "properties": {
+          "aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "object"
+          },
+          "problems": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "object"
+          }
+        },
+        "required": [
+          "aliases",
+          "problems"
+        ],
+        "title": "Aliases",
+        "type": "object"
+      },
+      "Artifact": {
+        "additionalProperties": false,
+        "description": "Something a step was given or made, by its sha256. ``file`` is where the build keeps it, if it does.",
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "file": {
+            "default": "",
+            "pattern": "^$|^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(/[A-Za-z0-9][A-Za-z0-9._-]{0,127}){0,3}$",
+            "title": "File",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256"
+        ],
+        "title": "Artifact",
+        "type": "object"
+      },
+      "Asset": {
+        "additionalProperties": true,
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part": {
+            "title": "Part",
+            "type": "string"
+          },
+          "ref": {
+            "description": "how a preset names it",
+            "title": "Ref",
+            "type": "string"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "clothes only: where on the body it is worn",
+            "title": "Slot"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "part",
+          "name",
+          "ref",
+          "license",
+          "author"
+        ],
+        "title": "Asset",
         "type": "object"
       },
       "Assets": {
@@ -236,6 +520,512 @@
         "title": "BoundSplats",
         "type": "object"
       },
+      "Broadcast": {
+        "additionalProperties": true,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/BroadcastEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "face": {
+            "title": "Face",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "say",
+              "push"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BroadcastResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "face",
+          "kind",
+          "summary",
+          "state",
+          "events",
+          "result",
+          "files",
+          "seconds"
+        ],
+        "title": "Broadcast",
+        "type": "object"
+      },
+      "BroadcastEvent": {
+        "additionalProperties": true,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "text"
+        ],
+        "title": "BroadcastEvent",
+        "type": "object"
+      },
+      "BroadcastFace": {
+        "additionalProperties": true,
+        "properties": {
+          "cleared": {
+            "title": "Cleared",
+            "type": "boolean"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "an alias: the face it names",
+            "title": "Face"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "changes whenever the face's picture would",
+            "title": "Look"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "cleared",
+          "look"
+        ],
+        "title": "BroadcastFace",
+        "type": "object"
+      },
+      "BroadcastResult": {
+        "additionalProperties": true,
+        "description": "How the server says the audio went.",
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "frames": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames"
+          }
+        },
+        "title": "BroadcastResult",
+        "type": "object"
+      },
+      "BroadcastState": {
+        "additionalProperties": true,
+        "description": "``read_only``, ``driver``, ``live`` and ``screens`` are the server's: absent while it does not answer.",
+        "properties": {
+          "driver": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Driver"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/components/schemas/BroadcastFace"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Broadcast"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live"
+          },
+          "read_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Only"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "record": {
+            "$ref": "#/components/schemas/Recorder"
+          },
+          "screens": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/Screen"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screens"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "server_ok": {
+            "title": "Server Ok",
+            "type": "boolean"
+          },
+          "tts_url": {
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "tts_voice": {
+            "title": "Tts Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "server_ok",
+          "reason",
+          "tts_url",
+          "tts_voice",
+          "faces",
+          "jobs",
+          "record"
+        ],
+        "title": "BroadcastState",
+        "type": "object"
+      },
+      "BuildJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "fit_shape": {
+            "title": "Fit Shape",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "build",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate",
+          "fit_shape",
+          "cached"
+        ],
+        "title": "BuildJob",
+        "type": "object"
+      },
+      "BuildState": {
+        "additionalProperties": true,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/BuildJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "jobs"
+        ],
+        "title": "BuildState",
+        "type": "object"
+      },
+      "Built": {
+        "additionalProperties": true,
+        "properties": {
+          "age_years": {
+            "title": "Age Years",
+            "type": "number"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "names the build for GET /cache/{key}",
+            "title": "Key",
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/FaceManifest"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "triangles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triangles"
+          }
+        },
+        "required": [
+          "manifest",
+          "seconds",
+          "triangles",
+          "bytes",
+          "age_years",
+          "key",
+          "cached"
+        ],
+        "title": "Built",
+        "type": "object"
+      },
       "Bust": {
         "additionalProperties": false,
         "properties": {
@@ -255,6 +1045,127 @@
           }
         },
         "title": "Bust",
+        "type": "object"
+      },
+      "Candidate": {
+        "additionalProperties": true,
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/VoiceReport"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "transcript": {
+            "title": "Transcript",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "transcript",
+          "report"
+        ],
+        "title": "Candidate",
+        "type": "object"
+      },
+      "CandidateState": {
+        "additionalProperties": true,
+        "properties": {
+          "pick": {
+            "description": "what stands in the way of picking it",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pick",
+            "type": "array"
+          },
+          "steps": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StepState"
+            },
+            "title": "Steps",
+            "type": "object"
+          }
+        },
+        "required": [
+          "steps",
+          "pick"
+        ],
+        "title": "CandidateState",
+        "type": "object"
+      },
+      "Check": {
+        "additionalProperties": false,
+        "description": "One thing a step checked, and what it found.\n\n``advisory`` warns, and may be overruled. ``refused`` may not, nor may ``failed`` (the check could not\nfinish: a crash, a timeout). ``not_checked`` is a check that could not run, a service being down: it is never\na pass. Where the check is ``required`` it blocks as a refusal does; where it is not, it stands as an advisory.",
+        "properties": {
+          "measure": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "the numbers behind the verdict",
+            "title": "Measure",
+            "type": "object"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "description": "read for not_checked: whether the step can go on without it",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "verdict": {
+            "enum": [
+              "passed",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "verdict"
+        ],
+        "title": "Check",
+        "type": "object"
+      },
+      "CheckedClip": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/VoiceReport"
+          },
+          "sha": {
+            "description": "names the clip for GET /voice/clip/{sha} and POST /voice/create",
+            "title": "Sha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "name",
+          "report"
+        ],
+        "title": "CheckedClip",
         "type": "object"
       },
       "Credit": {
@@ -323,6 +1234,60 @@
           "sha256"
         ],
         "title": "DarkroomDepth",
+        "type": "object"
+      },
+      "DarkroomRecord": {
+        "additionalProperties": true,
+        "description": "One of argus-darkroom's generation records.",
+        "properties": {},
+        "title": "DarkroomRecord",
+        "type": "object"
+      },
+      "DarkroomRecords": {
+        "additionalProperties": true,
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "page_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Size"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/DarkroomRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "title": "DarkroomRecords",
         "type": "object"
       },
       "DarkroomRender": {
@@ -460,6 +1425,90 @@
         "title": "DarkroomRender",
         "type": "object"
       },
+      "Deleted": {
+        "additionalProperties": true,
+        "properties": {
+          "trash": {
+            "title": "Trash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trash"
+        ],
+        "title": "Deleted",
+        "type": "object"
+      },
+      "Driver": {
+        "additionalProperties": true,
+        "description": "The server's driver, as its ``/health`` describes it.",
+        "properties": {
+          "available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "Driver",
+        "type": "object"
+      },
+      "Exported": {
+        "additionalProperties": true,
+        "properties": {
+          "manifest": {
+            "$ref": "#/components/schemas/FaceManifest"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest",
+          "path"
+        ],
+        "title": "Exported",
+        "type": "object"
+      },
       "FaceManifest": {
         "description": "``manifest.json`` in a face's directory.\n\n``model`` and ``framing`` are the face's head, which every screen can show. ``framings`` holds the same face at\nother framings (``waist``, ``full``), each a model of its own beside it; a screen asks for one with ``?framing=``.",
         "properties": {
@@ -524,6 +1573,27 @@
           "provenance"
         ],
         "title": "FaceManifest",
+        "type": "object"
+      },
+      "FaceState": {
+        "additionalProperties": true,
+        "properties": {
+          "pick": {
+            "$ref": "#/components/schemas/PickState"
+          },
+          "save": {
+            "$ref": "#/components/schemas/StepState"
+          },
+          "scene": {
+            "$ref": "#/components/schemas/StepState"
+          }
+        },
+        "required": [
+          "pick",
+          "scene",
+          "save"
+        ],
+        "title": "FaceState",
         "type": "object"
       },
       "Favourite": {
@@ -608,6 +1678,59 @@
         "title": "GarmentColour",
         "type": "object"
       },
+      "Generation": {
+        "additionalProperties": true,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "error",
+          "result",
+          "seconds"
+        ],
+        "title": "Generation",
+        "type": "object"
+      },
       "Generator": {
         "additionalProperties": false,
         "description": "How a generated face was made: the model (and its sha256), the seed and the prompt.",
@@ -674,6 +1797,80 @@
           "id"
         ],
         "title": "GuidedCreate",
+        "type": "object"
+      },
+      "GuidedList": {
+        "additionalProperties": true,
+        "properties": {
+          "age": {
+            "$ref": "#/components/schemas/AgeState"
+          },
+          "builds": {
+            "items": {
+              "$ref": "#/components/schemas/GuidedSummary"
+            },
+            "title": "Builds",
+            "type": "array"
+          },
+          "lam": {
+            "$ref": "#/components/schemas/BuildState"
+          },
+          "likeness": {
+            "$ref": "#/components/schemas/LikenessState"
+          },
+          "portrait": {
+            "$ref": "#/components/schemas/PortraitState"
+          },
+          "refused": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "each build that could not be read, and why",
+            "title": "Refused",
+            "type": "object"
+          },
+          "rest": {
+            "$ref": "#/components/schemas/RestState"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceState"
+          },
+          "speech": {
+            "$ref": "#/components/schemas/SpeechState"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GuidedStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Styles",
+            "type": "array"
+          },
+          "turns": {
+            "$ref": "#/components/schemas/TurnsState"
+          }
+        },
+        "required": [
+          "builds",
+          "refused",
+          "steps",
+          "source",
+          "portrait",
+          "lam",
+          "likeness",
+          "rest",
+          "turns",
+          "speech",
+          "age",
+          "styles"
+        ],
+        "title": "GuidedList",
         "type": "object"
       },
       "GuidedLookAlike": {
@@ -824,6 +2021,181 @@
         "title": "GuidedScene",
         "type": "object"
       },
+      "GuidedStep": {
+        "additionalProperties": true,
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "per": {
+            "enum": [
+              "candidate",
+              "pick",
+              "face"
+            ],
+            "title": "Per",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "per",
+          "needs",
+          "about"
+        ],
+        "title": "GuidedStep",
+        "type": "object"
+      },
+      "GuidedSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "face": {
+            "additionalProperties": {
+              "enum": [
+                "passed",
+                "overruled",
+                "advisory",
+                "refused",
+                "failed",
+                "not_checked",
+                "missing",
+                "stale"
+              ],
+              "type": "string"
+            },
+            "title": "Face",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked"
+          },
+          "updated": {
+            "format": "date-time",
+            "title": "Updated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "created",
+          "updated",
+          "candidates",
+          "picked",
+          "face"
+        ],
+        "title": "GuidedSummary",
+        "type": "object"
+      },
+      "GuidedView": {
+        "additionalProperties": true,
+        "description": "A guided build's record (``build.json``), with what is derived from it.",
+        "properties": {
+          "candidates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CandidateState"
+            },
+            "title": "Candidates",
+            "type": "object"
+          },
+          "created": {
+            "format": "date-time",
+            "title": "Created",
+            "type": "string"
+          },
+          "face": {
+            "$ref": "#/components/schemas/FaceState"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "picked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picked"
+          },
+          "record_version": {
+            "title": "Record Version",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ResultView"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "updated": {
+            "format": "date-time",
+            "title": "Updated",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_version",
+          "id",
+          "name",
+          "created",
+          "updated",
+          "results",
+          "candidates",
+          "picked",
+          "face"
+        ],
+        "title": "GuidedView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -898,6 +2270,7 @@
         "title": "HairColour",
         "type": "object"
       },
+      "JsonValue": {},
       "LamBuild": {
         "additionalProperties": false,
         "properties": {
@@ -908,6 +2281,133 @@
           }
         },
         "title": "LamBuild",
+        "type": "object"
+      },
+      "LikenessJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "likeness",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate"
+        ],
+        "title": "LikenessJob",
+        "type": "object"
+      },
+      "LikenessState": {
+        "additionalProperties": true,
+        "properties": {
+          "dinov2": {
+            "title": "Dinov2",
+            "type": "boolean"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/LikenessJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "dinov2",
+          "jobs"
+        ],
+        "title": "LikenessState",
         "type": "object"
       },
       "Limits": {
@@ -1094,6 +2594,68 @@
         "title": "ModelFile",
         "type": "object"
       },
+      "Modifier": {
+        "additionalProperties": true,
+        "properties": {
+          "ends": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ends",
+            "type": "array"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "min": {
+            "title": "Min",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "label",
+          "min",
+          "ends"
+        ],
+        "title": "Modifier",
+        "type": "object"
+      },
+      "Modifiers": {
+        "additionalProperties": true,
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "modifiers": {
+            "items": {
+              "$ref": "#/components/schemas/Modifier"
+            },
+            "title": "Modifiers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups",
+          "modifiers"
+        ],
+        "title": "Modifiers",
+        "type": "object"
+      },
       "Mouth": {
         "additionalProperties": false,
         "properties": {
@@ -1133,6 +2695,381 @@
           }
         },
         "title": "Mouth",
+        "type": "object"
+      },
+      "OfferedVoice": {
+        "additionalProperties": true,
+        "description": "A voice a TTS service offers, as it describes it.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "languages": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Languages"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "speakers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speakers"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "OfferedVoice",
+        "type": "object"
+      },
+      "OutstandingVoice": {
+        "additionalProperties": true,
+        "description": "A revoked voice its TTS service has not yet confirmed deleting.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts"
+          }
+        },
+        "required": [
+          "id",
+          "tts",
+          "reason"
+        ],
+        "title": "OutstandingVoice",
+        "type": "object"
+      },
+      "Overrule": {
+        "additionalProperties": false,
+        "description": "A person going on past an advisory: which check, why, and when.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "check": {
+            "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+            "title": "Check",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "reason",
+          "at"
+        ],
+        "title": "Overrule",
+        "type": "object"
+      },
+      "Pack": {
+        "additionalProperties": true,
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/PackAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "installable": {
+            "title": "Installable",
+            "type": "boolean"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why it cannot be installed",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "license",
+          "bytes",
+          "page",
+          "installed",
+          "installable",
+          "reason",
+          "assets"
+        ],
+        "title": "Pack",
+        "type": "object"
+      },
+      "PackAsset": {
+        "additionalProperties": true,
+        "description": "One asset of a pack, as the catalogue lists it.",
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "thumb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumb"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PackAsset",
+        "type": "object"
+      },
+      "PackInstall": {
+        "additionalProperties": true,
+        "properties": {
+          "done_bytes": {
+            "title": "Done Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pack": {
+            "title": "Pack",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "downloading",
+              "unpacking",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          }
+        },
+        "required": [
+          "id",
+          "pack",
+          "state",
+          "done_bytes",
+          "total_bytes",
+          "error",
+          "result",
+          "seconds"
+        ],
+        "title": "PackInstall",
+        "type": "object"
+      },
+      "Packs": {
+        "additionalProperties": true,
+        "properties": {
+          "data_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Dir"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PackInstall"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/Pack"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data_dir",
+          "ready",
+          "packs",
+          "jobs"
+        ],
+        "title": "Packs",
         "type": "object"
       },
       "Phenotype": {
@@ -1203,6 +3140,42 @@
           "race"
         ],
         "title": "Phenotype",
+        "type": "object"
+      },
+      "PickState": {
+        "additionalProperties": true,
+        "properties": {
+          "candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "overruled",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked",
+              "missing",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "candidate"
+        ],
+        "title": "PickState",
         "type": "object"
       },
       "PlateEffects": {
@@ -1382,6 +3355,176 @@
         "title": "PlateManifest",
         "type": "object"
       },
+      "PortraitJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/Ranked"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "portrait",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidates",
+          "ranking"
+        ],
+        "title": "PortraitJob",
+        "type": "object"
+      },
+      "PortraitRanking": {
+        "additionalProperties": true,
+        "properties": {
+          "curator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curator"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PortraitJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "landmarker": {
+            "title": "Landmarker",
+            "type": "boolean"
+          },
+          "ocr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr"
+          },
+          "ranking": {
+            "items": {
+              "$ref": "#/components/schemas/RankedChecks"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "curator",
+          "ocr",
+          "landmarker",
+          "jobs",
+          "ranking"
+        ],
+        "title": "PortraitRanking",
+        "type": "object"
+      },
       "PortraitRun": {
         "additionalProperties": false,
         "properties": {
@@ -1402,6 +3545,70 @@
           }
         },
         "title": "PortraitRun",
+        "type": "object"
+      },
+      "PortraitState": {
+        "additionalProperties": true,
+        "properties": {
+          "curator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curator"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/PortraitJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "landmarker": {
+            "title": "Landmarker",
+            "type": "boolean"
+          },
+          "ocr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "curator",
+          "ocr",
+          "landmarker",
+          "jobs"
+        ],
+        "title": "PortraitState",
         "type": "object"
       },
       "Preset": {
@@ -1723,6 +3930,29 @@
         "title": "Preset",
         "type": "object"
       },
+      "PresetRow": {
+        "additionalProperties": true,
+        "properties": {
+          "exported": {
+            "title": "Exported",
+            "type": "boolean"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/Preset"
+          },
+          "previewed": {
+            "title": "Previewed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "preset",
+          "exported",
+          "previewed"
+        ],
+        "title": "PresetRow",
+        "type": "object"
+      },
       "Provenance": {
         "additionalProperties": false,
         "description": "Where a face came from. Required: a face without it is not served.\n\n- ``personal``: the user's own use, anything they may lawfully use privately. Needs only ``source``; not\n  cleared to show or share.\n- ``stock``: a published asset under its licence. ``synthetic``: generated, with no real person or\n  owned character going in.\n- ``consented``: a real person's likeness (or an owned character) under a signed release, bound by the\n  release's sha256 (never the document) and the subject as the release names them.\n- ``curated``: refused until 0.3 defines what a curated face must prove.\n\nA ``synthetic`` (or ``personal``) face may say how it was generated (``generator``). A ``consented`` face is\nserved only with a valid consent record for its release (:mod:`argus_mask.consent`), and carries the\ndisclosure label. A public look-alike check is ``lookalike`` (#176).\n\nUnknown fields are refused, so a misspelt field cannot be dropped in silence; ``licence`` is accepted for\n``license``, and the derived ``cleared``, ``disclosure`` and ``demo_ready`` a dumped record carries are\nrecomputed, never read. A request may omit ``cleared``, ``disclosure`` and ``demo_ready``; any supplied value is discarded.",
@@ -1885,6 +4115,92 @@
         "title": "Race",
         "type": "object"
       },
+      "Ranked": {
+        "additionalProperties": true,
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "reasons": {
+            "title": "Reasons",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "overruled",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked",
+              "missing",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate",
+          "status",
+          "score",
+          "reasons"
+        ],
+        "title": "Ranked",
+        "type": "object"
+      },
+      "RankedChecks": {
+        "additionalProperties": true,
+        "properties": {
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "reasons": {
+            "title": "Reasons",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "overruled",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked",
+              "missing",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidate",
+          "status",
+          "score",
+          "reasons",
+          "checks"
+        ],
+        "title": "RankedChecks",
+        "type": "object"
+      },
       "Record": {
         "additionalProperties": false,
         "description": "Record the broadcast to an MP4, as `argus-mask record` does.",
@@ -1912,6 +4228,76 @@
           }
         },
         "title": "Record",
+        "type": "object"
+      },
+      "Recorder": {
+        "additionalProperties": true,
+        "properties": {
+          "dir": {
+            "title": "Dir",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ok",
+          "reason",
+          "dir"
+        ],
+        "title": "Recorder",
+        "type": "object"
+      },
+      "Recording": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "modified": {
+            "description": "seconds since 1970",
+            "title": "Modified",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bytes",
+          "modified"
+        ],
+        "title": "Recording",
+        "type": "object"
+      },
+      "Removed": {
+        "additionalProperties": true,
+        "properties": {
+          "removed": {
+            "title": "Removed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "Removed",
         "type": "object"
       },
       "Rename": {
@@ -1946,6 +4332,20 @@
         "title": "Rename",
         "type": "object"
       },
+      "Renamed": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "Renamed",
+        "type": "object"
+      },
       "RestChoice": {
         "additionalProperties": false,
         "properties": {
@@ -1966,6 +4366,25 @@
         "title": "RestChoice",
         "type": "object"
       },
+      "RestChosen": {
+        "additionalProperties": true,
+        "properties": {
+          "face": {
+            "title": "Face",
+            "type": "string"
+          },
+          "set": {
+            "title": "Set",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face",
+          "set"
+        ],
+        "title": "RestChosen",
+        "type": "object"
+      },
       "RestDefine": {
         "additionalProperties": false,
         "properties": {
@@ -1984,6 +4403,453 @@
           }
         },
         "title": "RestDefine",
+        "type": "object"
+      },
+      "RestJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "rest",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate"
+        ],
+        "title": "RestJob",
+        "type": "object"
+      },
+      "RestSet": {
+        "description": "A named baseline expression: what a face holds at rest and speaks from (``GET /face/{id}/rest``).\n\nThe viewer adds ``weights`` to every frame (the mouth's at half while speaking, so the mouth stays the\ndriver's) and, at rest, moves the face by ``life``: 0 still, 1 the default, up to 2.",
+        "properties": {
+          "life": {
+            "default": 1.0,
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Life",
+            "type": "number"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "description": "ARKit blendshape name -> weight, 0 to 1",
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RestSet",
+        "type": "object"
+      },
+      "RestSets": {
+        "additionalProperties": true,
+        "properties": {
+          "builtin": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Builtin",
+            "type": "array"
+          },
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "faces": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Faces",
+            "type": "object"
+          },
+          "problems": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "object"
+          },
+          "sets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RestSet"
+            },
+            "title": "Sets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "sets",
+          "builtin",
+          "faces",
+          "default",
+          "problems"
+        ],
+        "title": "RestSets",
+        "type": "object"
+      },
+      "RestState": {
+        "additionalProperties": true,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/RestJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "jobs"
+        ],
+        "title": "RestState",
+        "type": "object"
+      },
+      "ResultView": {
+        "additionalProperties": false,
+        "description": "A step's result, with where it stands.",
+        "properties": {
+          "after": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "each step this ran on, by its result's digest",
+            "title": "After",
+            "type": "object"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "what else the step decided or made",
+            "title": "Data",
+            "type": "object"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "overruled": {
+            "items": {
+              "$ref": "#/components/schemas/Overrule"
+            },
+            "title": "Overruled",
+            "type": "array"
+          },
+          "run": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "how the run went: its timings, a log's tail. Not part of what it found",
+            "title": "Run",
+            "type": "object"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Scores",
+            "type": "object"
+          },
+          "seeds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Seeds",
+            "type": "object"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "overruled",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked",
+              "missing",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/Tool"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "step",
+          "status",
+          "digest"
+        ],
+        "title": "ResultView",
+        "type": "object"
+      },
+      "SavedCopy": {
+        "additionalProperties": true,
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "cleared": {
+            "title": "Cleared",
+            "type": "boolean"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "updated": {
+            "description": "seconds since 1970",
+            "title": "Updated",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "cleared",
+          "license",
+          "notes",
+          "editable",
+          "updated",
+          "bytes",
+          "sha256"
+        ],
+        "title": "SavedCopy",
+        "type": "object"
+      },
+      "SavedFace": {
+        "additionalProperties": true,
+        "properties": {
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the server does not serve the export",
+            "title": "Refused"
+          }
+        },
+        "required": [
+          "id",
+          "export",
+          "preview"
+        ],
+        "title": "SavedFace",
         "type": "object"
       },
       "Say": {
@@ -2123,6 +4989,44 @@
         "title": "SceneChoice",
         "type": "object"
       },
+      "SceneChosen": {
+        "additionalProperties": true,
+        "properties": {
+          "face": {
+            "title": "Face",
+            "type": "string"
+          },
+          "scene": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene"
+          },
+          "shot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shot"
+          }
+        },
+        "required": [
+          "face",
+          "scene",
+          "shot"
+        ],
+        "title": "SceneChosen",
+        "type": "object"
+      },
       "SceneInfo": {
         "description": "A backdrop a screen can show (``GET /scenes``): a built-in scene, or a plate in the assets.",
         "properties": {
@@ -2161,6 +5065,212 @@
           "cleared"
         ],
         "title": "SceneInfo",
+        "type": "object"
+      },
+      "Screen": {
+        "additionalProperties": true,
+        "description": "A screen, as the server's ``/health`` lists it.",
+        "properties": {
+          "audio_ready": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audio Ready"
+          },
+          "display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display"
+          },
+          "kiosk": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kiosk"
+          },
+          "sound": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sound"
+          }
+        },
+        "title": "Screen",
+        "type": "object"
+      },
+      "ScreenState": {
+        "additionalProperties": true,
+        "properties": {
+          "alias_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias Of"
+          },
+          "exported": {
+            "title": "Exported",
+            "type": "boolean"
+          },
+          "face": {
+            "title": "Face",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "screens": {
+            "items": {
+              "$ref": "#/components/schemas/Screen"
+            },
+            "title": "Screens",
+            "type": "array"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "server_ok": {
+            "title": "Server Ok",
+            "type": "boolean"
+          },
+          "viewer": {
+            "title": "Viewer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "viewer",
+          "server_ok",
+          "reason",
+          "read_only",
+          "listed",
+          "screens",
+          "face",
+          "exported"
+        ],
+        "title": "ScreenState",
+        "type": "object"
+      },
+      "ScreenTested": {
+        "additionalProperties": true,
+        "properties": {
+          "frames": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frames"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "screens": {
+            "title": "Screens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "screens",
+          "frames"
+        ],
+        "title": "ScreenTested",
+        "type": "object"
+      },
+      "Screens": {
+        "additionalProperties": true,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "screens": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Screen"
+              },
+              "type": "array"
+            },
+            "title": "Screens",
+            "type": "object"
+          },
+          "server_ok": {
+            "title": "Server Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "server_ok",
+          "reason",
+          "screens"
+        ],
+        "title": "Screens",
         "type": "object"
       },
       "SourceGenerate": {
@@ -2214,6 +5324,117 @@
           "seeds"
         ],
         "title": "SourceGenerate",
+        "type": "object"
+      },
+      "SourceJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "generate",
+              "restyle"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "source",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "kind",
+          "candidate",
+          "candidates"
+        ],
+        "title": "SourceJob",
         "type": "object"
       },
       "SourcePick": {
@@ -2270,6 +5491,196 @@
         "title": "SourceRestyle",
         "type": "object"
       },
+      "SourceState": {
+        "additionalProperties": true,
+        "properties": {
+          "darkroom": {
+            "title": "Darkroom",
+            "type": "string"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SourceJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          },
+          "styles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Styles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "darkroom",
+          "styles",
+          "jobs"
+        ],
+        "title": "SourceState",
+        "type": "object"
+      },
+      "SpeechJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "scores": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scores"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "speech",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate",
+          "scores"
+        ],
+        "title": "SpeechJob",
+        "type": "object"
+      },
+      "SpeechState": {
+        "additionalProperties": true,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SpeechJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "reference",
+          "jobs"
+        ],
+        "title": "SpeechState",
+        "type": "object"
+      },
       "SplatPart": {
         "additionalProperties": false,
         "description": "One mesh of the model, in the order the bake concatenated their vertices: what the binding indexes.",
@@ -2297,6 +5708,361 @@
           "triangles"
         ],
         "title": "SplatPart",
+        "type": "object"
+      },
+      "StepResult": {
+        "additionalProperties": false,
+        "description": "What one step found: for one candidate, or for the face.\n\n``overruled`` and ``after`` are the record's to write (:meth:`GuidedBuild.overrule`, :meth:`GuidedBuild.put`),\nnever the step's.",
+        "properties": {
+          "after": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "each step this ran on, by its result's digest",
+            "title": "After",
+            "type": "object"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "what else the step decided or made",
+            "title": "Data",
+            "type": "object"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "outputs": {
+            "items": {
+              "$ref": "#/components/schemas/Artifact"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "overruled": {
+            "items": {
+              "$ref": "#/components/schemas/Overrule"
+            },
+            "title": "Overruled",
+            "type": "array"
+          },
+          "run": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "description": "how the run went: its timings, a log's tail. Not part of what it found",
+            "title": "Run",
+            "type": "object"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Scores",
+            "type": "object"
+          },
+          "seeds": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Seeds",
+            "type": "object"
+          },
+          "started": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/Tool"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "step"
+        ],
+        "title": "StepResult",
+        "type": "object"
+      },
+      "StepState": {
+        "additionalProperties": true,
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "passed",
+              "overruled",
+              "advisory",
+              "refused",
+              "failed",
+              "not_checked",
+              "missing",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "blockers"
+        ],
+        "title": "StepState",
+        "type": "object"
+      },
+      "Stopping": {
+        "additionalProperties": true,
+        "properties": {
+          "stopping": {
+            "title": "Stopping",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stopping"
+        ],
+        "title": "Stopping",
+        "type": "object"
+      },
+      "Tool": {
+        "additionalProperties": false,
+        "description": "A model, a service or a program a step used, with what pins it and its licence.",
+        "properties": {
+          "license": {
+            "default": "",
+            "maxLength": 200,
+            "title": "License",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Tool",
+        "type": "object"
+      },
+      "TurnsJob": {
+        "additionalProperties": true,
+        "properties": {
+          "build": {
+            "title": "Build",
+            "type": "string"
+          },
+          "candidate": {
+            "title": "Candidate",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "passed",
+                  "overruled",
+                  "advisory",
+                  "refused",
+                  "failed",
+                  "not_checked",
+                  "missing",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how its result stands, once it has one",
+            "title": "Status"
+          },
+          "step": {
+            "const": "turns",
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "build",
+          "state",
+          "stage",
+          "error",
+          "status",
+          "seconds",
+          "step",
+          "candidate",
+          "limits"
+        ],
+        "title": "TurnsJob",
+        "type": "object"
+      },
+      "TurnsState": {
+        "additionalProperties": true,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/TurnsJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "why the step cannot run here",
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "ready",
+          "reason",
+          "jobs"
+        ],
+        "title": "TurnsState",
         "type": "object"
       },
       "ValidationError": {
@@ -2337,6 +6103,46 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceCheck": {
+        "additionalProperties": true,
+        "properties": {
+          "advice": {
+            "title": "Advice",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "good",
+              "warn",
+              "bad",
+              "info"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "value",
+          "verdict",
+          "advice"
+        ],
+        "title": "VoiceCheck",
         "type": "object"
       },
       "VoiceClip": {
@@ -2529,6 +6335,25 @@
         "title": "VoiceCreate",
         "type": "object"
       },
+      "VoiceDeleted": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "removed_from_tts": {
+            "title": "Removed From Tts",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "removed_from_tts"
+        ],
+        "title": "VoiceDeleted",
+        "type": "object"
+      },
       "VoiceGenerate": {
         "additionalProperties": false,
         "description": "A synthetic candidate: the TTS service's own speaker, or a described voice, reading a script.",
@@ -2586,6 +6411,311 @@
         "title": "VoiceGenerate",
         "type": "object"
       },
+      "VoiceRecord": {
+        "additionalProperties": true,
+        "description": "A voice's ``voice.json``. Read from disk as it is, so one written by an older version may lack fields.",
+        "properties": {
+          "check": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check"
+          },
+          "clips": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/JsonValue"
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clips"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "seconds since 1970",
+            "title": "Created"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "service": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tts": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tts"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "VoiceRecord",
+        "type": "object"
+      },
+      "VoiceReport": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "verdict": {
+            "enum": [
+              "good",
+              "usable",
+              "not suitable"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "score",
+          "verdict",
+          "metrics",
+          "checks"
+        ],
+        "title": "VoiceReport",
+        "type": "object"
+      },
+      "VoiceService": {
+        "additionalProperties": true,
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "hosted": {
+            "description": "billed by its provider, and what it says leaves the network",
+            "title": "Hosted",
+            "type": "boolean"
+          },
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tts_url": {
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/OfferedVoice"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tts_url",
+          "listed",
+          "voices",
+          "engine",
+          "default",
+          "hosted"
+        ],
+        "title": "VoiceService",
+        "type": "object"
+      },
+      "VoiceServices": {
+        "additionalProperties": true,
+        "properties": {
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceService"
+            },
+            "title": "Services",
+            "type": "array"
+          }
+        },
+        "required": [
+          "services"
+        ],
+        "title": "VoiceServices",
+        "type": "object"
+      },
+      "VoiceState": {
+        "additionalProperties": true,
+        "properties": {
+          "can_make": {
+            "title": "Can Make",
+            "type": "boolean"
+          },
+          "deliveries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "outstanding": {
+            "items": {
+              "$ref": "#/components/schemas/OutstandingVoice"
+            },
+            "title": "Outstanding",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "retries": {
+            "title": "Retries",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "tts_url": {
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceRecord"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tts_url",
+          "can_make",
+          "reason",
+          "voices",
+          "outstanding",
+          "retries",
+          "sources",
+          "deliveries"
+        ],
+        "title": "VoiceState",
+        "type": "object"
+      },
       "VoiceTry": {
         "additionalProperties": false,
         "properties": {
@@ -2632,12 +6762,57 @@
         ],
         "title": "VoiceTry",
         "type": "object"
+      },
+      "Voices": {
+        "additionalProperties": true,
+        "properties": {
+          "listed": {
+            "title": "Listed",
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "tts_url": {
+            "title": "Tts Url",
+            "type": "string"
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/OfferedVoice"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tts_url",
+          "listed",
+          "voices"
+        ],
+        "title": "Voices",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "editorToken": {
+        "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
   "info": {
     "title": "Argus Mask face editor",
-    "version": "1.3"
+    "version": "1.5"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -2649,9 +6824,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Alias List Aliases Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Aliases"
                 }
               }
             },
@@ -2680,13 +6853,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Alias Remove Aliases  Name  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Removed"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -2699,6 +6873,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Alias Remove"
       },
       "put": {
@@ -2730,13 +6910,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Alias Set Aliases  Name  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AliasSet"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -2749,6 +6930,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Alias Set"
       }
     },
@@ -2850,13 +7037,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Broadcast Push Broadcast Push Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Broadcast"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -2869,6 +7057,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Push"
       }
     },
@@ -2890,13 +7084,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Broadcast Say Broadcast Say Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Broadcast"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -2909,6 +7104,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Say"
       }
     },
@@ -2921,9 +7122,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Broadcast State Broadcast State Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BroadcastState"
                 }
               }
             },
@@ -2952,9 +7151,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Broadcast Job Broadcast  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Broadcast"
                 }
               }
             },
@@ -2993,13 +7190,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Broadcast Stop Broadcast  Job Id  Stop Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Stopping"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3012,6 +7210,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Broadcast Stop"
       }
     },
@@ -3033,13 +7237,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Build Build Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Built"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3052,6 +7257,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Build"
       }
     },
@@ -3159,13 +7370,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Export Export  Face Id  Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Exported"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3178,6 +7390,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Export"
       }
     },
@@ -3189,9 +7407,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Expression List Expressions Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestSets"
                 }
               }
             },
@@ -3231,13 +7447,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Expression Choose Expressions Faces  Face Id  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestChosen"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3250,6 +7467,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Choose"
       }
     },
@@ -3273,13 +7496,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Expression Remove Expressions Sets  Name  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Removed"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3292,6 +7516,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Remove"
       },
       "put": {
@@ -3323,13 +7553,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Expression Define Expressions Sets  Name  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestSet"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3342,6 +7573,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Expression Define"
       }
     },
@@ -3574,6 +7811,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3585,6 +7825,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Favourite"
       }
     },
@@ -3596,9 +7842,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Builds Guided Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuidedList"
                 }
               }
             },
@@ -3624,13 +7868,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Create Guided Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuidedView"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3643,6 +7888,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Create"
       }
     },
@@ -3679,9 +7930,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Darkroom Records Guided Darkroom Records Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DarkroomRecords"
                 }
               }
             },
@@ -3720,9 +7969,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Darkroom Record Guided Darkroom Records  Record Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/DarkroomRecord"
                 }
               }
             },
@@ -3761,9 +8008,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Build Guided  Build Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GuidedView"
                 }
               }
             },
@@ -3812,13 +8057,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Age Guided  Build Id  Candidates  Candidate  Age Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AgeJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3831,6 +8077,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Age"
       }
     },
@@ -3880,13 +8132,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Lam Build Guided  Build Id  Candidates  Candidate  Build Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/BuildJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -3899,6 +8152,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Lam Build"
       }
     },
@@ -3981,13 +8240,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Likeness Guided  Build Id  Candidates  Candidate  Likeness Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/LikenessJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4000,6 +8260,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Likeness"
       }
     },
@@ -4042,13 +8308,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Overrule Guided  Build Id  Candidates  Candidate  Overrule Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4061,6 +8328,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Overrule"
       }
     },
@@ -4093,13 +8366,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Rest Guided  Build Id  Candidates  Candidate  Rest Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RestJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4112,6 +8386,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Rest"
       }
     },
@@ -4153,13 +8433,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Source Pick Guided  Build Id  Candidates  Candidate  Source Pick Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4172,6 +8453,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Pick"
       }
     },
@@ -4220,13 +8507,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Source Restyle Guided  Build Id  Candidates  Candidate  Source Restyle Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SourceJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4239,6 +8527,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Restyle"
       }
     },
@@ -4280,13 +8574,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Source Upload Guided  Build Id  Candidates  Candidate  Source Upload Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4299,6 +8594,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Upload"
       }
     },
@@ -4331,13 +8632,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Speech Guided  Build Id  Candidates  Candidate  Speech Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SpeechJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4350,6 +8652,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Speech"
       }
     },
@@ -4382,13 +8690,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Turns Guided  Build Id  Candidates  Candidate  Turns Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/TurnsJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4401,6 +8710,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Turns"
       }
     },
@@ -4490,9 +8805,46 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Job Guided  Build Id  Jobs  Job Id  Get",
-                  "type": "object"
+                  "discriminator": {
+                    "mapping": {
+                      "age": "#/components/schemas/AgeJob",
+                      "build": "#/components/schemas/BuildJob",
+                      "likeness": "#/components/schemas/LikenessJob",
+                      "portrait": "#/components/schemas/PortraitJob",
+                      "rest": "#/components/schemas/RestJob",
+                      "source": "#/components/schemas/SourceJob",
+                      "speech": "#/components/schemas/SpeechJob",
+                      "turns": "#/components/schemas/TurnsJob"
+                    },
+                    "propertyName": "step"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PortraitJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BuildJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LikenessJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RestJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TurnsJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpeechJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AgeJob"
+                    }
+                  ],
+                  "title": "Response Guided Job Guided  Build Id  Jobs  Job Id  Get"
                 }
               }
             },
@@ -4540,13 +8892,53 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Job Stop Guided  Build Id  Jobs  Job Id  Stop Post",
-                  "type": "object"
+                  "discriminator": {
+                    "mapping": {
+                      "age": "#/components/schemas/AgeJob",
+                      "build": "#/components/schemas/BuildJob",
+                      "likeness": "#/components/schemas/LikenessJob",
+                      "portrait": "#/components/schemas/PortraitJob",
+                      "rest": "#/components/schemas/RestJob",
+                      "source": "#/components/schemas/SourceJob",
+                      "speech": "#/components/schemas/SpeechJob",
+                      "turns": "#/components/schemas/TurnsJob"
+                    },
+                    "propertyName": "step"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SourceJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PortraitJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/BuildJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LikenessJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RestJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TurnsJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SpeechJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AgeJob"
+                    }
+                  ],
+                  "title": "Response Guided Job Stop Guided  Build Id  Jobs  Job Id  Stop Post"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4559,6 +8951,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Job Stop"
       }
     },
@@ -4592,13 +8990,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Overrule Face Guided  Build Id  Overrule Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4611,6 +9010,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Overrule Face"
       }
     },
@@ -4644,13 +9049,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Pick Guided  Build Id  Pick Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4663,6 +9069,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Pick"
       }
     },
@@ -4686,9 +9098,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Portrait Ranking Guided  Build Id  Portrait Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PortraitRanking"
                 }
               }
             },
@@ -4743,13 +9153,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Portrait Check Guided  Build Id  Portrait Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PortraitJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4762,6 +9173,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Portrait Check"
       }
     },
@@ -4802,13 +9219,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Save Guided  Build Id  Save Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4821,6 +9239,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Save"
       }
     },
@@ -4854,13 +9278,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Scene Guided  Build Id  Scene Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/StepResult"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4873,6 +9298,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Scene"
       }
     },
@@ -4906,13 +9337,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Guided Source Generate Guided  Build Id  Source Generate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SourceJob"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -4925,6 +9357,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Guided Source Generate"
       }
     },
@@ -4938,8 +9376,7 @@
                 "schema": {
                   "additionalProperties": {
                     "items": {
-                      "additionalProperties": true,
-                      "type": "object"
+                      "$ref": "#/components/schemas/Asset"
                     },
                     "type": "array"
                   },
@@ -5011,9 +9448,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Modifiers Modifiers Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Modifiers"
                 }
               }
             },
@@ -5031,9 +9466,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Pack List Packs Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Packs"
                 }
               }
             },
@@ -5062,9 +9495,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Pack Job Packs Jobs  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PackInstall"
                 }
               }
             },
@@ -5103,13 +9534,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Pack Install Packs  Pack Id  Install Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PackInstall"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5122,6 +9554,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Pack Install"
       }
     },
@@ -5134,8 +9572,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/PresetRow"
                   },
                   "title": "Response Presets Presets Get",
                   "type": "array"
@@ -5158,8 +9595,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/Recording"
                   },
                   "title": "Response Recordings Recordings Get",
                   "type": "array"
@@ -5240,8 +9676,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/SavedFace"
                   },
                   "title": "Response Saved Saved Get",
                   "type": "array"
@@ -5299,13 +9734,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Delete Saved  Face Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Deleted"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5318,6 +9754,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Delete"
       }
     },
@@ -5350,9 +9792,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Saved Preset Saved  Face Id  Preset Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Preset"
                 }
               }
             },
@@ -5401,13 +9841,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rename Saved  Face Id  Rename Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Renamed"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5420,6 +9861,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Rename"
       }
     },
@@ -5588,13 +10035,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Scene Choose Scenes Faces  Face Id  Put",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SceneChosen"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5607,6 +10055,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Scene Choose"
       }
     },
@@ -5652,9 +10106,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Screen Screen  Face Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ScreenState"
                 }
               }
             },
@@ -5694,13 +10146,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Screen Test Screen  Face Id  Test Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ScreenTested"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5713,6 +10166,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Screen Test"
       }
     },
@@ -5725,9 +10184,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Screens Screens Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Screens"
                 }
               }
             },
@@ -5833,6 +10290,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -5844,6 +10304,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Store Thumb"
       }
     },
@@ -5912,13 +10378,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Assess Voice Assess Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VoiceReport"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5931,6 +10398,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Assess"
       }
     },
@@ -5978,13 +10451,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Check Voice Check Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CheckedClip"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -5997,6 +10471,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Check"
       }
     },
@@ -6059,13 +10539,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Create Voice Create Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VoiceRecord"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -6078,6 +10559,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Create"
       }
     },
@@ -6099,13 +10586,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Generate Voice Generate Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Generation"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -6118,6 +10606,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Generate"
       }
     },
@@ -6140,9 +10634,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Generation Voice Generate  Job Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Generation"
                 }
               }
             },
@@ -6170,9 +10662,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice State Voice State Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VoiceState"
                 }
               }
             },
@@ -6208,6 +10698,9 @@
             },
             "description": "The file"
           },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -6219,6 +10712,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Try"
       }
     },
@@ -6253,13 +10752,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voice Delete Voice  Voice Id  Delete",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VoiceDeleted"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "description": "The editor has a token and the request does not carry it"
           },
           "422": {
             "content": {
@@ -6272,6 +10772,12 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "editorToken": []
+          },
+          {}
+        ],
         "summary": "Voice Delete"
       }
     },
@@ -6324,9 +10830,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voices Voices Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/Voices"
                 }
               }
             },
@@ -6358,9 +10862,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Voices All Voices All Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/VoiceServices"
                 }
               }
             },

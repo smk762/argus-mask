@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from argus_cortex.settings import Setting
 
@@ -142,6 +143,28 @@ class Settings:
             read_only=read_only,
             voices_dir=Path(_env(declared.VOICES_DIR)),
         )
+
+
+def _origin(raw: str) -> str:
+    """*raw* as a browser writes an ``Origin``: scheme, host and port alone."""
+    url = urlsplit(raw)
+    try:
+        port = url.port
+    except ValueError:
+        port = -1
+    plain = url.scheme in ("http", "https") and url.hostname and port != -1 and not (url.username or url.password)
+    if not plain or url.path not in ("", "/") or url.query or url.fragment or "*" in raw:
+        raise ConfigError(
+            f"ARGUS_MASK_EDITOR_UI_ORIGINS {raw!r}: give the UI's origin alone, like https://mask-editor.example.org"
+        )
+    return f"{url.scheme}://{url.netloc}".lower()
+
+
+def _editor_pages() -> bool:
+    raw = _env(declared.EDITOR_PAGES).lower()
+    if raw not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
+        raise ConfigError(f"ARGUS_MASK_EDITOR_PAGES must be 1 or 0: it is set to {raw!r}")
+    return raw in ("1", "true", "yes", "on")
 
 
 def _cache_size() -> int:
@@ -446,6 +469,11 @@ class EditorSettings:
     # Not under the assets root, where the server would take a directory for a face.
     recordings_dir: Path = Path("recordings")
     voices_dir: Path = Path("voices")  # the Voices page: checked clips, and each voice's record and source clips
+    # The address the editor is bound to (`argus-mask editor --host`): off loopback, a change always needs the token.
+    host: str = "127.0.0.1"
+    # Where a UI of its own may be served from (docs/editor-ui.md): it reads, and writes with ARGUS_MASK_EDITOR_TOKEN.
+    ui_origins: tuple[str, ...] = ()
+    pages: bool = True  # False: the API and the viewer's modules alone
 
     def __post_init__(self) -> None:
         for name in ("server_url", "viewer_url"):
@@ -485,4 +513,6 @@ class EditorSettings:
             viewer_url=_env(declared.VIEWER_URL).rstrip("/"),
             recordings_dir=Path(_env(declared.RECORDINGS_DIR)),
             voices_dir=Path(_env(declared.VOICES_DIR)),
+            ui_origins=tuple(_origin(o.strip()) for o in _env(declared.EDITOR_UI_ORIGINS).split(",") if o.strip()),
+            pages=_editor_pages(),
         )

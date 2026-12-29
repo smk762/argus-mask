@@ -35,7 +35,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from argus_cortex import utc_now
 from argus_cortex.fs import PathRefused, safe_join
@@ -183,12 +183,8 @@ class Tool(BaseModel):
     license: str = Field("", max_length=200)
 
 
-class StepResult(BaseModel):
-    """What one step found: for one candidate, or for the face.
-
-    ``overruled`` and ``after`` are the record's to write (:meth:`GuidedBuild.overrule`, :meth:`GuidedBuild.put`),
-    never the step's.
-    """
+class StepFields(BaseModel):
+    """What a step's result holds, and the rules it keeps: :class:`StepResult`, and the page's view of one."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -210,7 +206,7 @@ class StepResult(BaseModel):
     after: dict[str, str] = Field(default_factory=dict, description="each step this ran on, by its result's digest")
 
     @model_validator(mode="after")
-    def _sound(self) -> StepResult:
+    def _sound(self) -> Self:
         if self.step not in STEPS:
             raise ValueError(f"{self.step!r} is not a step: {', '.join(STEPS)}")
         if STEPS[self.step].per == "face" and self.candidate is not None:
@@ -233,6 +229,14 @@ class StepResult(BaseModel):
             if not found.overrulable:
                 raise ValueError(f"{self.step}: {over.check} is {found.verdict}, and only an advisory is overruled")
         return self
+
+
+class StepResult(StepFields):
+    """What one step found: for one candidate, or for the face.
+
+    ``overruled`` and ``after`` are the record's to write (:meth:`GuidedBuild.overrule`, :meth:`GuidedBuild.put`),
+    never the step's.
+    """
 
     @property
     def standing(self) -> Standing:

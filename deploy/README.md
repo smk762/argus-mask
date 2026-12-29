@@ -25,6 +25,9 @@ The unit expects the checkout at `~/argus-mask` with its venv: `make install`, a
 `uv sync --extra dev --extra server --extra cli --extra record` if Broadcast should record to a file. Edit
 `WorkingDirectory` and `ExecStart` in the unit if the checkout is elsewhere.
 
+To serve the pages from another web server, and to ask for a token on every change, see
+[docs/editor-ui.md](../docs/editor-ui.md).
+
 When a page says "The editor at … does not answer", the service has stopped or is restarting: check it with the
 commands above. When it says "no argus-mask server answers", start the server: `docker compose up -d` in the
 checkout.

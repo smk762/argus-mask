@@ -285,10 +285,11 @@ def model_response(model: ModelFile, path: Path) -> FileResponse:
     return FileResponse(path, media_type=MEDIA_TYPES[model.format], headers={"ETag": f'"{model.sha256}"'})
 
 
-def install_guards(app: FastAPI, cfg: Settings) -> Callable:
-    """The write guards and CORS every mask app uses. Returns the origin predicate, for the sockets to call."""
+def install_guards(app: FastAPI, cfg: Settings, ui_origins: tuple[str, ...] = ()) -> Callable:
+    """The write guards and CORS every mask app uses. Returns the origin predicate, for the sockets to call.
+    *ui_origins*: more origins to let in (the editor's, for a UI served elsewhere)."""
     wildcard = "*" in cfg.cors_origins
-    named = [o for o in cfg.cors_origins if o != "*"]
+    named = list(dict.fromkeys(o for o in (*cfg.cors_origins, *ui_origins) if o != "*"))
     origin_refusal = cross_site_refuse(named, cfg.trusted_hosts)
     # A wildcard grants anonymous reads, never a cross-site write: naming an origin is the way to get those.
     app.add_middleware(WriteGuard, refuse=origin_refusal)

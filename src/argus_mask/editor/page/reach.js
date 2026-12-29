@@ -1,15 +1,20 @@
+import { EDITOR } from './config.js';
+
+// A path of the editor's API as a URL: on this origin, or on the editor's when these pages are served elsewhere.
+export const api = (path) => (typeof path === 'string' && path.startsWith('/') ? EDITOR + path : path);
+
 // fetch() to this editor, with a reason a person can act on when the editor itself does not answer.
 // A browser says only "NetworkError when attempting to fetch resource" (Firefox) or "Failed to fetch" (Chrome)
 // when the process behind the page has stopped: after a reboot, a crash or a restart in progress.
 
 export const unreachable = () =>
-  `The editor at ${location.host} does not answer: it is not running, or is restarting. ` +
+  `The editor at ${EDITOR || location.host} does not answer: it is not running, or is restarting. ` +
   'Start it on its host (`systemctl --user start argus-mask-editor`, or `argus-mask editor`; ' +
   'see deploy/README.md), then reload this page.';
 
 const NETWORK_ERR = /^(?:failed to fetch|networkerror\b|load failed|fetch failed)/i;
 
-export async function reach(url, options) {
+async function ask(url, options) {
   try {
     return await fetch(url, options);
   } catch (err) {
@@ -20,6 +25,25 @@ export async function reach(url, options) {
     }
     throw err;
   }
+}
+
+// ARGUS_MASK_EDITOR_TOKEN, asked for when the editor first refuses a change without it, and kept for this tab only.
+const TOKEN = 'mask-editor.token';
+const storedToken = () => { try { return sessionStorage.getItem(TOKEN) || ''; } catch { return ''; } };
+function askToken() {
+  const given = window.prompt('This editor needs its token to change anything (ARGUS_MASK_EDITOR_TOKEN on its host):')?.trim();
+  if (!given) return false;
+  try { sessionStorage.setItem(TOKEN, given); } catch { return false; }
+  return true;
+}
+
+// The editor's reply to *url* (a path of its API). A change carries the token, if one was given; *ask*: whether to
+// ask for one when the editor refuses the change for want of it. A read needs none, and never carries it.
+export async function reach(url, options, { ask: mayAsk = true } = {}) {
+  const change = Boolean(options?.method) && options.method !== 'GET' && url.startsWith('/');
+  const send = () => ask(api(url), change && storedToken() ? { ...options, headers: { ...options.headers, Authorization: `Bearer ${storedToken()}` } } : options);
+  const reply = await send();
+  return change && reply.status === 401 && mayAsk && askToken() ? send() : reply;
 }
 
 // A refusal's detail as words: FastAPI's string, a validation list flattened, anything else as JSON.

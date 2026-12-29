@@ -16,7 +16,7 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-EDITOR_API_VERSION = "1.3"
+EDITOR_API_VERSION = "1.5"
 SUPPORTED_EDITOR_API_MAJORS: tuple[str, ...] = ("1",)
 
 
@@ -38,6 +38,7 @@ def render_editor_api() -> str:
     _derived_provenance_is_output_only(schemas["Provenance"])
     _list_the_licence_spelling(schemas["Provenance"])
     _document_voices_origin(document)
+    _document_token(document)
     _describe_refusals(schemas)
     return json.dumps(_same_everywhere(document), indent=2, sort_keys=True) + "\n"
 
@@ -118,6 +119,25 @@ def _list_the_licence_spelling(provenance: dict) -> None:
         "type": "string",
         "writeOnly": True,
     }
+
+
+def _document_token(document: dict) -> None:
+    """Every change takes ``ARGUS_MASK_EDITOR_TOKEN`` where the editor has one: the empty requirement beside it says it
+    may not (``GET /health``: ``api_token_required``). The check is an app-wide dependency, which FastAPI leaves out."""
+    document["components"]["securitySchemes"] = {
+        "editorToken": {
+            "type": "http",
+            "scheme": "bearer",
+            "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+        }
+    }
+    for operations in document["paths"].values():
+        for method, operation in operations.items():
+            if method in ("post", "put", "patch", "delete"):
+                operation["security"] = [{"editorToken": []}, {}]
+                operation["responses"]["401"] = {
+                    "description": "The editor has a token and the request does not carry it"
+                }
 
 
 def _document_voices_origin(document: dict) -> None:

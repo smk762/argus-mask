@@ -78,7 +78,12 @@ def _helpers(source: str, end: str) -> str:
 
 
 # The pages' shared fetch helpers (reach.js) as the page modules import them, but json: each test stubs its own.
-_REACH_JS = (PAGE / "reach.js").read_text(encoding="utf-8").replace("export ", "")
+_REACH_JS = (
+    (PAGE / "reach.js")
+    .read_text(encoding="utf-8")
+    .replace("import { EDITOR } from './config.js';", "const EDITOR = '';")
+    .replace("export ", "")
+)
 REACH = _REACH_JS[: _REACH_JS.index("// GET or send JSON")]
 
 
@@ -1608,7 +1613,7 @@ def _stage(*heads: str) -> str:
     """Stage's methods named by *heads* (``"  dropBox(box) {"``), as a class to build a stand-in from."""
     source = (PAGE / "stage.js").read_text(encoding="utf-8")
     methods = [_function(source, head) for head in heads]
-    body = "\n".join(methods).replace("await import('./splat.js')", "splatModule")
+    body = "\n".join(methods).replace("await import('./viewer/splat.js')", "splatModule")
     return "class Stage {\n" + body + "\n}\n"
 
 

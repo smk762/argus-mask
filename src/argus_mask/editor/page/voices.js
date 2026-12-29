@@ -1,6 +1,6 @@
 // The Voices page: check reference clips, generate synthetic candidates, make a voice with its provenance, try one.
 // Everything the server or the TTS service sends is put on the page as text, never as HTML.
-import { $, detailOf, el, json, reach } from './reach.js';
+import { $, api, detailOf, el, json, reach } from './reach.js';
 
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-voices.${key}`)) ?? fallback; } catch { return fallback; } },
@@ -165,7 +165,7 @@ function paintClips() {
         r ? el('span', { className: 'hint', textContent: `${r.metrics.speech_seconds}s of speech` }) : null,
         el('span', { style: 'margin-left:auto' }), up, remove),
       clip.samples ? canvas : null,
-      clip.url || clip.sha ? el('audio', { controls: true, src: clip.url || `/voice/clip/${clip.sha}`, preload: 'metadata' }) : null,
+      clip.url || clip.sha ? el('audio', { controls: true, src: clip.url || api(`/voice/clip/${clip.sha}`), preload: 'metadata' }) : null,
       el('label', {}, clip.generated ? 'Transcript (the script it read)' : 'Transcript', transcript),
       clip.error ? el('div', { className: 'err', textContent: clip.error }) : null,
       r ? checksTable(r) : null,

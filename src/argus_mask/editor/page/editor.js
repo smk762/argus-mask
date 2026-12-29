@@ -3,7 +3,7 @@
 
 import { Stage, modelUrl } from './stage.js';
 import { openScreen } from './screen.js';
-import { $, el, json, status } from './reach.js';
+import { $, api, el, json, status } from './reach.js';
 
 const store = {  // per-browser conveniences only; the page works without them
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-editor.${key}`)) ?? fallback; } catch { return fallback; } },
@@ -214,7 +214,7 @@ function picker(library, [key, title, part, optional, slot, enlarge]) {
   for (const asset of [...(optional ? [null] : []), ...choices]) {
     const tile = el('div', { className: 'tile', tabIndex: 0 });
     if (asset) {
-      const src = `/library/${encodeURIComponent(part)}/${encodeURIComponent(asset.name)}/thumb`;
+      const src = api(`/library/${encodeURIComponent(part)}/${encodeURIComponent(asset.name)}/thumb`);
       const name = asset.name.replaceAll('_', ' ');
       const credit = `${asset.warning ? `${asset.warning} · ` : ''}${asset.license}${asset.author ? ` · ${asset.author}` : ''}`;
       const img = el('img', { loading: 'lazy', alt: '', src });
@@ -594,7 +594,7 @@ async function showBefore() {
   const loading = beforeLoading.then(async () => {
     if (beforeKey !== key) return;
     const manifest = await json(`/cache/${key}`);
-    await before.load(`/cache/${key}/model`, manifest.framing || {});
+    await before.load(api(`/cache/${key}/model`), manifest.framing || {});
   });
   beforeLoading = loading.catch(() => {});
   try {

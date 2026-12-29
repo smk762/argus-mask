@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **The editor's published API says what each route answers with** (`editor/replies.py`; editor API 1.4), so a UI in
+  another repo can generate its types. A guided build job now names its `step` (`build`), as the other jobs do (#376).
+- **An editor UI can be served from another origin** ([docs/editor-ui.md](docs/editor-ui.md); editor API 1.5).
+  - `ARGUS_MASK_EDITOR_TOKEN`: every change to the editor then needs it. Reads stay open. **Set it before updating an
+    editor whose `--host` is not loopback**: without it, that editor now refuses every change (503) (#378).
+  - `ARGUS_MASK_EDITOR_UI_ORIGINS`: the origins that may use the editor; their changes need the token (#378).
+  - The viewer's modules are served under `/viewer/`, listed with their exports in `/viewer/modules.json` (#379).
+  - `argus-mask editor --api-only` (`ARGUS_MASK_EDITOR_PAGES=0`) serves no pages, and `argus-mask editor-ui` writes them
+    as a static site (#377).
+
 ### Changed
 
 - **The editor's guided jobs share one start, run and stop** (`editor/jobs.py`), its pages share one `el()`, `$` and

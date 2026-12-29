@@ -147,7 +147,7 @@ function render() {
 
 async function load() {
   try {
-    data = await json('./packs');
+    data = await json('/packs');
     for (const j of data.jobs) jobs.set(j.pack, j);
     $('error').hidden = true;
   } catch (err) {
@@ -161,7 +161,7 @@ async function load() {
 
 async function install(id) {
   try {
-    const job = await json(`./packs/${encodeURIComponent(id)}/install`, { method: 'POST' });
+    const job = await json(`/packs/${encodeURIComponent(id)}/install`, { method: 'POST' });
     jobs.set(id, job);
     render();
     follow(job);
@@ -176,7 +176,7 @@ async function follow(job) {
   while (job.state === 'downloading' || job.state === 'unpacking') {
     await new Promise((r) => setTimeout(r, 700));
     try {
-      job = await json(`./packs/jobs/${encodeURIComponent(job.id)}`);
+      job = await json(`/packs/jobs/${encodeURIComponent(job.id)}`);
       misses = 0;
     } catch (err) {
       if (++misses < 10) continue;

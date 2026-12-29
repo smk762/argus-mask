@@ -3,11 +3,12 @@
 // (format "lam-splat") is drawn by the viewer's splat.js instead, live, through the same poses and motion.
 
 import * as THREE from 'three';
-import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
-import { Look, lookOptions } from './look.js';
-import { Backdrop } from './backdrop.js';
-import { ARMS_DOWN, BodyLife, HeadTurn, STANDING, contactShadow, setPose } from './rig.js';
-import { ARKIT, AXES, Motion, blend, lipBudget } from './motion.js';
+import { GLTFLoader } from './viewer/vendor/loaders/GLTFLoader.js';
+import { Look, lookOptions } from './viewer/look.js';
+import { Backdrop } from './viewer/backdrop.js';
+import { ARMS_DOWN, BodyLife, HeadTurn, STANDING, contactShadow, setPose } from './viewer/rig.js';
+import { ARKIT, AXES, Motion, blend, lipBudget } from './viewer/motion.js';
+import { api, reach } from './reach.js';
 
 // Real speech for the preview: 12 s of Audio2Face weights (talk.json, no audio), looped with a pause, so a
 // face is judged speaking as it will on a screen: the same lip budget, rest set and idle life (motion.js).
@@ -50,7 +51,7 @@ export function modelUrl(faceId, manifest, query = '', framing = 'head') {
   const splat = manifest.model && manifest.model.format === 'lam-splat';
   const path = `/face/${encodeURIComponent(faceId)}/model${splat ? `/${encodeURIComponent(manifest.model.file)}` : ''}`;
   const all = [query, framing !== 'head' ? `framing=${encodeURIComponent(framing)}` : ''].filter(Boolean).join('&');
-  return all ? `${path}?${all}` : path;
+  return api(all ? `${path}?${all}` : path);
 }
 
 // The rest sets and each face's choice (GET /expressions), fetched once per page; fresh() after a change.
@@ -58,7 +59,7 @@ export function modelUrl(faceId, manifest, query = '', framing = 'head') {
 let setsCache = null;
 export function restSets(fresh = false) {
   if (!setsCache || fresh) {
-    const asked = fetch('/expressions').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    const asked = reach('/expressions').then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((sets) => { if (!sets && setsCache === asked) setsCache = null; return sets; });
     setsCache = asked;
   }
@@ -168,7 +169,7 @@ export class Stage {
   }
 
   async loadSplat(modelUrl, framing, gen, limits) {
-    const { SplatHead, readSkin, jawCap, jawKnee } = await import('./splat.js');
+    const { SplatHead, readSkin, jawCap, jawKnee } = await import('./viewer/splat.js');
     const skin = await readSkin(modelUrl);
     if (gen !== this.loads) return false;
     this.dropSplat();

@@ -36,3 +36,11 @@ def _gpu_broker_unset(monkeypatch):
         "ECHO_API_TOKEN",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _replies_list_every_field(monkeypatch):
+    """An editor route that answers with a field its model (editor/replies.py) does not list fails the test."""
+    from argus_mask.editor.replies import Reply
+
+    monkeypatch.setattr(Reply, "strict", True)

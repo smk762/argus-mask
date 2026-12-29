@@ -4,7 +4,7 @@
 
 import { openScreen, screensText } from './screen.js';
 import { still } from './thumbs.js';
-import { $, el, json } from './reach.js';
+import { $, api, el, json } from './reach.js';
 
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`mask-broadcast.${key}`)) ?? fallback; } catch { return fallback; } },
@@ -368,7 +368,7 @@ async function loadRecordings() {
   const box = $('recordings');
   if (!clips.length) { box.replaceChildren(); return; }
   box.replaceChildren(el('h3', { textContent: 'Recordings' }), ...clips.slice(0, 8).map((c) => {
-    const href = `/recordings/${encodeURIComponent(c.name)}`;
+    const href = api(`/recordings/${encodeURIComponent(c.name)}`);
     return el('div', {}, el('a', { href, target: '_blank', rel: 'noopener', textContent: c.name }),
       el('span', { textContent: `${(c.bytes / 1048576).toFixed(1)} MB · ${new Date(c.modified * 1000).toLocaleString()}` }));
   }));
@@ -382,7 +382,7 @@ function renderJob() {
     ...job.events.map((e) => el('div', { className: `ev ${e.kind}` }, el('span', { className: 'at', textContent: `${e.at.toFixed(1)}s` }), el('span', { textContent: e.kind === 'file' ? `recorded ${e.text}` : e.text }))),
     // The clip itself, once written: to watch here, or to keep.
     ...(job.files || []).map((name) => {
-      const href = `/recordings/${encodeURIComponent(name)}`;
+      const href = api(`/recordings/${encodeURIComponent(name)}`);
       return el('div', { className: 'clip' }, el('video', { src: href, controls: true, preload: 'metadata' }),
         el('a', { href, download: name, textContent: `Download ${name}` }));
     }),

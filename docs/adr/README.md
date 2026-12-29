@@ -41,5 +41,6 @@ rule's checks are cited by the PR or issue that added them, because the must-nev
 | [0008](0008-hold-the-a2f-live-lease-in-the-background-from-the-broker-alone.md) | A live Audio2Face stream holds its GPU lease in the background, from the broker alone | proposed | 2026-11-15 |
 | [0009](0009-make-splat-heads-only-through-lams-checked-pipeline.md) | Make splat heads only through `lam/`'s checked pipeline, with no copied LAM or VHAP code | proposed | 2026-11-16 |
 | [0010](0010-a-guided-heads-build-record-derives-every-status.md) | A guided head's build record derives every step's status; only an advisory can be overruled | proposed | 2026-11-22 |
+| [0011](0011-serve-the-editor-contract-to-a-ui-on-another-origin.md) | A UI on another origin may use the editor: listed origins, a token for changes, viewer modules served by the editor | proposed | 2026-12-29 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.
