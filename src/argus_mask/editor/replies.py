@@ -174,7 +174,7 @@ class _StepJob(Reply):
     state: Literal["queued", "running", "done", "failed", "stopped"]
     stage: str
     error: str | None
-    status: Standing | None = Field(description="how its result stands, once it has one")
+    status: Standing | None = Field(default=None, description="how its result stands, once it has one")
     seconds: float
 
 
