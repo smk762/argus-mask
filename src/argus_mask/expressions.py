@@ -19,8 +19,6 @@ import json
 import threading
 from pathlib import Path
 
-from argus_cortex.fs import write_atomic
-
 from argus_mask.arkit import ARKIT_52
 from argus_mask.models import RestSet, is_face_id
 
@@ -198,8 +196,10 @@ class Expressions:
         # What was read is empty only because the file could not be: writing it would wipe every set and choice.
         if self._broken:
             raise ExpressionError(f"{EXPRESSIONS_NAME} was not changed: {self._broken}. Mend it by hand first.")
+        tmp = self.path.with_name(EXPRESSIONS_NAME + ".part")
         body = {"sets": dict(sorted(raw["sets"].items())), "faces": dict(sorted(raw["faces"].items()))}
-        write_atomic(self.path, json.dumps(body, indent=2) + "\n", mode=0o644)
+        tmp.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(self.path)
         try:  # what was written is what this instance reads next, whatever the stat says
             stat = self.path.stat()
             self._seen, self._raw, self._broken = (stat.st_ino, stat.st_mtime_ns, stat.st_size), body, None
