@@ -111,7 +111,10 @@ def _compose_host_ip(published: object) -> str:
     """The host IP a compose ``ports`` entry binds. Short form ``host_ip:host_port:container_port`` keeps the IP
     in front of the last two segments; ``host_port:container_port`` and a bare port bind every interface."""
     if isinstance(published, dict):
-        return str(published.get("host_ip") or "0.0.0.0")
+        raw = re.sub(r"\$\{\w+:?-([^{}]*)\}", r"\1", str(published.get("host_ip") or "0.0.0.0"))
+        if "$" in raw:
+            raise ValueError(f"{published!r}: a variable with no default could bind anything")
+        return raw or "0.0.0.0"
     # Each variable by its default, wherever it stands: ``${VAR:-127.0.0.1:8112}:8112``, ``${VAR:-127.0.0.1}:8112:8112``.
     raw = re.sub(r"\$\{\w+:?-([^{}]*)\}", r"\1", str(published))
     if "$" in raw:
@@ -140,6 +143,9 @@ def test_short_form_compose_ports_keep_the_host_ip() -> None:
     assert _compose_host_ip("8011:8011") == "0.0.0.0"
     assert _compose_host_ip("8011") == "0.0.0.0"
     assert _compose_host_ip({"host_ip": "127.0.0.1", "published": 8011, "target": 8011}) == "127.0.0.1"
+    assert _compose_host_ip({"host_ip": "${BIND:-127.0.0.1}", "published": 8011, "target": 8011}) == "127.0.0.1"
+    with pytest.raises(ValueError, match="no default"):
+        _compose_host_ip({"host_ip": "${BIND}", "published": 8011, "target": 8011})
     assert _compose_host_ip("${A2F_PUBLISH:-127.0.0.1:8112}:8112") == "127.0.0.1"
     assert _compose_host_ip("${BIND:-127.0.0.1}:8112:8112") == "127.0.0.1"
     assert _compose_host_ip("127.0.0.1:${PORT:-8112}:8112") == "127.0.0.1"
