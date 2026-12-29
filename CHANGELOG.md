@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `status()` (`reach.js`), and unused helpers are gone. `scenes.json`, `aliases.json`,
   `favourites.json` and consent records are written with cortex's `write_atomic` (#381).
 
+### Fixed
+
+- **The guided Turns and Speech steps say when `uv` is missing**, as Rest does, instead of reading as ready and failing
+  when run. The reason names `ARGUS_MASK_UV`.
+
 ## [0.8.0] - 2026-12-27
 
 ### Added

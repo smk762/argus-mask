@@ -23,7 +23,7 @@ from argus_cortex import utc_now
 
 from argus_mask.config import SpeechSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
-from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job
+from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job, uv_missing
 from argus_mask.editor.scripts import MEDIAPIPE_RUN, HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
@@ -119,7 +119,7 @@ class SpeechJobs:
                 "MediaPipe's face_landmarker.task was not found "
                 "(set ARGUS_MASK_LANDMARKER, or copy face_landmarker.task into the argus-mask cache)"
             )
-        return None
+        return uv_missing(self.settings.uv)
 
     def state(self) -> dict:
         reason = self.check()

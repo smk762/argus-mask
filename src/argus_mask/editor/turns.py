@@ -22,7 +22,7 @@ from argus_cortex import utc_now
 
 from argus_mask.config import TurnsSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
-from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job
+from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job, uv_missing
 from argus_mask.editor.scripts import HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Limits, Provenance, is_face_id
@@ -100,7 +100,7 @@ class TurnsJobs:
                 "lam/measure_turns.py was not found: lam/ is not part of the package "
                 "(set ARGUS_MASK_TURNS_SCRIPT to a checkout's)"
             )
-        return None
+        return uv_missing(self.settings.uv)
 
     def state(self) -> dict:
         reason = self.check()

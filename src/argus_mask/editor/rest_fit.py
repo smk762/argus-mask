@@ -23,7 +23,7 @@ from typing import Any
 
 from argus_mask.config import RestSettings
 from argus_mask.editor.guided import Artifact, Check, GuidedError, GuidedStore, NotReady, StepResult, Tool, written
-from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job
+from argus_mask.editor.jobs import launch, remember, run_step, stop_all_jobs, stop_job, uv_missing
 from argus_mask.editor.scripts import MEDIAPIPE_RUN, HeadServer, browsers_env, copy_head, run_script
 from argus_mask.faces import MANIFEST_NAME, build_manifest, sha256_file
 from argus_mask.models import Provenance, is_face_id
@@ -116,9 +116,7 @@ class RestFits:
                 "MediaPipe's face_landmarker.task was not found "
                 "(set ARGUS_MASK_LANDMARKER, or copy face_landmarker.task from the LAM image into the argus-mask cache)"
             )
-        if shutil.which(s.uv) is None:
-            return f"uv not found: {s.uv!r} (rest fit needs pillow and mediapipe for the script)"
-        return None
+        return uv_missing(s.uv)
 
     def state(self) -> dict:
         reason = self.check()
