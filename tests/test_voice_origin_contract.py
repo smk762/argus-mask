@@ -33,3 +33,12 @@ def test_voice_writes_document_and_enforce_origin_check_on_tts_url(tmp_path: Pat
         headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"},
     )
     assert res.status_code == 403
+
+
+def test_mutating_operations_do_not_declare_anonymous_security() -> None:
+    spec = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    for path, operations in spec["paths"].items():
+        for method, op in operations.items():
+            if method in ("post", "put", "patch", "delete"):
+                security = op.get("security")
+                assert security == [{"editorToken": []}], f"{method} {path}: {security}"

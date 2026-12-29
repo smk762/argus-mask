@@ -123,19 +123,24 @@ def _list_the_licence_spelling(provenance: dict) -> None:
 
 
 def _document_token(document: dict) -> None:
-    """Every change takes ``ARGUS_MASK_EDITOR_TOKEN`` where the editor has one: the empty requirement beside it says it
-    may not (``GET /health``: ``api_token_required``). The check is an app-wide dependency, which FastAPI leaves out."""
+    """Every change requires ``ARGUS_MASK_EDITOR_TOKEN`` when set (and always off loopback). On loopback with no
+    token set, only same-origin writes are accepted (``GET /health``: ``api_token_required``). The check is an
+    app-wide dependency, which FastAPI leaves out."""
     document["components"]["securitySchemes"] = {
         "editorToken": {
             "type": "http",
             "scheme": "bearer",
-            "description": "ARGUS_MASK_EDITOR_TOKEN, where the editor has one.",
+            "description": (
+                "ARGUS_MASK_EDITOR_TOKEN, required for every write when configured and whenever the editor is bound "
+                "off loopback. On loopback with no token configured, only same-origin writes are accepted "
+                "(see GET /health api_token_required)."
+            ),
         }
     }
     for operations in document["paths"].values():
         for method, operation in operations.items():
             if method in ("post", "put", "patch", "delete"):
-                operation["security"] = [{"editorToken": []}, {}]
+                operation["security"] = [{"editorToken": []}]
                 operation["responses"]["401"] = {
                     "description": "The editor has a token and the request does not carry it"
                 }
