@@ -174,6 +174,7 @@ from argus_mask.models import (
     FACE_ID_PATTERN,
     FRAMINGS,
     MASK_VERSION,
+    SCENE_NAME_PATTERN,
     FaceManifest,
     LookAlike,
     is_face_id,
@@ -404,13 +405,15 @@ class VoiceTry(BaseModel):
 
 class SceneChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scene: str | None = Field(None, max_length=64, description="a scene's name (GET /scenes); null: a plain background")
+    scene: str | None = Field(
+        None, pattern=SCENE_NAME_PATTERN, description="a scene's name (GET /scenes); null: a plain background"
+    )
     shot: Literal["close", "wide"] | None = Field(None, description="a splat head's shot; null: the background's")
 
 
 class RestChoice(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    set: str | None = Field(None, max_length=64, description="a rest set's name; null: the default")
+    set: str | None = Field(None, pattern=FACE_ID_PATTERN, description="a rest set's name; null: the default")
 
 
 class RestDefine(BaseModel):
@@ -474,7 +477,9 @@ class GuidedPick(BaseModel):
 class GuidedScene(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    scene: str | None = Field(None, max_length=64, description="a scene's name (GET /scenes); null: a plain background")
+    scene: str | None = Field(
+        None, pattern=SCENE_NAME_PATTERN, description="a scene's name (GET /scenes); null: a plain background"
+    )
     shot: Literal["close", "wide"] | None = Field(None, description="a splat head's shot; null: the background's")
 
 
@@ -1437,7 +1442,7 @@ def create_editor_app(
         return {"face": face_id, "set": choice.set or DEFAULT_SET}
 
     @app.put("/expressions/sets/{name}")
-    def expression_define(name: str, body: RestDefine) -> dict:
+    def expression_define(body: RestDefine, name: str = InPath(..., pattern=FACE_ID_PATTERN)) -> dict:
         try:
             rest = check_set(name, body.weights, body.life)
             expressions.define(rest)
@@ -1449,7 +1454,7 @@ def create_editor_app(
         return rest.model_dump()
 
     @app.delete("/expressions/sets/{name}")
-    def expression_remove(name: str) -> dict:
+    def expression_remove(name: str = InPath(..., pattern=FACE_ID_PATTERN)) -> dict:
         if not expressions.remove(name):
             raise HTTPException(404, f"no rest set {name!r} of your own (built-in sets cannot be removed)")
         log.info("rest_set_removed", set=name)
