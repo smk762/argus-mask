@@ -603,6 +603,64 @@ console.log(JSON.stringify(pages.map(links)));
     assert out == [[], [], ["https://example.org/p"], [], [], [], []]
 
 
+def test_pack_thumbnail_that_is_not_a_web_page_is_not_an_img() -> None:
+    """Only absolute http/https thumbnail URLs produce an <img>; relative or non-http(s) URLs render as noimg."""
+    source = (PAGE / "packs.js").read_text(encoding="utf-8")
+    out = _node(f"""
+{EL}
+const USED = new Set(['hair']);
+{_function(source, "function webPage(")}
+{_function(source, "function assetCard(")}
+const imgs = (thumb) => assetCard({{ name: 'a', type: 'hair', author: 'x', license: 'CC0', thumb }}).all((n) => n.tagName === 'IMG').map((i) => i.src);
+const thumbs = ['javascript:alert(1)', 'data:image/png;base64,AA', '/local.png', 'thumb.png', 'https://example.org/t.png', null, ''];
+console.log(JSON.stringify(thumbs.map(imgs)));
+""")
+    assert out == [[], [], [], [], ["https://example.org/t.png"], [], []]
+
+
+def test_pack_install_poll_updates_actions_in_place_without_full_rerender() -> None:
+    """Polling an in-progress pack install must update the pack's action in place instead of calling render()."""
+    source = (PAGE / "packs.js").read_text(encoding="utf-8")
+    helper = _function(source, "function updateActions(") if "function updateActions(" in source else ""
+    out = _node(f"""
+{EL}
+let renders = 0;
+const render = () => {{ renders += 1; }};
+const mb = (b) => `${{b}}B`;
+const jobs = new Map();
+const data = {{
+  ready: true,
+  packs: [
+    {{ id: 'p1', installed: false, installable: true, bytes: 100 }},
+    {{ id: 'p2', installed: false, installable: true, bytes: 200 }},
+  ],
+}};
+const actNode = (cls, btn) => ({{
+  className: cls,
+  replaced: [],
+  replaceWith(next) {{ this.replaced.push(next); }},
+  querySelector(sel) {{ return sel === '.act' ? this : sel === '.act button' ? btn : null; }},
+}});
+const p1Act = actNode('act', null);
+const p2Btn = {{ disabled: true, title: '' }};
+const p2Act = actNode('act', p2Btn);
+ids['pack-p1'] = p1Act;
+ids['pack-p2'] = p2Act;
+globalThis.setTimeout = (fn) => {{ fn(); return 0; }};
+const replies = [
+  {{ id: 'j1', pack: 'p1', state: 'downloading', done_bytes: 50, total_bytes: 100 }},
+  {{ id: 'j1', pack: 'p1', state: 'failed', error: 'network' }},
+];
+const json = async () => replies.shift();
+{_function(source, "function action(")}
+{helper}
+{_function(source, "async function follow(")}
+await follow({{ id: 'j1', pack: 'p1', state: 'downloading', done_bytes: 0, total_bytes: 100 }});
+console.log(JSON.stringify({{ renders, updates: p1Act.replaced.length, p2Disabled: p2Btn.disabled }}));
+""")
+    assert out == {"renders": 0, "updates": 2, "p2Disabled": False}
+
+
 def test_only_the_latest_check_of_a_clip_stands() -> None:
     """Two quick transcript edits: the older check's reply never overwrites the newer, nor ungates Make early."""
     out = _node(f"""
