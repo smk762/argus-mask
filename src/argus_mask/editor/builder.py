@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
-from argus_cortex.fs import safe_name
+from argus_cortex.fs import safe_join, safe_name
 
 from argus_mask import __version__
 from argus_mask.editor.library import AssetLibrary, credits, licence_expression
@@ -187,11 +187,17 @@ class Builder:
         directory = self.cache_dir / key
         try:
             manifest = FaceManifest.model_validate_json((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
-            for model in (manifest.model, *(framed.model for framed in manifest.framings.values())):
-                path = directory / model.file
+            primary = safe_join(directory, manifest.model.file, label="model file")
+            for path, model in (
+                (primary, manifest.model),
+                *(
+                    (safe_join(directory, framed.model.file, label="model file"), framed.model)
+                    for framed in manifest.framings.values()
+                ),
+            ):
                 if not path.is_file() or sha256_file(path) != model.sha256:
                     return None
-            return manifest, directory / manifest.model.file
+            return manifest, primary
         except (OSError, ValueError):
             return None
 

@@ -9,10 +9,14 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from starlette.testclient import TestClient
 
+from argus_mask.config import EditorSettings, Settings
+from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.builder import Builder
 from argus_mask.editor.library import AssetLibrary
 from argus_mask.editor.preset import Preset
+from tests.helpers import make_face
 from tests.test_editor import preset
 
 
@@ -96,3 +100,29 @@ def test_the_cache_key_changes_when_mpfb_or_its_assets_change(tmp_path: Path) ->
     assert second != first
     touch(index, '{"pack": 1}\n')
     assert key() != second
+
+
+def test_cached_face_refuses_symlink_outside_cache_entry(tmp_path: Path) -> None:
+    """A cached model symlink pointing outside the cache entry must not be served by /cache/{key}/model."""
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    ed = EditorSettings(
+        blender_user=tmp_path / "b",
+        recordings_dir=tmp_path / "r",
+        voices_dir=tmp_path / "v",
+    )
+    app = create_editor_app(Settings(assets_dir=assets), ed)
+    builder = app.state.builder
+    client = TestClient(app)
+    key = "a" * 64
+    entry = make_face(builder.cache_dir, key)
+
+    assert client.get(f"/cache/{key}/model").status_code == 200
+
+    outside = tmp_path / "outside.glb"
+    model = entry / "head.glb"
+    model.rename(outside)
+    model.symlink_to(outside)
+
+    assert builder.cached_face(key) is None
+    assert client.get(f"/cache/{key}/model").status_code == 404
