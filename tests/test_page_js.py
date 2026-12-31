@@ -338,6 +338,61 @@ console.log(JSON.stringify({{ asked, waiting, retries: timers.length, picked: $(
     }
 
 
+def test_superseded_voice_retry_reschedules_and_follow_voice_does_not_skip_load() -> None:
+    """A superseded retry with a cold service must reschedule, and followVoice must not block loadVoices."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get: (k, f) => f, set() {{}} }};
+let state = {{ tts_voice: '' }};
+const updateCli = () => {{}};
+const timers = [];
+globalThis.setTimeout = (fn) => {{ timers.push(fn); return timers.length; }};
+globalThis.clearTimeout = () => {{}};
+let voicesFor = null; let face = '';
+let configured = null; let typedService = null; let services = [];
+const OTHER = '\\u0001other'; const AT = '\\u0002'; const VOICES_RETRY_MS = 15000; let voicesRetry = null;
+const faceVoice = () => null;
+const cold = {{ tts_url: 'http://xtts', voices: [], reason: 'loading' }};
+const asked = [];
+let pendingAll = null;
+const json = (url) => {{
+  asked.push(url);
+  if (url === '/voices/all') return (pendingAll = later());
+  return Promise.resolve({{ listed: true, voices: [{{ name: 'typed-v' }}] }});
+}};
+{_function(source, "function wantedVoice(")}
+{_function(source, "function selectVoice(")}
+{_function(source, "function followVoice(")}
+{_function(source, "function fillVoices(")}
+{_function(source, "async function loadVoices(")}
+const splitValue = (v) => (v.includes(AT) ? [v.slice(0, v.indexOf(AT)), v.slice(v.indexOf(AT) + 1)] : ['', v]);
+const host = (url) => url;
+
+// 1. Superseded retry with a cold service still reschedules voicesRetry.
+$('tts').value = 'http://xtts';
+const first = loadVoices(true);
+voicesFor = 'http://other';
+pendingAll.resolve({{ services: [cold] }});
+await first;
+const retryScheduled = timers.length === 1;
+
+// 2. followVoice updates $('tts').value without setting voicesFor, so a subsequent loadVoices() loads it.
+asked.length = 0;
+voicesFor = 'http://a';
+configured = Promise.resolve([{{ tts_url: 'http://a', voices: [{{ name: 'v1' }}] }}]);
+$('tts').value = 'http://a';
+$('voice').replaceChildren(el('option', {{ value: 'http://typed' + AT + 'v2' }}));
+$('voice').value = 'http://typed' + AT + 'v2';
+followVoice();
+await loadVoices();
+const loadedTyped = asked.includes('/voices?tts=' + encodeURIComponent('http://typed'));
+console.log(JSON.stringify({{ retryScheduled, loadedTyped }}));
+""")
+    assert out == {"retryScheduled": True, "loadedTyped": True}
+
+
 def test_overlapping_reviews_show_one_face_throughout() -> None:
     """Face X's model loading after face Y's: the side panel and buttons are Y's, as the stage is."""
     source = (PAGE / "faces.js").read_text(encoding="utf-8")
