@@ -817,13 +817,33 @@ class Aliases:
         seen, entries = self._cache
         if key != seen:
             try:
-                data = json.loads(self.path.read_text(encoding="utf-8"))
+                text = self.path.read_text(encoding="utf-8")
+            except OSError:
+                return {}
+            try:
+                data = json.loads(text)
                 found = data.get("aliases") if isinstance(data, dict) else None
                 entries = {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
-            except (OSError, ValueError):
+            except ValueError:
                 entries = {}
             self._cache = (key, entries)  # read after the stat: a newer write only makes the next call read again
         return dict(entries)
+
+    def _read_strict(self) -> dict[str, str]:
+        """Read aliases for a mutation: only a missing file is empty; any read or parse error raises `AliasError`."""
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return {}
+        except OSError as exc:
+            raise AliasError(f"{self.path.name} could not be read ({exc}); leaving it untouched") from exc
+        try:
+            data = json.loads(text)
+        except ValueError as exc:
+            raise AliasError(f"{self.path.name} is not valid JSON ({exc}); fix it before changing aliases") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("aliases"), dict):
+            raise AliasError(f"{self.path.name} must be a JSON object with an 'aliases' object; leaving it untouched")
+        return {str(k): str(v) for k, v in data["aliases"].items()}
 
     def _is_face_dir(self, name: str) -> bool:
         """Whether *name* is a directory in the assets root. Only a face id is looked for: the file's names and
@@ -870,7 +890,7 @@ class Aliases:
     def set(self, name: str, target: str) -> None:
         """Point *name* at the face *target* (made or repointed), or `AliasError` saying why not."""
         with self._lock:
-            raw = self.raw()
+            raw = self._read_strict()
             rest = {k: v for k, v in raw.items() if k != name}
             if (why := self._problem(name, target, rest)) is not None:
                 raise AliasError(why)
@@ -880,7 +900,7 @@ class Aliases:
 
     def remove(self, name: str) -> bool:
         with self._lock:
-            raw = self.raw()
+            raw = self._read_strict()
             if name not in raw:
                 return False
             self._write({k: v for k, v in raw.items() if k != name})
@@ -892,7 +912,7 @@ class Aliases:
     def repoint(self, old: str, new: str | None) -> None:
         """A face was renamed (*new*) or deleted (None): its aliases follow it, or go."""
         with self._lock:
-            raw = self.raw()
+            raw = self._read_strict()
             if not any(t == old for t in raw.values()):
                 return
             # An entry named *new* goes: that name is a face now, and an alias never shadows one.

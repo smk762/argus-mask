@@ -254,3 +254,40 @@ def test_the_screen_dialog_takes_an_alias(editor, assets) -> None:
     write(assets, {"holly": "test-head"})
     out = editor.get("/screen/holly").json()
     assert out["exported"] and out["alias_of"] == "test-head" and out["face"] == "holly"
+
+
+def test_malformed_aliases_file_is_not_overwritten_and_transient_read_error_is_not_cached(
+    editor, assets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Malformed aliases.json must refuse mutations without wiping the file, and a transient OSError must not stick."""
+    from pathlib import Path  # noqa: PLC0415
+
+    broken = '{"aliases": {"holly": "test-head",}}'
+    path = assets / ALIASES_NAME
+    path.write_text(broken, encoding="utf-8")
+
+    aliases = Aliases(FaceStore(assets))
+    with pytest.raises(AliasError, match="not valid JSON"):
+        aliases.set("kiosk", "other-head")
+    with pytest.raises(AliasError, match="not valid JSON"):
+        aliases.remove("holly")
+    with pytest.raises(AliasError, match="not valid JSON"):
+        aliases.repoint("test-head", "other-head")
+    assert editor.put("/aliases/kiosk", json={"face": "other-head"}).status_code == 422
+    assert path.read_text(encoding="utf-8") == broken
+
+    write(assets, {"holly": "test-head"})
+    aliases = Aliases(FaceStore(assets))
+    real_read_text = Path.read_text
+    calls = 0
+
+    def flaky_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal calls
+        if self == path and calls == 0:
+            calls += 1
+            raise OSError("transient EIO")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", flaky_read_text)
+    assert aliases.raw() == {}
+    assert aliases.raw() == {"holly": "test-head"}
