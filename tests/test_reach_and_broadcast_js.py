@@ -40,6 +40,7 @@ const els = {{
 }};
 const $ = (id) => els[id];
 const face = 'head-1';
+const selectedFace = () => face;
 const recording = () => ({{ size: '1080x1920&x=1', quality: 'high#frag' }});
 let seenUrl = '';
 const json = (url) => {{ seenUrl = url; return Promise.resolve({{}}); }};
@@ -51,6 +52,65 @@ console.log(JSON.stringify({{ seenUrl }}));
     url = out["seenUrl"]
     assert "record_size=1080x1920%26x%3D1" in url, url
     assert "record_quality=high%23frag" in url, url
+
+
+def test_broadcast_submit_refuses_missing_or_stale_face() -> None:
+    """Submitting Say or Push must not send a request when the server is down, has no faces, or face is stale."""
+    source = (PAGE / "broadcast.js").read_text(encoding="utf-8")
+    helper = ""
+    if "const selectedFace" in source:
+        h_start = source.index("const selectedFace")
+        helper = source[h_start : source.index("\n", h_start) + 1]
+    say_start = source.index("$('say').addEventListener('submit',")
+    say_end = source.index("\n});\n", say_start) + 4
+    push_start = source.index("$('push').addEventListener('submit',")
+    push_end = source.index("\n});\n", push_start) + 4
+    out = _node(f"""
+const handlers = {{}};
+const els = {{
+  say: {{ addEventListener: (_t, fn) => {{ handlers.say = fn; }} }},
+  push: {{ addEventListener: (_t, fn) => {{ handlers.push = fn; }} }},
+  voice: {{ value: 'v1' }},
+  text: {{ value: 'hi' }},
+  tts: {{ value: '' }},
+  seed: {{ value: '0' }},
+  'push-seed': {{ value: '0' }},
+  stream: {{ checked: false }},
+  tidy: {{ checked: false }},
+  context: {{ checked: false }},
+  pause: {{ value: '0' }},
+  file: {{ files: [{{ name: 'clip.wav' }}] }},
+}};
+const $ = (id) => els[id];
+const OTHER = '\\u0001other';
+const chosenVoice = () => ({{ voice: 'v1' }});
+const rememberVoice = () => {{}};
+const fillVoices = () => {{}};
+const selectVoice = () => {{}};
+const params = () => ({{}});
+const recording = () => null;
+let state = {{ server_ok: false, faces: [] }};
+let face = '';
+let sent = 0;
+const json = () => {{ sent += 1; return Promise.resolve({{}}); }};
+const start = (fn) => fn();
+{helper}
+{source[say_start:say_end]}
+{source[push_start:push_end]}
+const run = (s, f) => {{
+  state = s; face = f; sent = 0;
+  handlers.say({{ preventDefault() {{}} }});
+  handlers.push({{ preventDefault() {{}} }});
+  return sent;
+}};
+console.log(JSON.stringify({{
+  down: run({{ server_ok: false, faces: [{{ id: 'a' }}] }}, 'a'),
+  empty: run({{ server_ok: true, faces: [] }}, ''),
+  stale: run({{ server_ok: true, faces: [{{ id: 'b' }}] }}, 'a'),
+  valid: run({{ server_ok: true, faces: [{{ id: 'a' }}] }}, 'a'),
+}}));
+""")
+    assert out == {"down": 0, "empty": 0, "stale": 0, "valid": 2}
 
 
 def test_detail_of_falls_back_to_http_status_when_detail_and_status_text_are_blank() -> None:
