@@ -80,11 +80,16 @@ VOICE_DISCLOSURE = "An AI voice of a real person, used with their consent."
 
 
 class SourceHello(AudioFormat):
-    """The first message a source sends on its socket: its audio format, the idle layer's seed, and whether the
-    voice is a real, consenting person's (so the stream carries the disclosure label)."""
+    """The first message a source sends on its socket: its audio format, the idle layer's seed, whether the
+    voice is a real, consenting person's (so the stream carries the disclosure label), and whether a screen
+    that can hear the face is required."""
 
     seed: int = Field(0, ge=0)
     disclose: bool = Field(False, description="the voice is a real person's, used with their consent")
+    require_screen: bool = Field(
+        False,
+        description="refuse unless a screen watching the face can be heard: speech never goes to a face no one can hear",
+    )
 
 
 class DriverInfo(BaseModel):
