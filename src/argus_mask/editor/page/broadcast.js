@@ -214,7 +214,7 @@ function followVoice() {
   const v = $('voice').value;
   $('voice-other-wrap').hidden = v !== OTHER;
   const [tts] = splitValue(v);
-  if (tts && $('tts').value.trim() !== tts) { $('tts').value = tts; voicesFor = tts; }
+  if (tts && $('tts').value.trim() !== tts) $('tts').value = tts;
 }
 
 let voicesFor = null;
@@ -240,7 +240,12 @@ async function loadVoices(again = false) {
     try { Object.assign(typed, await json(`/voices?tts=${encodeURIComponent(tts)}`, { headers: { 'X-Argus-Mask': '1' } })); } catch (err) { typed.reason = err.message; }
     if (!Array.isArray(typed.voices)) typed.voices = [];
   }
-  if (voicesFor !== tts) return;   // the TTS changed while this list was asked for: the latest call fills the select
+  if (voicesFor !== tts) {
+    if (!voicesRetry && (!services.length || services.some((s) => !s.voices.length)) && all.some((s) => !s.voices.length)) {
+      voicesRetry = setTimeout(() => { voicesRetry = null; voicesFor = null; configured = null; loadVoices(true); }, VOICES_RETRY_MS);
+    }
+    return;   // the TTS changed while this list was asked for: the latest call fills the select
+  }
   const kept = $('voice').value === OTHER ? $('voice-other').value.trim() : $('voice').value;
   services = all;
   typedService = typed;
@@ -258,8 +263,9 @@ async function loadVoices(again = false) {
   // A cold service (XTTS while its model loads) lists no voices yet: ask again until every one has some,
   // rather than leaving its group empty until a reload.
   clearTimeout(voicesRetry);
+  voicesRetry = null;
   if ([...services, ...(typed ? [typed] : [])].some((s) => !s.voices.length)) {
-    voicesRetry = setTimeout(() => { voicesFor = null; configured = null; loadVoices(true); }, VOICES_RETRY_MS);
+    voicesRetry = setTimeout(() => { voicesRetry = null; voicesFor = null; configured = null; loadVoices(true); }, VOICES_RETRY_MS);
   }
 }
 
