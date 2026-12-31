@@ -56,10 +56,11 @@ function typeTabs() {
 }
 
 function assetCard(a) {
-  const img = a.thumb
+  const thumb = webPage(a.thumb);
+  const img = thumb
     ? el('img', { src: a.thumb, alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer' })
     : el('div', { className: 'noimg', textContent: 'no picture' });
-  if (a.thumb) img.onerror = () => img.replaceWith(el('div', { className: 'noimg', textContent: 'no picture' }));
+  if (thumb) img.onerror = () => img.replaceWith(el('div', { className: 'noimg', textContent: 'no picture' }));
   const used = USED.has(a.type);
   return el('div', { className: `asset${used ? '' : ' unused'}`, title: `${a.name}\n${a.type} · ${a.author || 'author not stated'} · ${a.license}${used ? '' : '\nnot offered by the editor'}` },
     img,
@@ -171,6 +172,20 @@ async function install(id) {
   }
 }
 
+function updateActions(packId) {
+  const pack = data.packs.find((p) => p.id === packId);
+  const old = pack && $(`pack-${pack.id}`)?.querySelector('.act');
+  if (old) old.replaceWith(action(pack));
+  const busy = [...jobs.values()].some((j) => j.state === 'downloading' || j.state === 'unpacking');
+  for (const p of data.packs) {
+    if (p.id === packId || p.installed) continue;
+    const b = $(`pack-${p.id}`)?.querySelector('.act button');
+    if (!b) continue;
+    b.disabled = !p.installable || busy || !data.ready;
+    b.title = !data.ready ? 'MPFB\'s data directory is not set' : p.reason || (busy ? 'one install at a time' : `download, check the hash and unpack ${p.id}`);
+  }
+}
+
 async function follow(job) {
   let misses = 0; // a poll that fails is not an install that failed: the install runs on, so ask again
   while (job.state === 'downloading' || job.state === 'unpacking') {
@@ -183,7 +198,7 @@ async function follow(job) {
       job = { ...job, state: 'failed', error: `lost track of the install: ${err.message}` };
     }
     jobs.set(job.pack, job);
-    render();
+    updateActions(job.pack);
   }
   if (job.state === 'done') {
     const pack = data.packs.find((p) => p.id === job.pack);
