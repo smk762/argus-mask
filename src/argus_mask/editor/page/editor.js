@@ -508,8 +508,8 @@ let at = Math.min(store.get('at', builds.length - 1), builds.length - 1);
 let stepping = false;  // the build in progress is an undo or redo: it moves through history, it adds nothing
 let detached = false;  // a saved face is on show, loaded, not built: Undo goes back to the last build itself
 
-function remember(body, key) {
-  detached = false;
+function remember(body, key, { attach = true } = {}) {
+  if (attach) detached = false;
   if (stepping) return;
   builds = builds.slice(0, at + 1);
   // A new name on the same build is the same step: no undo should be needed to get the old name back.
@@ -800,7 +800,7 @@ async function runBuild() {
   try {
     const done = await json('/build', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     failedContent = null;
-    remember(body, done.key);
+    remember(body, done.key, { attach: gen === formGen });
     if (gen !== formGen) {
       // A saved face was chosen while Blender worked: it keeps the stage and the form; this build is in history.
       await loadStarts();
