@@ -787,6 +787,51 @@ console.log(JSON.stringify({{ onShow, start: $('start').value, form: form.id, sh
     assert out == {"onShow": ["saved"], "start": "saved", "form": "saved", "shown": True}
 
 
+def test_a_build_finishing_after_a_saved_face_was_chosen_keeps_detached_for_undo() -> None:
+    """When a build finishes after a saved face took the stage, detached stays true so Undo steps to that build."""
+    out = _node(f"""
+{EL}
+let busy = false; let again = false; let submitted = false; let formGen = 0; let built = null; let shownContent = null;
+let failedContent = null; let timer = null; let canBuild = true; let detached = false; let made = new Map();
+let stepping = false; const HISTORY_MAX = 20;
+const DEFAULT = {{ id: 'new', name: 'New', hair: 0 }}; let preset = {{ ...DEFAULT }};
+const contentOf = (body) => JSON.stringify({{ ...body, id: undefined, name: undefined }});
+let form = {{ id: 'a', name: 'A', hair: 1 }};
+const current = () => ({{ ...form }});
+const adopt = (p) => {{ form = {{ ...p }}; }}; const syncForm = () => {{}};
+const saved = {{ id: 'saved', name: 'Saved', hair: 2 }};
+const pending = [];
+const json = async (url, opts) => {{
+  if (url === '/presets') return [{{ preset: saved, exported: true, previewed: true }}];
+  const reply = later(); pending.push({{ body: JSON.parse(opts.body), reply }}); return reply;
+}};
+let builds = [{{ preset: {{ id: 'prev', name: 'Prev', hair: 0 }}, key: 'prev' }}];
+let at = 0;
+const building = () => {{}}; const meta = () => {{}}; const status = () => {{}};
+const showBefore = async () => {{}}; const renderHistory = () => {{}};
+const store = {{ get: (k, f) => f, set() {{}} }}; const live = () => false; const schedule = () => {{}};
+const showFace = async () => {{}};
+const built_ = (id) => ({{ manifest: {{ id }}, key: id, seconds: 1, cached: true }});
+const settle = async () => {{ for (let i = 0; i < 20; i++) await tick(); }};
+{_function(EDITOR, "function remember(")}
+{_function(EDITOR, "async function step(")}
+{_function(EDITOR, "async function loadStarts(")}
+{_function(EDITOR, "async function runBuild(")}
+const submit = {_block(EDITOR, EDITOR.index("(event) =>", _SUBMIT))};
+await loadStarts();
+submit({{ preventDefault() {{}} }}); await tick();
+$('start').value = 'saved'; await $('start').onchange();
+pending[0].reply.resolve(built_('a')); await settle();
+const afterFinish = {{ detached, at, count: builds.length }};
+step(at - 1); await tick();
+console.log(JSON.stringify({{ afterFinish, undoTarget: pending[1]?.body?.id ?? null }}));
+""")
+    assert out == {
+        "afterFinish": {"detached": True, "at": 1, "count": 2},
+        "undoTarget": "a",
+    }
+
+
 def test_a_demo_clip_that_fails_to_load_frees_its_audio_and_model() -> None:
     """A clip whose backdrop or files fail: its audio blob is revoked and its loaded model disposed."""
     source = (Path(__file__).resolve().parent.parent / "demo" / "player.js").read_text(encoding="utf-8")
