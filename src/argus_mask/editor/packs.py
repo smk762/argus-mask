@@ -229,6 +229,7 @@ def _plan(zf: zipfile.ZipFile, data_dir: Path, pack_id: str) -> tuple[list[tuple
     skipped = 0
     conflicts: list[str] = []
     names: set[str] = set()
+    dirs: set[str] = set()
     for info in infos:
         rel = _member_path(info)
         if rel is None:
@@ -241,9 +242,19 @@ def _plan(zf: zipfile.ZipFile, data_dir: Path, pack_id: str) -> tuple[list[tuple
         # Resolving follows links, so look for them on the path as named: an installed link is never written through.
         if (root / rel) != target:
             raise PackError(f"{rel} would be written through a link in the data directory; nothing was installed")
-        if str(rel) in names:
+        rel_str = str(rel)
+        if rel_str in names:
             raise PackError(f"the zip has {info.filename!r} twice")
-        names.add(str(rel))
+        if rel_str in dirs:
+            raise PackError(f"the zip has {info.filename!r} as both a file and a directory; nothing was installed")
+        for parent in rel.parents:
+            if not parent.parts:
+                break
+            p_str = str(parent)
+            if p_str in names:
+                raise PackError(f"the zip has {p_str!r} as both a file and a directory; nothing was installed")
+            dirs.add(p_str)
+        names.add(rel_str)
         ancestor = target.parent
         blocked_parent = False
         while ancestor != root:

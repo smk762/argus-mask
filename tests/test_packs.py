@@ -320,6 +320,23 @@ def test_a_file_already_there_and_the_same_is_skipped(tmp_path: Path, data_dir: 
     assert unpack(zip_file(tmp_path, pack_zip()), data_dir, "hair09") == {"files": 3, "skipped": 1}
 
 
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"assets/x": b"file", "assets/x/y.png": b"nested"},
+        {"assets/x/y.png": b"nested", "assets/x": b"file"},
+    ],
+)
+def test_intra_archive_file_directory_clash_installs_nothing(
+    tmp_path: Path, data_dir: Path, members: dict[str, bytes]
+) -> None:
+    """A zip with both a file and a directory at the same path must fail in planning and leave nothing installed."""
+    archive = zip_file(tmp_path, pack_zip(extra=members))
+    with pytest.raises(PackError, match="both a file and a directory"):
+        unpack(archive, data_dir, "hair09")
+    assert files_under(data_dir) == set()
+
+
 def test_unpacking_leaves_no_staging_behind(tmp_path: Path, data_dir: Path) -> None:
     unpack(zip_file(tmp_path, pack_zip()), data_dir, "hair09")
     assert files_under(data_dir) == {
