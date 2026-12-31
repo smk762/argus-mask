@@ -53,3 +53,29 @@ def test_https_opener_follows_https_redirects_and_refuses_http() -> None:
 
     with pytest.raises(urllib.error.HTTPError, match="https only"):
         opener.open("https://example.org/downgrade")
+
+
+def test_caller_https_and_proxy_handlers_replace_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A caller-supplied HTTPSHandler or ProxyHandler with default handler_order must not be shadowed."""
+
+    class _DefaultOrderHttps(urllib.request.HTTPSHandler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.called = False
+
+        def https_open(self, req: urllib.request.Request):  # noqa: ANN201
+            self.called = True
+            resp = urllib.request.addinfourl(io.BytesIO(b"custom"), Message(), req.full_url, code=200)
+            resp.msg = "OK"
+            return resp
+
+    monkeypatch.setenv("https_proxy", "http://env-proxy.example:3128")
+    custom_https = _DefaultOrderHttps()
+    custom_proxy = urllib.request.ProxyHandler({})
+    opener = https_opener(custom_https, custom_proxy)
+
+    assert [h for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)] == [custom_https]
+    assert [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)] == []
+    with opener.open("https://example.org/check") as resp:
+        assert resp.read() == b"custom"
+    assert custom_https.called is True
