@@ -394,12 +394,23 @@ class LamBuilds:
     def _lam_tree_hashes(self, lam_dir: Path) -> tuple[str, str]:
         """Digests of the LAM checkout's own files and its model_zoo weights, cached per file by size and mtime."""
         code, weights = hashlib.sha256(), hashlib.sha256()
-        for path in sorted(lam_dir.rglob("*")):
-            if not path.is_file():
+        files: list[tuple[Path, Path]] = []
+        seen_dirs: set[Path] = set()
+        for dirpath, dirnames, filenames in os.walk(lam_dir, followlinks=True):
+            here = Path(dirpath)
+            real = here.resolve()
+            if real in seen_dirs:
+                dirnames.clear()
                 continue
-            rel = path.relative_to(lam_dir)
-            if ".git" in rel.parts or "__pycache__" in rel.parts:
-                continue
+            seen_dirs.add(real)
+            dirnames[:] = sorted(d for d in dirnames if d not in (".git", "__pycache__"))
+            for name in sorted(filenames):
+                path = here / name
+                if not path.is_file():
+                    continue
+                files.append((path.relative_to(lam_dir), path))
+        files.sort(key=lambda item: item[0].as_posix())
+        for rel, path in files:
             target = weights if rel.parts and rel.parts[0] == "model_zoo" else code
             target.update(rel.as_posix().encode() + b"\0" + self._file_sha256(path).encode() + b"\0")
         return code.hexdigest(), weights.hexdigest()
