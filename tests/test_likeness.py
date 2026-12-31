@@ -449,6 +449,34 @@ def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
         likeness._written(link_dir / "likeness.json")
 
 
+def test_written_absolute_path_walks_components_without_resolve_race(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Absolute paths must walk ancestor components with dir_fd/O_NOFOLLOW instead of check-then-open via resolve()."""
+    base = tmp_path.resolve()
+    real_a = base / "a"
+    real_b = real_a / "b"
+    real_b.mkdir(parents=True)
+    target = real_b / "likeness.json"
+    target.write_text('{"scores": {"ok": 1}}', encoding="utf-8")
+
+    outside = base / "outside"
+    (outside / "b").mkdir(parents=True)
+    (outside / "b" / "likeness.json").write_text('{"scores": {"secret": 1}}', encoding="utf-8")
+
+    orig_resolve = Path.resolve
+
+    def racing_resolve(self: Path, strict: bool = False) -> Path:
+        resolved = orig_resolve(self, strict=strict)
+        if self == real_b and real_a.is_dir() and not real_a.is_symlink():
+            real_a.rename(base / "a_moved")
+            real_a.symlink_to(outside)
+        return resolved
+
+    monkeypatch.setattr(Path, "resolve", racing_resolve)
+    assert likeness._written(target) == b'{"scores": {"ok": 1}}'
+
+
 def test_written_rejects_relative_symlink_and_parent_traversal_without_root(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
