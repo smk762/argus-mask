@@ -100,6 +100,33 @@ def test_a_stopped_job_never_stays_live() -> None:
     asyncio.run(go())
 
 
+def test_a_crashed_job_is_marked_failed_and_its_exception_is_retrieved() -> None:
+    """An unhandled exception in a launched task must mark the job failed and retrieve the exception."""
+    unhandled: list[dict] = []
+
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    async def go() -> Job:
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _loop, ctx: unhandled.append(ctx))
+        job = Job("crash", state="running")
+        launch(job, boom())
+        assert job.task is not None
+        await asyncio.gather(job.task, return_exceptions=True)
+        # Drop the task reference and force GC so any unretrieved exception fires the loop's handler.
+        job.task = None
+        import gc
+
+        gc.collect()
+        return job
+
+    job = asyncio.run(go())
+    assert (job.state, job.stage, job.error) == ("failed", "failed", "RuntimeError: boom")
+    assert job.ended is not None
+    assert unhandled == []
+
+
 @pytest.mark.parametrize("step", ["rest", "turns", "speech"])
 def test_a_step_that_runs_through_uv_is_not_ready_without_it(tmp_path, step: str) -> None:
     """Turns and Speech once read as ready on a service whose PATH had no uv, and failed when run."""

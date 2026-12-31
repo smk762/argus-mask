@@ -63,10 +63,18 @@ def remember[J: LiveJob](jobs: MutableMapping[str, J], job: J) -> None:
 
 def launch(job: LiveJob, run: Coroutine[Any, Any, None]) -> None:
     """Start *run* as *job*'s task. A cancelled run that catches nothing must not stay live, which would refuse the
-    candidate for good: it reads as stopped."""
+    candidate for good: it reads as stopped. An unexpected exception is logged and marks the job failed."""
 
-    def settled(_: asyncio.Task) -> None:
-        if job.live:
+    def settled(task: asyncio.Task) -> None:
+        exc = None if task.cancelled() else task.exception()
+        if exc is not None:
+            reason = f"{type(exc).__name__}: {exc}"
+            log.warning("job_crashed", job=job.id, reason=reason)
+            if job.live:
+                job.state, job.stage = "failed", "failed"
+            if hasattr(job, "error") and not job.error:
+                job.error = reason
+        elif job.live:
             job.state, job.stage = "stopped", "stopped"
         job.ended = job.ended or time.monotonic()
 
