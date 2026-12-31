@@ -291,3 +291,50 @@ def test_malformed_aliases_file_is_not_overwritten_and_transient_read_error_is_n
     monkeypatch.setattr(Path, "read_text", flaky_read_text)
     assert aliases.raw() == {}
     assert aliases.raw() == {"holly": "test-head"}
+
+
+def test_non_utf8_aliases_file_is_an_empty_cached_read_and_refuses_mutations(
+    editor, assets, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A non-UTF-8 aliases.json must not crash every alias read, and a mutation must raise AliasError, not wipe it.
+
+    The bytes are what an editor saved in another encoding. ``read_text(encoding='utf-8')`` raises
+    ``UnicodeDecodeError`` (a ``ValueError``, not an ``OSError``), so a handler that only catches ``OSError`` lets it
+    out of ``raw`` and ``_read_strict``.
+    """
+    from pathlib import Path  # noqa: PLC0415
+
+    path = assets / ALIASES_NAME
+    raw_bytes = b"\xff\xfe{\x00"  # not UTF-8: a UTF-16 BOM and a truncated object
+    path.write_bytes(raw_bytes)
+
+    reads = 0
+    real_read_text = Path.read_text
+
+    def counting_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal reads
+        if self == path:
+            reads += 1
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", counting_read_text)
+
+    # GET /aliases reads through raw() (all and problems). A decode error is an empty set, cached, not a 500.
+    listed = editor.get("/aliases")
+    assert listed.status_code == 200
+    assert listed.json() == {"aliases": {}, "problems": {}}
+    assert reads == 1  # problems() hits the cache; the bad byte is not re-read, and not re-raised, on every request
+    assert editor.get("/aliases").status_code == 200 and reads == 1
+
+    refused = editor.put("/aliases/kiosk", json={"face": "other-head"})
+    assert refused.status_code == 422 and "leaving it untouched" in refused.json()["detail"]
+    assert path.read_bytes() == raw_bytes
+
+    aliases = Aliases(FaceStore(assets))
+    with pytest.raises(AliasError, match="leaving it untouched"):
+        aliases.set("kiosk", "other-head")
+    with pytest.raises(AliasError, match="leaving it untouched"):
+        aliases.remove("holly")
+    with pytest.raises(AliasError, match="leaving it untouched"):
+        aliases.repoint("test-head", "other-head")
+    assert path.read_bytes() == raw_bytes
