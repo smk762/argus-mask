@@ -2329,3 +2329,77 @@ await refresh();
 console.log(JSON.stringify({{ options: [...$('try-voice').options].map((o) => o.value) }}));
 """)
     assert out["options"] == ["kept"]
+
+
+def test_voices_delete_awaits_refresh_and_catches_reload_error() -> None:
+    """If refresh() rejects after DELETE succeeds, del.onclick must await and catch it instead of leaving an unhandled rejection."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get() {{ return ''; }}, set() {{}} }};
+const paintMake = () => {{}};
+const verdictClass = () => '';
+const confirm = () => true;
+const alerts = [];
+const alert = (msg) => alerts.push(msg);
+let unhandled = 0;
+process.on('unhandledRejection', () => {{ unhandled += 1; }});
+let state;
+let stateCalls = 0;
+const statePayload = {{
+  tts_url: 'http://tts', retries: true,
+  voices: [{{ id: 'kept', name: 'Kept', delivery: 'live', source: {{ kind: 'own' }}, check: {{ verdict: 'good', speech_seconds: 1 }}, created: 0 }}],
+}};
+const json = async (url, opts) => {{
+  if (opts?.method === 'DELETE') return {{}};
+  if (url === '/voices') return {{ listed: true, voices: [] }};
+  stateCalls += 1;
+  if (stateCalls > 1) throw new Error('state down');
+  return statePayload;
+}};
+{_function(source, "async function refresh(")}
+await refresh();
+const del = $('voices').all((n) => n.tagName === 'BUTTON' && n.textContent === 'Delete')[0];
+await del.onclick();
+await new Promise((r) => setTimeout(r, 0));
+console.log(JSON.stringify({{ alerts, unhandled }}));
+""")
+    assert out == {"alerts": ["state down"], "unhandled": 0}
+
+
+def test_voices_refresh_keeps_builtin_speaker_sharing_cloned_or_revoked_id() -> None:
+    """Built-in service speakers without the clone: prefix must stay in Try even when a cloned or revoked voice shares their name."""
+    source = (PAGE / "voices.js").read_text(encoding="utf-8")
+    out = _node(f"""
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {{}}, ...children) => {{ const n = Object.assign(document.createElement(tag), props); n.append(...children); return n; }};
+const store = {{ get() {{ return ''; }}, set() {{}} }};
+const paintMake = () => {{}};
+const verdictClass = () => '';
+let state;
+const statePayload = {{
+  tts_url: 'http://tts', retries: true,
+  voices: [{{ id: 'alice', name: 'Alice', delivery: 'live', source: {{ kind: 'own' }}, check: {{ verdict: 'good', speech_seconds: 1 }}, created: 0 }}],
+  outstanding: [{{ id: 'bob', tts: 'http://tts', reason: 'down' }}],
+}};
+const listed = [
+  {{ name: 'alice', description: 'Built-in Alice' }},
+  {{ name: 'bob', description: 'Built-in Bob' }},
+  {{ name: 'clone:alice', description: 'Cloned Alice' }},
+  {{ name: 'clone:bob', description: 'Revoked Bob' }},
+  {{ name: 'clone:orphan', description: 'Orphan Clone' }},
+];
+const json = async (url) => url === '/voices' ? {{ listed: true, voices: listed }} : statePayload;
+{_function(source, "async function refresh(")}
+await refresh();
+console.log(JSON.stringify({{
+  options: [...$('try-voice').options].map((o) => [o.value, o.textContent]),
+}}));
+""")
+    assert out["options"] == [
+        ["alice", "Alice (live)"],
+        ["alice", "Built-in Alice (service speaker)"],
+        ["bob", "Built-in Bob (service speaker)"],
+        ["clone:orphan", "Orphan Clone"],
+    ]
