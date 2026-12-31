@@ -251,7 +251,11 @@ def _check_change_security(paths: dict[str, dict]) -> list[str]:
             if method == "get":
                 if security is not None:
                     bad.append(f"{method} {path}")
-            elif not (isinstance(security, list) and any(isinstance(req, dict) and bool(req) for req in security)):
+            elif not (
+                isinstance(security, list)
+                and bool(security)
+                and all(isinstance(req, dict) and bool(req) for req in security)
+            ):
                 bad.append(f"{method} {path}")
     return bad
 
@@ -269,9 +273,10 @@ def test_change_security_check_ignores_path_metadata_and_rejects_empty_security(
             "get": {"responses": {"200": {"description": "ok"}}},
             "delete": {"security": [{"editorToken": []}], "responses": {"204": {"description": "ok"}}},
             "post": {"security": [], "responses": {"200": {"description": "ok"}}},
+            "put": {"security": [{}, {"editorToken": []}], "responses": {"200": {"description": "ok"}}},
         }
     }
-    assert _check_change_security(sample) == ["post /items/{id}"]
+    assert _check_change_security(sample) == ["post /items/{id}", "put /items/{id}"]
 
 
 def test_a_refusal_may_be_a_sentence_in_the_contract() -> None:
