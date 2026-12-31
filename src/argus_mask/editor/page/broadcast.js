@@ -18,6 +18,7 @@ let state = { faces: [], screens: {}, live: [] };
 const asked = new URLSearchParams(location.search).get('face');
 if (asked) { store.set('face', asked); history.replaceState(null, '', location.pathname); }
 let face = asked || store.get('face', '');
+const selectedFace = () => (state.server_ok && (state.faces || []).some((f) => f.id === face) ? face : '');
 let job = null;   // the broadcast running from this page
 
 // ---- faces -------------------------------------------------------------------------------------
@@ -470,24 +471,27 @@ async function findStarted(text) {
 
 $('say').addEventListener('submit', (e) => {
   e.preventDefault();
+  const target = selectedFace();
+  if (!target) return;
   const { voice } = chosenVoice();
   const typed = $('voice').value === OTHER;
   rememberVoice(typed ? voice : $('voice').value, typed);
   if (typed) { fillVoices(); selectVoice(voice); }
   start(() => json('/broadcast/say', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ face, text: $('text').value, tts_url: $('tts').value.trim(), voice, params: params(),
+    body: JSON.stringify({ face: target, text: $('text').value, tts_url: $('tts').value.trim(), voice, params: params(),
       seed: Number($('seed').value) || 0, stream: $('stream').checked, tidy: $('tidy').checked, context: $('context').checked, pause: Number($('pause').value) || 0,
       ...(recording() ? { record: recording() } : {}) }),
   }));
 });
 $('push').addEventListener('submit', (e) => {
   e.preventDefault();
+  const target = selectedFace();
   const file = $('file').files[0];
-  if (!file) return;
+  if (!target || !file) return;
   const rec = recording();
   const also = rec ? `&record=1&record_size=${encodeURIComponent(rec.size)}&record_quality=${encodeURIComponent(rec.quality)}` : '';
-  start(() => json(`/broadcast/push?face=${encodeURIComponent(face)}&seed=${Number($('push-seed').value) || 0}&name=${encodeURIComponent(file.name)}${also}`,
+  start(() => json(`/broadcast/push?face=${encodeURIComponent(target)}&seed=${Number($('push-seed').value) || 0}&name=${encodeURIComponent(file.name)}${also}`,
     { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: file }));
 });
 // A Stop that did not take says so in the log: the broadcast may still be speaking, and Stop stays on to try again.
