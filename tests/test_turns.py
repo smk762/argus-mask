@@ -273,17 +273,19 @@ async def test_turns_measure_runs_manifest_and_json_io_off_event_loop(
         StepResult(step="build", candidate="c1", checks=[Check(name="pipeline", verdict="passed")], outputs=[head]),
     )
 
+    from types import SimpleNamespace
+
     loop_thread = threading.current_thread()
-    seen_threads: dict[str, threading.Thread] = {}
+    seen_threads: dict[str, list[threading.Thread]] = {"build_manifest": [], "json_loads": []}
     real_build_manifest = turns_mod.build_manifest
     real_loads = turns_mod.json.loads
 
     def spy_build_manifest(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
-        seen_threads["build_manifest"] = threading.current_thread()
+        seen_threads["build_manifest"].append(threading.current_thread())
         return real_build_manifest(*args, **kwargs)
 
     def spy_loads(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
-        seen_threads["json_loads"] = threading.current_thread()
+        seen_threads["json_loads"].append(threading.current_thread())
         return real_loads(*args, **kwargs)
 
     class StubServer:
@@ -312,7 +314,7 @@ async def test_turns_measure_runs_manifest_and_json_io_off_event_loop(
         return {"seconds": 0.1}
 
     monkeypatch.setattr(turns_mod, "build_manifest", spy_build_manifest)
-    monkeypatch.setattr(turns_mod.json, "loads", spy_loads)
+    monkeypatch.setattr(turns_mod, "json", SimpleNamespace(loads=spy_loads, JSONDecodeError=json.JSONDecodeError))
     monkeypatch.setattr(turns_mod, "HeadServer", StubServer)
 
     jobs = TurnsJobs(store, TurnsSettings(script=tmp_path / "fake.mjs"))
@@ -322,8 +324,10 @@ async def test_turns_measure_runs_manifest_and_json_io_off_event_loop(
     job = jobs.start("guide", "c1")
     await settle(job)
     assert job.state == "done", job.error
-    assert seen_threads["build_manifest"] is not loop_thread
-    assert seen_threads["json_loads"] is not loop_thread
+    assert seen_threads["build_manifest"]
+    assert all(t is not loop_thread for t in seen_threads["build_manifest"])
+    assert seen_threads["json_loads"]
+    assert all(t is not loop_thread for t in seen_threads["json_loads"])
 
 
 @pytest.mark.asyncio
