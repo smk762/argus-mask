@@ -306,7 +306,7 @@ async function refresh() {
     const del = el('button', { type: 'button', className: 'small', textContent: 'Delete' });
     del.onclick = async () => {
       if (!confirm(`Delete ${r.id} from the TTS service? Its record and clips go to the trash folder here.`)) return;
-      try { await json(`/voice/${encodeURIComponent(r.id)}`, { method: 'DELETE' }); refresh(); } catch (err) { alert(err.message); }
+      try { await json(`/voice/${encodeURIComponent(r.id)}`, { method: 'DELETE' }); await refresh(); } catch (err) { alert(err.message); }
     };
     const src = r.source.kind === 'generated' ? 'generated' : r.source.kind === 'own' ? 'own voice'
       : r.source.kind === 'personal' ? `personal use, not cleared: ${r.source.origin}` : `consented: ${r.source.speaker}`;
@@ -339,7 +339,8 @@ async function refresh() {
   box.replaceChildren(...(cards.length ? cards : [el('div', { className: 'hint', textContent: 'No voices yet.' })]));
   const pick = $('try-voice'); const was = pick.value || store.get('try', '');
   const offered = listed.filter((v) => {
-    const id = v.name.replace(/^clone:/, '');
+    if (!v.name.startsWith('clone:')) return true;
+    const id = v.name.slice(6);
     return !records.has(id) && !outstanding.has(id);
   });
   pick.replaceChildren(...[...state.voices.map((r) => [r.id, `${r.name} (${r.delivery})`]),
