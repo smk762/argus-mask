@@ -1071,6 +1071,25 @@ case "$1" in
     assert ("lam_container_kill_failed" in out.out + out.err) is not removed
 
 
+async def test_cache_key_pins_weights_behind_symlinked_model_zoo(rig: Rig, tmp_path: Path) -> None:
+    """Weights behind a symlinked model_zoo directory must be hashed into the cache key without looping on cycles."""
+    lam_dir = rig.settings.lam_dir
+    assert lam_dir is not None
+    external = tmp_path / "external_weights"
+    external.mkdir()
+    (external / "weights.bin").write_bytes(b"v1")
+    (external / "loop").symlink_to(external)
+    (lam_dir / "model_zoo").rmdir()
+    (lam_dir / "model_zoo").symlink_to(external)
+
+    rig.candidate("c1")
+    _, first = await build(rig, "c1")
+
+    (external / "weights.bin").write_bytes(b"v2-updated")
+    job2, second = await build(rig, "c1")
+    assert not job2.cached and second.data["key"] != first.data["key"]
+
+
 async def test_cache_key_pins_lam_sources_model_zoo_and_skips_dirty_git(rig: Rig) -> None:
     """Changing LAM sources or model_zoo weights invalidates the cache key, and a dirty git tree skips caching."""
     lam_dir = rig.settings.lam_dir
