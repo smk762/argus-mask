@@ -28,11 +28,13 @@ def test_voice_writes_document_and_enforce_origin_check_on_tts_url(tmp_path: Pat
     (tmp_path / "assets").mkdir()
     ed = EditorSettings(blender_user=tmp_path / "b", recordings_dir=tmp_path / "r", voices_dir=tmp_path / "v")
     client = TestClient(create_editor_app(Settings(assets_dir=tmp_path / "assets"), ed))
-    res = client.delete(
-        "/voice/v1?tts_url=http://127.0.0.1:9/synthesise",
-        headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"},
-    )
+    path = "/voice/v1?tts_url=http://127.0.0.1:9/synthesise"
+    control = client.delete(path, headers={"sec-fetch-site": "same-origin"})
+    assert control.status_code == 404
+
+    res = client.delete(path, headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"})
     assert res.status_code == 403
+    assert "origin" in res.json()["detail"].lower()
 
 
 def test_mutating_operations_do_not_declare_anonymous_security() -> None:
