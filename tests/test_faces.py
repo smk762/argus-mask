@@ -151,15 +151,17 @@ def test_a_same_size_model_with_its_mtime_kept_is_hashed_again(tmp_path) -> None
 
 
 def test_the_hash_cache_keeps_one_entry_per_file(tmp_path) -> None:
+    from argus_cortex import hashing
+
     directory = make_face(tmp_path, "edited")
     store = FaceStore(tmp_path)
+    resolved = str((directory / "head.glb").resolve())
+    hashing._cache.clear()
     for shapes in (["jawOpen"], ["jawOpen", "mouthClose"], ["mouthClose"]):
         (directory / "head.glb").write_bytes(make_glb(shapes))
         with pytest.raises(FaceError, match="sha256 does not match"):
             store.load("edited")
-    from argus_cortex import hashing
-
-    assert str((directory / "head.glb").resolve()) in hashing._cache
+    assert list(hashing._cache) == [resolved]
 
 
 PNG_HEAD = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00\x00\x00\x10\x00\x00\x00\x09"
