@@ -83,6 +83,9 @@ async def _discard(proc: asyncio.subprocess.Process) -> None:
         pass
 
 
+_DIR_FLAGS = getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY
+
+
 def _open_nofollow(path: Path, *, root: Path | None = None) -> int:
     """Open *path* for reading without following a symlink on any component."""
     if not path.name or path.name in (".", ".."):
@@ -94,28 +97,25 @@ def _open_nofollow(path: Path, *, root: Path | None = None) -> int:
             raise OSError(f"{path} is outside {root}") from exc
         if not rel.parts:
             raise OSError(f"{path} is not a regular file")
-        dir_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        dir_fd = os.open(root, _DIR_FLAGS | os.O_NOFOLLOW)
         walk = rel.parts[:-1]
         leaf = rel.parts[-1]
     else:
         if ".." in path.parts:
             raise OSError(f"{path} must not traverse '..'")
         if path.is_absolute():
-            parent = path.parent
-            if parent.resolve() != parent:
-                raise OSError(f"{path} traverses a symlink")
-            dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            walk = ()
-            leaf = path.name
+            dir_fd = os.open(path.anchor, _DIR_FLAGS)
+            walk = path.parts[1:-1]
+            leaf = path.parts[-1]
         else:
-            dir_fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY)
+            dir_fd = os.open(".", _DIR_FLAGS)
             walk = path.parts[:-1]
             leaf = path.parts[-1]
     try:
         for comp in walk:
             if comp == "..":
                 raise OSError(f"{path} must not traverse '..'")
-            nxt = os.open(comp, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+            nxt = os.open(comp, _DIR_FLAGS | os.O_NOFOLLOW, dir_fd=dir_fd)
             os.close(dir_fd)
             dir_fd = nxt
         # a FIFO with no writer must not hang the open
