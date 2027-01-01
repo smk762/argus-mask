@@ -468,13 +468,15 @@ def test_written_absolute_path_walks_components_without_resolve_race(
 
     def racing_resolve(self: Path, strict: bool = False) -> Path:
         resolved = orig_resolve(self, strict=strict)
-        if self == real_b and real_a.is_dir() and not real_a.is_symlink():
+        if self in {target, real_b, real_a} and real_a.is_dir() and not real_a.is_symlink():
             real_a.rename(base / "a_moved")
             real_a.symlink_to(outside)
         return resolved
 
     monkeypatch.setattr(Path, "resolve", racing_resolve)
-    assert likeness._written(target) == b'{"scores": {"ok": 1}}'
+    result = likeness._written(target)
+    assert result == b'{"scores": {"ok": 1}}'
+    assert b"secret" not in result
 
 
 def test_written_rejects_relative_symlink_and_parent_traversal_without_root(
