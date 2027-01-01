@@ -113,7 +113,12 @@ def test_a_crashed_job_is_marked_failed_and_its_exception_is_retrieved() -> None
         job = Job("crash", state="running")
         launch(job, boom())
         assert job.task is not None
-        await asyncio.gather(job.task, return_exceptions=True)
+        # Wait without gather/result/exception: those retrieve the exception and
+        # would let this pass even if launch() never read it. The extra sleep
+        # lets the done callback run before the task is dropped.
+        while not job.task.done():
+            await asyncio.sleep(0)
+        await asyncio.sleep(0)
         # Drop the task reference and force GC so any unretrieved exception fires the loop's handler.
         job.task = None
         import gc
