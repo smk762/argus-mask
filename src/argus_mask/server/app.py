@@ -42,7 +42,7 @@ import structlog
 from argus_cortex.gpu import free_vram_mb
 from argus_cortex.limits import BadInput, TooLarge
 from argus_cortex.limits import read_body as read_capped_body
-from argus_cortex.server import WriteGuard, constant_refuse, cross_site_refuse
+from argus_cortex.server import HostGuard, WriteGuard, constant_refuse, cross_site_refuse
 from argus_cortex.service import DependencyCheck, install_health
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -285,8 +285,14 @@ def model_response(model: ModelFile, path: Path) -> FileResponse:
     return FileResponse(path, media_type=MEDIA_TYPES[model.format], headers={"ETag": f'"{model.sha256}"'})
 
 
+# The names the suite's own containers reach mask by: its ``argus.peer`` name and its compose service name. No public
+# DNS record can hold a single-label name, so a rebound page can't carry one. Trusted for the Host check only: a page
+# served from one of them still can't write unless ARGUS_MASK_TRUSTED_HOSTS lists it.
+OWN_HOSTS = ("mask", "argus-mask")
+
+
 def install_guards(app: FastAPI, cfg: Settings, ui_origins: tuple[str, ...] = ()) -> Callable:
-    """The write guards and CORS every mask app uses. Returns the origin predicate, for the sockets to call.
+    """The host and write guards and CORS every mask app uses. Returns the origin predicate, for the sockets to call.
     *ui_origins*: more origins to let in (the editor's, for a UI served elsewhere)."""
     wildcard = "*" in cfg.cors_origins
     named = list(dict.fromkeys(o for o in (*cfg.cors_origins, *ui_origins) if o != "*"))
@@ -295,6 +301,9 @@ def install_guards(app: FastAPI, cfg: Settings, ui_origins: tuple[str, ...] = ()
     app.add_middleware(WriteGuard, refuse=origin_refusal)
     if cfg.read_only:
         app.add_middleware(WriteGuard, refuse=constant_refuse(READ_ONLY_REFUSAL))
+    # Reads too: a page on a DNS name rebound to this machine could otherwise read every face and voice. HTTP only:
+    # the sockets call origin_refusal, which refuses such a page already (a browser always sends Origin there).
+    app.add_middleware(HostGuard, trusted_hosts=(*cfg.trusted_hosts, *OWN_HOSTS))
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"] if wildcard else named,

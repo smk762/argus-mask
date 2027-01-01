@@ -252,9 +252,11 @@ The server speaks plain HTTP and WebSocket, and binds localhost by default. To p
 
 1. Bind an address your TLS proxy can reach, and as little else as you can (see below): `argus-mask serve --host <address>`.
 2. Proxy to it with TLS. Caddy forwards WebSocket upgrades without extra configuration.
-3. Name the proxy's origin in `ARGUS_MASK_CORS_ORIGINS`, for example `https://mask.example.org`.
+3. Name the proxy's origin in `ARGUS_MASK_CORS_ORIGINS`, for example `https://mask.example.org`, and its host in `ARGUS_MASK_TRUSTED_HOSTS` (`mask.example.org`).
 
 Both sockets, and every write, refuse a browser whose `Origin` is not in that list, unless the page came from the server's own host and that host is an IP address, `localhost`, or a name in `ARGUS_MASK_TRUSTED_HOSTS`. A screen opened at `http://<LAN_HOST>:8109` needs `ARGUS_MASK_TRUSTED_HOSTS=<LAN_HOST>`: a name is not trusted on its own, because under DNS rebinding another site's page sends its own name as both `Origin` and `Host`. Clients that send no `Origin`, such as the CLI, are allowed. There is no authentication: reaching the port is access.
+
+**Host names.** The server and the face editor answer every HTTP request, reads and `/health` included, with `403` `untrusted Host` unless its `Host` is an IP address, `localhost`, `mask`, `argus-mask` or listed in `ARGUS_MASK_TRUSTED_HOSTS`. Otherwise a web page could point its own domain name at argus-mask (DNS rebinding) and read its faces and recordings ([ADR 0012](docs/adr/0012-refuse-an-unlisted-host-on-every-request.md)). So list every other name in use: a machine name, **the proxy's public name** (`mask.example.org` above, when the proxy passes `Host` on, as Caddy does), `host.docker.internal`, a generated container name.
 
 **A non-loopback `--host` opens every write to the whole network.** The `Origin` check stops another site's page in a browser. It does not stop a program: any machine that can reach the port can open a source socket or `POST /push` and `/speak`, driving a face and sending text to the TTS service, with no token. So bind an address that only the proxy can reach (loopback with the proxy on the same host, or a private Docker network), or firewall the port to the hosts that should drive faces. A server that screens only watch can run with `ARGUS_MASK_READ_ONLY=1`, which refuses every audio source.
 
@@ -342,7 +344,7 @@ Every variable mask reads is declared in `src/argus_mask/declared.py`, and [`.en
 | `ECHO_API_TOKEN` | empty | argus-echo's caller token, the same value as in echo's own settings: echo requires it for speech when its port is not on loopback. `say`, `POST /speak` and the editor send it as a bearer with speech; a stored clone's voice carries `ARGUS_MASK_TTS_CLONE_TOKEN` instead when that is set. It goes only to a TTS service in argus-mask's own settings (`ARGUS_MASK_TTS_URL`, `ARGUS_MASK_TTS_SERVICES`, or the suite's `ARGUS_XTTS_URL`): never to the suite's Grok engine, which takes only the clone token, never to one named with `--tts-url` or on the editor's page alone, and never to agent-composer's `/synthesise/pcm`. The plain-http rule above applies. Secret: the environment, or the suite file |
 | `ARGUS_MASK_FPS` | `30` | Animation frames per second |
 | `ARGUS_MASK_CORS_ORIGINS` | empty | Browser origins allowed to open the sockets, comma-separated |
-| `ARGUS_MASK_TRUSTED_HOSTS` | empty | Host names (no port) screens open the server at, comma-separated; an IP address and `localhost` need none |
+| `ARGUS_MASK_TRUSTED_HOSTS` | empty | Host names (no port) the server and the editor are reached by, comma-separated; any other name is refused. An IP address, `localhost`, `mask` and `argus-mask` need none, except for a page opened at `mask` or `argus-mask` |
 | `ARGUS_MASK_READ_ONLY` | off | Refuses every audio source; viewers still connect. The editor refuses builds. |
 | `ARGUS_MASK_EDITOR_TOKEN` | empty | The bearer token every change to the editor must carry. Empty: on loopback its own pages and scripts write without one; on any other `--host` every change is refused |
 | `ARGUS_MASK_EDITOR_UI_ORIGINS` | empty | Origins of an [editor UI served elsewhere](docs/editor-ui.md) (comma-separated, never `*`). Their changes need the token |

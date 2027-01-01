@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking:** every HTTP request to the server or the editor, `GET` and `/health` included, is refused with `403`
+  `untrusted Host` unless its `Host` is an IP address, `localhost`, `mask`, `argus-mask` or a name in
+  `ARGUS_MASK_TRUSTED_HOSTS`. A web page that pointed its own domain name at mask (DNS rebinding) could read its faces
+  and the editor's recordings. **Migration:** if a browser, proxy, probe or another service reaches mask by any other
+  name (a machine name, `host.docker.internal`, a generated container name), add that name to
+  `ARGUS_MASK_TRUSTED_HOSTS`.
+
 ### Added
 
 - **The editor's published API says what each route answers with** (`editor/replies.py`; editor API 1.4), so a UI in
