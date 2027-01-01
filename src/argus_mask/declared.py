@@ -67,8 +67,9 @@ CORS_ORIGINS = _mask(
 TRUSTED_HOSTS = _mask(
     "TRUSTED_HOSTS",
     "Host names (no port) screens open the viewer at, comma-separated: a screen at http://<LAN_HOST>:8109 needs\n"
-    "<LAN_HOST> here, or its own server refuses its sockets. An IP address and localhost need no entry. A name is not\n"
-    "trusted on its own: under DNS rebinding another site's page could use it.\n"
+    "<LAN_HOST> here, or the server and the editor answer it 403, reads included. An IP address, localhost, mask and\n"
+    "argus-mask need no entry, except for a page opened at mask or argus-mask. A name is not trusted on its own:\n"
+    "under DNS rebinding another site's page could use it.\n"
     "compose.yaml still reads the older TRUSTED_HOSTS from .env.",
     _SERVER,
 )
