@@ -697,6 +697,13 @@ def create_app(settings: Settings | None = None, *, driver: Driver | None = None
                 )
                 await ws.close(code=POLICY)
                 return
+            # Same no-listener rule as /push: a screen that left after the caller's /health check is caught here,
+            # before any speech is accepted. The socket is already accepted, so this cannot go through refuse().
+            if hello.require_screen and not any(screen.audio_ready for screen in stage.screens.values()):
+                detail = f"no screen watching {face_id!r} can be heard (see /health screens)"
+                await ws.send_text(json.dumps({"type": "error", "detail": detail}))
+                await ws.close(code=TRY_LATER, reason=detail[:120])
+                return
 
             async def received() -> AsyncIterator[bytes]:
                 try:

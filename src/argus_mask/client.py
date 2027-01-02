@@ -145,11 +145,13 @@ async def send(
     *,
     seed: int = 0,
     disclose: bool = False,
+    require_screen: bool = False,
     on_ready: Callable[[dict], None] | None = None,
 ) -> dict:
     """Stream *chunks* of PCM in *fmt* to a face. Returns the server's closing ``done`` message.
 
     *disclose*: the voice is a real, consenting person's, so viewers show the disclosure label while it plays.
+    *require_screen*: refuse unless a screen watching the face can be heard, the same rule as ``POST /push``.
     """
     try:
         import websockets  # noqa: PLC0415
@@ -158,7 +160,11 @@ async def send(
     frame_bytes = _frame_bytes(fmt)
     try:
         async with websockets.connect(source_url(base, face_id), max_size=2**22, proxy=None) as ws:
-            await ws.send(SourceHello(**fmt.model_dump(), seed=seed, disclose=disclose).model_dump_json())
+            await ws.send(
+                SourceHello(
+                    **fmt.model_dump(), seed=seed, disclose=disclose, require_screen=require_screen
+                ).model_dump_json()
+            )
             ready = await _reply(ws, "ready")
             if on_ready:
                 on_ready(ready)

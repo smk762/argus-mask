@@ -1304,7 +1304,7 @@
       "type": "object"
     },
     "SourceHello": {
-      "description": "The first message a source sends on its socket: its audio format, the idle layer's seed, and whether the\nvoice is a real, consenting person's (so the stream carries the disclosure label).",
+      "description": "The first message a source sends on its socket: its audio format, the idle layer's seed, whether the\nvoice is a real, consenting person's (so the stream carries the disclosure label), and whether a screen\nthat can hear the face is required.",
       "properties": {
         "channels": {
           "default": 1,
@@ -1327,6 +1327,12 @@
           ],
           "title": "Format",
           "type": "string"
+        },
+        "require_screen": {
+          "default": false,
+          "description": "refuse unless a screen watching the face can be heard: speech never goes to a face no one can hear",
+          "title": "Require Screen",
+          "type": "boolean"
         },
         "sample_rate": {
           "maximum": 192000,
