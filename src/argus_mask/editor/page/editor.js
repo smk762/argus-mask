@@ -637,8 +637,7 @@ function meta() {
   box.hidden = false;
 }
 
-async function showFace(faceId) {
-  const from = made.get(faceId)?.previewed === false ? 'export' : 'preview';
+async function showFace(faceId, from = made.get(faceId)?.previewed === false ? 'export' : 'preview') {
   const manifest = await json(`/face/${encodeURIComponent(faceId)}?from=${from}`);
   // A face asked for since shows instead: `shown` must name the face on the stage.
   const url = modelUrl(faceId, manifest, `from=${from}&v=${manifest.model.sha256}`);
@@ -809,7 +808,7 @@ async function runBuild() {
       status('Built. Loading the preview…');
       built = JSON.stringify(body);
       shownContent = content;
-      await showFace(done.manifest.id);
+      await showFace(done.manifest.id, 'preview');  // what was just built: `made` is from before it
       showBefore();
       await loadStarts();
       if (gen === formGen) $('start').value = done.manifest.id;

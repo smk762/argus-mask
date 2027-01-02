@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The guided Turns and Speech steps say when `uv` is missing**, as Rest does, instead of reading as ready and failing
   when run. The reason names `ARGUS_MASK_UV`.
+- **Rebuilding a face that was only exported shows the new preview** in the editor, not the old exported model.
 
 ## [0.8.0] - 2026-12-27
 
