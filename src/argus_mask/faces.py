@@ -818,13 +818,12 @@ class Aliases:
         if key != seen:
             try:
                 text = self.path.read_text(encoding="utf-8")
-            except OSError:
-                return {}
-            try:
                 data = json.loads(text)
                 found = data.get("aliases") if isinstance(data, dict) else None
                 entries = {str(k): str(v) for k, v in found.items()} if isinstance(found, dict) else {}
-            except ValueError:
+            except OSError:
+                return {}  # a transient read error is not cached: the next call tries again
+            except ValueError:  # UnicodeDecodeError is one: a non-UTF-8 file is an empty set, not a crash
                 entries = {}
             self._cache = (key, entries)  # read after the stat: a newer write only makes the next call read again
         return dict(entries)
@@ -835,7 +834,7 @@ class Aliases:
             text = self.path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return {}
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise AliasError(f"{self.path.name} could not be read ({exc}); leaving it untouched") from exc
         try:
             data = json.loads(text)
