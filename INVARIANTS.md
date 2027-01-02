@@ -22,6 +22,7 @@ in CLAUDE.md's "Must never happen (gaps)" until one does. `test_x::name` is `tes
 | Sound reaches a viewer before the mouth for it | `test_server::test_audio_is_held_until_the_frames_for_it_exist` |
 | A viewer sends more than its status (≤ 1 KB): media, a command | `test_server::test_a_viewer_saying_anything_else_is_ignored`, `::test_a_viewer_status_over_1kb_is_ignored` |
 | A socket opens for another site, or a write runs for one | `must_never::test_every_socket_refuses_another_site`, `::test_every_write_refuses_another_site` (every route of both apps, so a new one is caught) |
+| A request, reads included, answered under a `Host` nobody listed (DNS rebinding), or the suite's own names, `mask` and `argus-mask`, refused by the server or the editor (ADR 0012) | `test_server::test_a_rebound_host_reads_nothing`, `test_editor_origin_rebinding::test_a_rebound_host_reads_nothing_from_the_editor` |
 | A page served by a host name is trusted without being listed (DNS rebinding) | `test_server::test_a_screen_served_by_name_needs_the_name_trusted` (cortex 0.6's `cross_site_refuse`; a screen at `http://morpheus:8109` needs `ARGUS_MASK_TRUSTED_HOSTS=morpheus`) |
 | A live Audio2Face stream waits on its GPU lease, or takes the local host-wide lock | `test_gpu_tenant::test_a_held_lease_never_delays_the_work_and_is_released_after_it`, `::test_the_live_lease_goes_only_to_the_broker_with_no_fallback` |
 | A GPU lease kind is used that `gpu-tenant.yaml` doesn't declare | `test_gpu_tenant::test_the_manifest_validates_and_agrees_with_the_leases_mask_takes` |

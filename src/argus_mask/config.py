@@ -92,7 +92,7 @@ class Settings:
     fps: int = DEFAULT_FPS
     cors_origins: tuple[str, ...] = field(default_factory=tuple)
     # Host names (no port) a page may be served from and still write to its own server: a screen opening
-    # http://morpheus:8109 names morpheus here. An IP address and localhost need no entry. A name is not trusted
+    # http://morpheus:8109 names morpheus here. Any other name is refused, reads included (ADR 0012). An IP address and localhost need no entry. A name is not trusted
     # on its own, because under DNS rebinding an attacker's page sends its own name as both Origin and Host.
     trusted_hosts: tuple[str, ...] = field(default_factory=tuple)
     read_only: bool = False

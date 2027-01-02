@@ -623,3 +623,31 @@ def test_a_source_that_leaves_early_is_an_ordinary_disconnect(assets, says) -> N
     scope = {"type": "websocket", "path": "/session/test-head/source", "query_string": b"", "headers": []}
     asyncio.run(app(scope, incoming_message, send))  # raised WebSocketDisconnect before
     assert not app.state.stages["test-head"].claimed
+
+
+_READS = ("/", "/health", "/faces", "/scenes", "/face/test-head/model", "/openapi.json")
+
+
+def test_a_rebound_host_reads_nothing(assets) -> None:
+    """A page on a DNS name rebound to mask carries that name as Host: every read is refused, not only writes."""
+    settings = Settings(assets_dir=assets, cors_origins=("http://localhost:3000",), trusted_hosts=("listed.example",))
+    with TestClient(create_app(settings)) as client:
+        for host in ("evil.example:8109", "mask.evil.example", ""):
+            for path in _READS:
+                resp = client.get(path, headers={"Host": host, "Origin": "http://localhost:3000"})
+                assert (resp.status_code, resp.json()) == (403, {"detail": "untrusted Host"}), (host, path)
+                # CORS stays outermost, so a UI can read why it was refused.
+                assert resp.headers["access-control-allow-origin"] == "http://localhost:3000"
+        for host in ("127.0.0.1:1", "[::1]:1", "localhost", "mask", "argus-mask:1", "listed.example"):
+            assert client.get("/health", headers={"Host": host}).status_code == 200, host
+
+
+def test_its_own_name_is_trusted_for_reads_only(assets) -> None:
+    headers = {"host": "mask:8000", "origin": "http://mask:8000"}
+    with TestClient(create_app(Settings(assets_dir=assets))) as client:
+        assert client.post("/push?face=test-head", content=b"", headers=headers).status_code == 403
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect("/session/test-head/view", headers=headers),
+        ):
+            pass

@@ -42,5 +42,6 @@ rule's checks are cited by the PR or issue that added them, because the must-nev
 | [0009](0009-make-splat-heads-only-through-lams-checked-pipeline.md) | Make splat heads only through `lam/`'s checked pipeline, with no copied LAM or VHAP code | proposed | 2026-11-16 |
 | [0010](0010-a-guided-heads-build-record-derives-every-status.md) | A guided head's build record derives every step's status; only an advisory can be overruled | proposed | 2026-11-22 |
 | [0011](0011-serve-the-editor-contract-to-a-ui-on-another-origin.md) | A UI on another origin may use the editor: listed origins, a token for changes, viewer modules served by the editor | proposed | 2026-12-29 |
+| [0012](0012-refuse-an-unlisted-host-on-every-request.md) | Refuse an unlisted Host on every request, and trust mask's own service names | proposed | 2027-01-01 |
 
 `0000-template.md` is cortex's template, not a decision; its link to ADR-0001 points at cortex's record.
