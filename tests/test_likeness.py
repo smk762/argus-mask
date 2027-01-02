@@ -8,10 +8,15 @@ No MediaPipe, DINOv2 or docker image here: docker is a stand-in that writes what
 from __future__ import annotations
 
 import asyncio
+import builtins
+import io
 import json
+import os
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.testclient import TestClient
@@ -449,34 +454,64 @@ def test_written_refuses_symlink_in_parent_directory(tmp_path: Path) -> None:
         likeness._written(link_dir / "likeness.json")
 
 
-def test_written_absolute_path_walks_components_without_resolve_race(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Absolute paths must walk ancestor components with dir_fd/O_NOFOLLOW instead of check-then-open via resolve()."""
+OK_SCORES = b'{"scores": {"ok": 1}}'
+SECRET_SCORES = b'{"scores": {"secret": 1}}'
+
+
+@pytest.fixture
+def raced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """``a/b/likeness.json``, whose ``a`` becomes a link to ``outside`` just before the first open that names ``b`` or
+    the file. The swap is at the open, not in a check such as ``resolve()``, so every reader meets it."""
     base = tmp_path.resolve()
     real_a = base / "a"
-    real_b = real_a / "b"
-    real_b.mkdir(parents=True)
-    target = real_b / "likeness.json"
-    target.write_text('{"scores": {"ok": 1}}', encoding="utf-8")
+    for top, scores in ((real_a, OK_SCORES), (base / "outside", SECRET_SCORES)):
+        (top / "b").mkdir(parents=True)
+        (top / "b" / "likeness.json").write_bytes(scores)
 
-    outside = base / "outside"
-    (outside / "b").mkdir(parents=True)
-    (outside / "b" / "likeness.json").write_text('{"scores": {"secret": 1}}', encoding="utf-8")
+    def racing(real: Callable[..., Any]) -> Callable[..., Any]:
+        def opened(file: Any, *args: Any, **kwargs: Any) -> Any:
+            named = isinstance(file, (str, os.PathLike)) and Path(file).name in ("b", "likeness.json")
+            if named and not real_a.is_symlink():
+                real_a.rename(base / "a_moved")
+                real_a.symlink_to(base / "outside")
+            return real(file, *args, **kwargs)
 
-    orig_resolve = Path.resolve
+        return opened
 
-    def racing_resolve(self: Path, strict: bool = False) -> Path:
-        resolved = orig_resolve(self, strict=strict)
-        if self in {target, real_b, real_a} and real_a.is_dir() and not real_a.is_symlink():
-            real_a.rename(base / "a_moved")
-            real_a.symlink_to(outside)
-        return resolved
+    for module, name in ((os, "open"), (io, "open"), (builtins, "open")):
+        monkeypatch.setattr(module, name, racing(getattr(module, name)))
+    monkeypatch.chdir(base)
+    return real_a / "b" / "likeness.json"
 
-    monkeypatch.setattr(Path, "resolve", racing_resolve)
-    result = likeness._written(target)
-    assert result == b'{"scores": {"ok": 1}}'
-    assert b"secret" not in result
+
+@pytest.mark.parametrize("start", ["absolute", "relative", "root"])
+def test_written_absolute_path_walks_components_without_resolve_race(raced: Path, start: str) -> None:
+    """The walk holds each ancestor by dir_fd, so one swapped for a link mid-walk never leads outside."""
+    real_a = raced.parents[1]
+    base = real_a.parent
+    path = raced.relative_to(base) if start == "relative" else raced
+    data = likeness._written(path, root=base if start == "root" else None)
+    assert real_a.is_symlink(), "the race never ran"
+    assert data == OK_SCORES
+
+
+def _read_nofollow_leaf(path: Path) -> bytes:
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW)) as file:
+        return file.read()
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda path: path.read_bytes(),
+        lambda path: path.resolve(strict=True).read_bytes(),
+        _read_nofollow_leaf,
+    ],
+    ids=["plain-open", "resolve-then-open", "nofollow-on-the-leaf-only"],
+)
+def test_the_ancestor_race_catches_a_reader_that_opens_by_path(raced: Path, read: Callable[[Path], bytes]) -> None:
+    """The control: a reader without the walk is led outside, so the race test above cannot pass for one."""
+    assert read(raced) == SECRET_SCORES
 
 
 def test_written_rejects_relative_symlink_and_parent_traversal_without_root(
