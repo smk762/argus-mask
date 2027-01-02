@@ -31,6 +31,7 @@ def https_opener(*handlers: urllib.request.BaseHandler) -> urllib.request.Opener
         urllib.request.HTTPDefaultErrorHandler(),
         urllib.request.HTTPErrorProcessor(),
     ]
+    default_handlers = [d for d in default_handlers if not any(isinstance(h, type(d)) for h in handlers)]
     if not any(isinstance(h, urllib.request.HTTPRedirectHandler) for h in handlers):
         default_handlers.append(_HttpsRedirectHandler())
     for handler in (*default_handlers, *handlers):
