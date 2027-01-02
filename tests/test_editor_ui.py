@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,7 @@ from argus_mask.cli import app as cli
 from argus_mask.config import ConfigError, EditorSettings, Settings
 from argus_mask.editor.app import create_editor_app
 from argus_mask.editor.ui import PAGE_DIR
+from tests.test_player_js import _function
 
 UI = "https://mask-editor.example.org"
 VIEWER = PAGE_DIR.parent.parent / "viewer"
@@ -268,6 +271,51 @@ def test_no_page_reaches_past_the_configured_editor() -> None:
     bare = re.compile(r"""(?:\bfetch\(|\b(?:src|href):\s*|\.(?:src|href)\s*=\s*)[`'"]/""")
     wrong = {p.name: found for p in PAGE_DIR.glob("*.js") if (found := bare.findall(p.read_text(encoding="utf-8")))}
     assert wrong == {}
+
+
+# ---- the editor's page --------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_rebuilding_a_face_that_was_only_exported_shows_the_new_preview() -> None:
+    """The page's list of faces predates the build, and still says this one has no preview."""
+    source = (PAGE_DIR / "editor.js").read_text(encoding="utf-8")
+    heads = ("async function showFace(", "async function loadStarts(", "async function runBuild(")
+    functions = "\n".join(_function(source, head) for head in heads)
+    script = f"""
+const nodes = {{}};
+const $ = (id) => nodes[id] ??= {{ value: '', append() {{}}, replaceChildren() {{}} }};
+const document = {{ querySelector: () => ({{}}) }};
+const window = {{}};
+const el = () => ({{}});
+const store = {{ set() {{}} }};
+const [building, meta, remember, renderHistory, schedule, showBefore, status] = Array(7).fill(() => {{}});
+const live = () => false;
+const current = () => ({{ id: 'ann', name: 'Ann' }});
+const contentOf = JSON.stringify;
+const modelUrl = (id, manifest, query) => `${{id}}?${{query}}`;
+const loaded = [];
+const stage = {{ host: {{}}, targets: new Map(), poseButtons() {{}}, load: async (url) => loaded.push(url) }};
+let made = new Map(), builds = [], at = -1, formGen = 0, canBuild = true, detached = false;
+let preset, built, shown, shownContent, failedContent, timer, again, submitted, busy;
+let previewed = false;  // what the editor has on disk: an export, and a preview once it is built
+const manifest = (sha256) => (
+  {{ id: 'ann', name: 'Ann', model: {{ sha256, format: 'glb' }}, provenance: {{ license: '', notes: '' }} }});
+const json = async (path) => {{
+  if (path === '/presets') return [{{ preset: current(), exported: true, previewed }}];
+  if (path === '/build') {{ previewed = true; return {{ key: 'k', seconds: 1, manifest: manifest('new') }}; }}
+  return manifest(path.endsWith('from=export') ? 'old' : 'new');
+}};
+{functions}
+(async () => {{
+  await loadStarts();
+  await showFace('ann');
+  const ok = await runBuild();
+  console.log(JSON.stringify({{ ok, loaded }}));
+}})();
+"""
+    run = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert json.loads(run.stdout) == {"ok": True, "loaded": ["ann?from=export&v=old", "ann?from=preview&v=new"]}
 
 
 # ---- starting it --------------------------------------------------------------------------------------
