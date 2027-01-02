@@ -71,11 +71,11 @@ def test_caller_https_and_proxy_handlers_replace_defaults(monkeypatch: pytest.Mo
 
     monkeypatch.setenv("https_proxy", "http://env-proxy.example:3128")
     custom_https = _DefaultOrderHttps()
-    custom_proxy = urllib.request.ProxyHandler({})
+    custom_proxy = urllib.request.ProxyHandler({"https": "http://custom-proxy.example:3128"})
     opener = https_opener(custom_https, custom_proxy)
 
     assert [h for h in opener.handlers if isinstance(h, urllib.request.HTTPSHandler)] == [custom_https]
-    assert [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)] == []
+    assert [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)] == [custom_proxy]
     with opener.open("https://example.org/check") as resp:
         assert resp.read() == b"custom"
     assert custom_https.called is True
